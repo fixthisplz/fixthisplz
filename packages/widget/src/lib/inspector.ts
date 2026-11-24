@@ -1,15 +1,15 @@
 /* Element picker (spec 5, step 2). Mouse, touch and keyboard; page handlers never see the picking events.
  * Resolves with the chosen Element, 'page' (whole page) or null (cancelled). Leaves nothing behind. */
 
-import type { Labels } from "./dom.js";
-import { make, translator, UI_ATTR } from "./dom.js";
+import type { Translate } from "./dom.js";
+import { make, UI_ATTR } from "./dom.js";
 import { describeElement, summarizeElement } from "./element.js";
 
 /** What the picker resolves with: an element, the whole page, or null when cancelled. */
 export type InspectResult = Element | "page" | null;
 
 export interface InspectOptions {
-	labels?: Labels;
+	t: Translate;
 	sensitiveSelectors?: unknown;
 }
 
@@ -67,16 +67,25 @@ function pageFocusables(): Focusable[] {
 	);
 }
 
-let active: { promise: Promise<InspectResult>; focusBar: () => void } | null = null;
+let active: { promise: Promise<InspectResult>; focusBar: () => void; cancel: () => void } | null = null;
+
+/** Brings focus back to the instruction bar of the active picker, if any. */
+export function focusInspect(): void {
+	active?.focusBar();
+}
+
+/** Cancels the active picker, if any: it resolves with null. */
+export function cancelInspect(): void {
+	active?.cancel();
+}
 
 type Listener = readonly [EventTarget, string, (event: never) => void, AddEventListenerOptions];
 
-export function inspect({ labels = {}, sensitiveSelectors = [] }: InspectOptions = {}): Promise<InspectResult> {
+export function inspect({ t, sensitiveSelectors = [] }: InspectOptions): Promise<InspectResult> {
 	if (active) {
 		active.focusBar();
 		return active.promise;
 	}
-	const t = translator(labels);
 
 	let resolvePromise: (result: InspectResult) => void = () => {};
 	const promise = new Promise<InspectResult>((resolve) => {
@@ -304,6 +313,6 @@ export function inspect({ labels = {}, sensitiveSelectors = [] }: InspectOptions
 	}
 	bar.focus();
 
-	active = { promise, focusBar: () => bar.focus() };
+	active = { promise, focusBar: () => bar.focus(), cancel: () => finish(null) };
 	return promise;
 }

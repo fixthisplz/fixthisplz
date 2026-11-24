@@ -1,0 +1,33 @@
+/* The public API (spec 6.1). Nothing runs on import: init() starts the widget, destroy() undoes it. */
+
+import { type Loader, startLoader } from "./loader.js";
+import { type FixThisPlzOptions, resolveOptions } from "./options.js";
+
+let loader: Loader | null = null;
+
+export const FixThisPlz = {
+	/**
+	 * Validates the options, then installs the console and network buffers and adds the button.
+	 * @throws TypeError when an option is wrong, or when the widget is already started (call destroy() first).
+	 */
+	init(options: FixThisPlzOptions): void {
+		if (loader) {
+			throw new TypeError("FixThisPlz.init(): already started; call FixThisPlz.destroy() first.");
+		}
+		loader = startLoader(resolveOptions(options, document.baseURI));
+	},
+
+	/** Starts a report, as a click on the button does (for example from your own button with `button: false`). */
+	open(): void {
+		if (!loader) {
+			throw new Error("FixThisPlz.open(): call FixThisPlz.init() first.");
+		}
+		loader.open();
+	},
+
+	/** Removes the widget and restores console, fetch and XMLHttpRequest. init() may then run again. */
+	destroy(): void {
+		loader?.stop();
+		loader = null;
+	},
+};

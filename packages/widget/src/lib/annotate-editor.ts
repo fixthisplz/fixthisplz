@@ -42,6 +42,7 @@ const DOUBLE_PRESS_MS = 400; // two presses on a text within this delay edit it 
 
 /**
  * Opens the editor on the original screenshot with the shapes already applied (they can be undone, never burnt twice).
+ * @param signal Aborting it cancels the editor (the dialog is going away).
  * @returns The new shapes and the image to send (the original itself when no shape is left), or null when cancelled.
  *   Rejects with CaptureTooLargeError when the result exceeds 5 MB.
  */
@@ -49,10 +50,12 @@ export async function editScreenshot({
 	t,
 	original,
 	shapes,
+	signal,
 }: {
 	t: Translate;
 	original: Blob;
 	shapes: readonly Shape[];
+	signal?: AbortSignal;
 }): Promise<{ shapes: readonly Shape[]; blob: Blob } | null> {
 	const bitmap = await createImageBitmap(original);
 	const { width, height } = bitmap;
@@ -322,8 +325,10 @@ export async function editScreenshot({
 			if (!applying) close(resolve, null);
 		};
 		const release = trapFocus({ root, panel, isActive: () => root.isConnected, onEscape: cancel });
+		signal?.addEventListener("abort", () => close(resolve, null), { once: true });
 
 		function close<V>(settle: (value: V) => void, value: V): void {
+			if (!root.isConnected) return; // already closed
 			cancelAnimationFrame(frame);
 			release();
 			resizes.disconnect();
@@ -356,5 +361,6 @@ export async function editScreenshot({
 		document.body.appendChild(root);
 		resizes.observe(fitBox);
 		toolButton("rect").focus();
+		if (signal?.aborted) close(resolve, null);
 	});
 }

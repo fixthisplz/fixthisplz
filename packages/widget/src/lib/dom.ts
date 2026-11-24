@@ -1,12 +1,11 @@
 /* Tiny element factory shared by the inspector and the dialog. Text is always set with textContent. */
 
+import type { MessageKey } from "./i18n.js";
+
 export const UI_ATTR = "data-fixthisplz-ui";
 
-/** Label lookup: the text of a key, '' when it is missing. */
-export type Translate = (key: string) => string;
-
-/** Labels by key, as passed in config.i18n. */
-export type Labels = Readonly<Record<string, unknown>>;
+/** Label lookup by key (see translator() in i18n.ts). */
+export type Translate = (key: MessageKey) => string;
 
 export type Props = Readonly<Record<string, string | number | boolean | null | undefined>>;
 
@@ -31,11 +30,3 @@ export function make<K extends keyof HTMLElementTagNameMap>(
 	node.append(...children.filter((child): child is Node => Boolean(child)));
 	return node;
 }
-
-/** Reads a label from config.i18n; '' when missing (no hardcoded English fallback in the UI). */
-export const translator =
-	(i18n: Labels | null | undefined): Translate =>
-	(key) => {
-		const value = i18n ? i18n[key] : undefined;
-		return typeof value === "string" ? value : "";
-	};

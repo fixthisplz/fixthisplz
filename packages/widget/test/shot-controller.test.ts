@@ -224,3 +224,13 @@ test("closing the dialog drops everything", async () => {
 	assert.equal(view.shotImage.src, undefined);
 	assert.equal(revoked.at(-1), "blob:2");
 });
+
+test("dropping the shot while the editor is open aborts the editor (destroy() closing the dialog)", async () => {
+	const { view, shots, sessions } = await withShot(() => fake<EditResult>(new Promise(() => {}))); // stays open
+	view.annotateButton.fire("click");
+	await tick();
+	const signal = sessions[0]?.signal ?? assert.fail("the editor gets a signal");
+	assert.equal(signal.aborted, false);
+	shots.drop();
+	assert.equal(signal.aborted, true);
+});

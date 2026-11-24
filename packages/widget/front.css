@@ -1,9 +1,12 @@
-#fixthisplz-button{position:fixed;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;margin:0;border:0;font:600 14px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;transition:background-color .15s ease,transform .15s ease}
+/* ---- Floating button. Defaults are the WordPress plugin's (red 52px circle, bottom right); theming comes in step 5. ---- */
+#fixthisplz-button{position:fixed;z-index:99999;top:auto;right:24px;bottom:24px;left:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;width:52px;height:52px;margin:0;padding:0;border:0;border-radius:50%;background:#d63638;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.25);font:600 14px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;transition:background-color .15s ease,transform .15s ease}
+#fixthisplz-button:hover{background:#b32d2e}
+#fixthisplz-button[data-position$="-left"]{right:auto;left:24px}
+#fixthisplz-button[data-position^="top-"]{top:24px;bottom:auto}
+#fixthisplz-button[data-position^="middle-"]{top:50%;bottom:auto;transform:translateY(-50%)}
 #fixthisplz-button:focus-visible{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 0 5px #1d2327}
 #fixthisplz-button[disabled]{opacity:.65;cursor:progress}
-#fixthisplz-button .dashicons{width:auto;height:auto;font-size:24px;line-height:1}
-#fixthisplz-button img{width:24px;height:24px;display:block}
-#fixthisplz-button .fixthisplz-label{white-space:nowrap}
+#fixthisplz-button svg,#fixthisplz-button img{width:24px;height:24px;display:block}
 @media (prefers-reduced-motion:reduce){#fixthisplz-button{transition:none}}
 
 /* ---- Reporter UI (inspector + dialog). Scoped, explicit resets: theme CSS must not leak in. ---- */

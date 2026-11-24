@@ -1,4 +1,5 @@
 /* Errors of the report dialog (spec 5, step 5): what the visitor reads and where focus goes. No DOM access. */
+import { errorCodes } from "@fixthisplz/schema";
 import type { Translate } from "./dom.js";
 
 /** A refusal shown in the dialog: message ('' when a field error is already shown) and the element to focus. */
@@ -16,8 +17,8 @@ export class LocalError extends Error {
 /**
  * What the visitor reads when the server refuses a report.
  * @param status HTTP status of the refused request.
- * @param body Parsed JSON body ({ code, message } from WordPress), or null when unreadable.
- * @param t Label lookup (config.i18n).
+ * @param body Parsed JSON body ({ code, message }, protocol v1), or null when unreadable.
+ * @param t Label lookup.
  * @returns A 422 shows the server's own validation text; anything unknown gets the generic label.
  */
 export function serverMessage(status: number, body: unknown, t: Translate): string {
@@ -26,12 +27,12 @@ export function serverMessage(status: number, body: unknown, t: Translate): stri
 	const serverText = typeof fields.message === "string" ? fields.message : "";
 	switch (status) {
 		case 403:
-			if (code === "fixthisplz_not_allowed") {
+			if (code === errorCodes.notAllowed.code) {
 				return t("errorNotAllowed");
 			}
-			return code === "fixthisplz_captcha_failed" ? t("errorCaptcha") : t("errorGeneric");
+			return code === errorCodes.captchaFailed.code ? t("errorCaptcha") : t("errorGeneric");
 		case 404:
-			return code === "fixthisplz_disabled" ? t("errorDisabled") : t("errorGeneric");
+			return code === errorCodes.disabled.code ? t("errorDisabled") : t("errorGeneric");
 		case 413:
 			return t("errorTooLarge");
 		case 422:

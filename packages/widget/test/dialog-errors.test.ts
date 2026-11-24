@@ -6,7 +6,7 @@ import { fake } from "./fake-dom.js";
 // Echoes the key, so each case shows which label the visitor gets.
 const t = (key: string): string => `[${key}]`;
 
-test("serverMessage maps each refusal status and WordPress code to its label", () => {
+test("serverMessage maps each refusal status and protocol code to its label", () => {
 	assert.equal(serverMessage(403, { code: "fixthisplz_not_allowed" }, t), "[errorNotAllowed]");
 	assert.equal(serverMessage(403, { code: "fixthisplz_captcha_failed" }, t), "[errorCaptcha]");
 	assert.equal(serverMessage(403, { code: "rest_cookie_invalid_nonce" }, t), "[errorGeneric]");

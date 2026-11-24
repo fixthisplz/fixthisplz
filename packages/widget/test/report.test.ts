@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { translator } from "../src/lib/i18n.js";
+import { catalogs } from "../src/lib/messages.js";
 import { buildDraft, DESCRIPTION_MAX, reportFileName, toJson, toMarkdown, toText } from "../src/lib/report.js";
+
+/** English labels, with the given overrides. */
+const english = (overrides = {}) => translator(catalogs, "en", overrides);
 
 const env = {
 	href: "https://site.test/page?token=abc#x",
@@ -10,17 +15,17 @@ const env = {
 	userAgent: "UA/1.0",
 	viewport: "1280x720",
 };
-const config = { version: "1.2.3", wpPage: "page:42" };
 const diagnostics = { console: [], network: [] };
-const base = { description: "Button broken", reporterEmail: " a@b.test ", element: null, diagnostics, env, config };
+const base = { description: "Button broken", reporterEmail: " a@b.test ", element: null, diagnostics, env };
 
 test("buildDraft builds a redacted bounded context", () => {
 	const d = buildDraft(base);
 	assert.equal(d.description, "Button broken");
 	assert.equal(d.reporterEmail, "a@b.test");
 	assert.equal(d.context.url, "https://site.test/page?token=…");
-	assert.equal(d.context.plugin_version, "1.2.3");
-	assert.equal(d.context.wp_page, "page:42");
+	assert.equal(d.context.schema_version, 1);
+	assert.equal(d.context.widget_version, __WIDGET_VERSION__);
+	assert.ok(!("metadata" in d.context), "no metadata option, no metadata key");
 	assert.equal(d.context.user_agent, "UA/1.0");
 	assert.equal(d.context.element, null);
 	assert.equal(d.screenshot, false);
@@ -94,12 +99,12 @@ test("buildDraft keeps text of ordinary elements and ints the rect", () => {
 
 test("toMarkdown contains description url and element selector", () => {
 	const d = buildDraft({ ...base, element: { selector: "#main > a", tag: "a", text: "Link" } });
-	const md = toMarkdown(d, { description: "Description" });
+	const md = toMarkdown(d, english());
 	assert.ok(md.includes("Button broken"));
 	assert.ok(md.includes("https://site.test/page"));
 	assert.ok(md.includes("#main > a"));
-	assert.ok(toText(d, {}).includes("#main > a"));
-	assert.ok(toMarkdown(buildDraft(base), {}).length > 0);
+	assert.ok(toText(d, english()).includes("#main > a"));
+	assert.ok(toMarkdown(buildDraft(base), english()).length > 0);
 });
 
 test("toJson round-trips", () => {
@@ -107,9 +112,9 @@ test("toJson round-trips", () => {
 	assert.deepEqual(JSON.parse(toJson(d)), d);
 });
 
-test("reportFileName formats 2026-11-19 09:05 as signalement-20261119-0905.md", () => {
-	assert.equal(reportFileName(new Date(2026, 10, 19, 9, 5), "md"), "signalement-20261119-0905.md");
-	assert.equal(reportFileName(new Date(2026, 0, 2, 23, 59), "json"), "signalement-20260102-2359.json");
+test("reportFileName formats 2026-11-19 09:05 as <prefix>-20261119-0905.md", () => {
+	assert.equal(reportFileName("signalement", new Date(2026, 10, 19, 9, 5), "md"), "signalement-20261119-0905.md");
+	assert.equal(reportFileName("bug-report", new Date(2026, 0, 2, 23, 59), "json"), "bug-report-20260102-2359.json");
 });
 
 test("buildDraft trims like PHP and parses numeric rect strings like is_numeric", () => {
@@ -146,18 +151,18 @@ test("buildDraft adds the capture method to the context only when a screenshot i
 });
 
 test("exports state the capture method and masking, and nothing without a screenshot", () => {
-	const labels = {
+	const labels = english({
 		screenshot: "Capture",
 		captureTab: "Vraie capture",
 		captureDom: "Reconstruction",
 		captureMasked: "masquée",
-	};
+	});
 	const masked = buildDraft({ ...shot, capture: { method: "dom", masked: true } });
 	assert.match(toMarkdown(masked, labels), /- Capture: Reconstruction \(masquée\)/);
 	assert.match(toText(masked, labels), /^ {2}Capture: Reconstruction \(masquée\)$/m);
 	assert.deepEqual(JSON.parse(toJson(masked)).context.capture, { method: "dom", masked: true });
 	const plain = buildDraft({ ...shot, capture: { method: "tab", masked: false } });
-	assert.match(toMarkdown(plain), /- Screenshot: Real capture\n/);
+	assert.match(toMarkdown(plain, english()), /- Screenshot: Real capture\n/);
 	assert.doesNotMatch(toMarkdown(buildDraft(base), labels), /Capture:|Screenshot:/);
-	assert.doesNotMatch(toText(buildDraft(base)), /Screenshot:/);
+	assert.doesNotMatch(toText(buildDraft(base), english()), /Screenshot:/);
 });

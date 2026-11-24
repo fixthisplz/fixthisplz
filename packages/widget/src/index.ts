@@ -1,6 +1,19 @@
-/* Package entry: importing it runs the loader (spec 6.3, "entry" chunk), exactly like the plugin's classic loader.js:
- * it reads window.fixThisPlzConfig, installs the console and network buffers and adds the button. The reporter, the
- * annotation editor and the DOM capture are split into chunks loaded on demand. Step 4 replaces this with init(). */
-import "./loader.js";
+/* Package entry. Importing it has no side effects and does not touch window or document (safe in SSR): everything
+ * starts in FixThisPlz.init(). The reporter, the annotation editor and the DOM capture are chunks loaded on demand. */
 
-export type { ButtonConfig, DialogConfig, FixThisPlzConfig } from "./config.js";
+export { FixThisPlz } from "./fixthisplz.js";
+export type { MessageKey, Messages } from "./lib/i18n.js";
+export type {
+	ButtonOptions,
+	ButtonPosition,
+	CallbackOptions,
+	CaptchaOptions,
+	CaptchaProvider,
+	CollectOptions,
+	DialogOptions,
+	EndpointOptions,
+	ExportFormat,
+	FixThisPlzOptions,
+	Submission,
+	SubmitResult,
+} from "./options.js";

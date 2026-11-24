@@ -5,11 +5,12 @@ import { ANNOTATION_COLOR, SIZES, type Size } from "./annotate-common.js";
 import type { DrawType } from "./annotate-shapes.js";
 import type { Translate } from "./dom.js";
 import { make, UI_ATTR } from "./dom.js";
+import type { MessageKey } from "./i18n.js";
 
 /** An editor tool: a shape type to draw, text, or select. */
 export type Tool = DrawType | "text" | "select";
 
-const TOOLS: ReadonlyArray<readonly [Tool, string]> = [
+const TOOLS: ReadonlyArray<readonly [Tool, MessageKey]> = [
 	["rect", "toolRectangle"],
 	["arrow", "toolArrow"],
 	["pen", "toolPen"],
@@ -18,7 +19,7 @@ const TOOLS: ReadonlyArray<readonly [Tool, string]> = [
 	["select", "toolSelect"],
 ];
 // Saturated enough to read on screenshots, even as a thin outline (hence a dark yellow).
-const PALETTE: ReadonlyArray<readonly [string, string]> = [
+const PALETTE: ReadonlyArray<readonly [string, MessageKey]> = [
 	[ANNOTATION_COLOR, "colorRed"],
 	["#f26c0d", "colorOrange"],
 	["#f0b400", "colorYellow"],
@@ -26,7 +27,11 @@ const PALETTE: ReadonlyArray<readonly [string, string]> = [
 	["#1d6fe0", "colorBlue"],
 	["#1d2327", "colorBlack"],
 ];
-const SIZE_LABELS: Readonly<Record<Size, string>> = { small: "sizeSmall", medium: "sizeMedium", large: "sizeLarge" };
+const SIZE_LABELS: Readonly<Record<Size, MessageKey>> = {
+	small: "sizeSmall",
+	medium: "sizeMedium",
+	large: "sizeLarge",
+};
 const DOT = 10; // CSS px, diameter of the medium size's dot; the others follow the preset factors
 
 /** Marks the button of value as the pressed one of buttons (value => button). */
@@ -57,7 +62,7 @@ export interface EditorView {
 
 /** Builds the editor for a width x height screenshot (native canvas size). */
 export function buildEditorView(t: Translate, width: number, height: number): EditorView {
-	const button = (key: string, extra = ""): HTMLButtonElement =>
+	const button = (key: MessageKey, extra = ""): HTMLButtonElement =>
 		make("button", { type: "button", class: `fixthisplz-btn ${extra}`.trim(), text: t(key) });
 	const toolButtons = new Map(TOOLS.map(([name, key]) => [name, button(key)]));
 	const colorButtons = new Map(
@@ -76,7 +81,7 @@ export function buildEditorView(t: Translate, width: number, height: number): Ed
 	);
 	const sizeButtons = new Map(
 		// Object.entries types keys as string; those of SIZE_LABELS are sizes.
-		(Object.entries(SIZE_LABELS) as Array<[Size, string]>).map(([size, key]) => {
+		(Object.entries(SIZE_LABELS) as Array<[Size, MessageKey]>).map(([size, key]) => {
 			const dot = make("span", { class: "fixthisplz-annot-dot" });
 			dot.style.width = dot.style.height = `${Math.round(DOT * SIZES[size])}px`;
 			return [

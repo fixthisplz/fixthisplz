@@ -3,7 +3,9 @@
 	"compilerOptions": {
 		"lib": ["ES2024", "DOM", "DOM.Iterable"],
 		"noEmit": true,
-		"types": ["node"]
+		"types": ["node"],
+		// The schema package's source, so type checking does not need its build (vitest.config.ts does the same).
+		"paths": { "@fixthisplz/schema": ["../schema/src/index.ts"] }
 	},
 	"include": ["src", "test", "tsup.config.ts", "vitest.config.ts"]
 }

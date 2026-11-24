@@ -1,25 +1,22 @@
 /* DOM of the report dialog (spec 5, steps 3-5): built once, never with innerHTML; every label comes from t(). */
 
-import type { DialogConfig } from "../config.js";
+import { limits } from "@fixthisplz/schema";
+import type { WidgetConfig } from "../options.js";
 import type { Translate } from "./dom.js";
 import { make, UI_ATTR } from "./dom.js";
 import { DESCRIPTION_MAX } from "./report.js";
-
-const EMAIL_MAX = 254;
 
 let uid = 0;
 
 export interface DialogViewOptions {
 	t: Translate;
-	dlg: DialogConfig;
-	askEmail: boolean;
-	allowScreenshot: boolean;
+	dlg: WidgetConfig["dialog"];
 }
 
 /** The root (not attached yet) and every element the dialog reads or updates. */
 export type DialogView = ReturnType<typeof buildDialog>;
 
-export function buildDialog({ t, dlg, askEmail, allowScreenshot }: DialogViewOptions) {
+export function buildDialog({ t, dlg }: DialogViewOptions) {
 	const id = (name: string): string => `fixthisplz-${name}-${uid}`;
 	uid += 1;
 
@@ -52,13 +49,13 @@ export function buildDialog({ t, dlg, askEmail, allowScreenshot }: DialogViewOpt
 	});
 
 	const emailError = make("p", { id: id("email-error"), class: "fixthisplz-field-error", hidden: true });
-	const email = askEmail
+	const email = dlg.askEmail
 		? make("input", {
 				id: id("email"),
 				class: "fixthisplz-input",
 				type: "email",
 				autocomplete: "email",
-				maxlength: EMAIL_MAX,
+				maxlength: limits.reporterEmailLength,
 				"aria-describedby": id("email-error"),
 			})
 		: null;
@@ -131,7 +128,7 @@ export function buildDialog({ t, dlg, askEmail, allowScreenshot }: DialogViewOpt
 					emailError,
 				])
 			: null,
-		allowScreenshot
+		dlg.screenshot
 			? make("div", { class: "fixthisplz-field" }, [
 					make("div", { class: "fixthisplz-check" }, [
 						shotBox,

@@ -22,6 +22,7 @@ export interface EditorModule {
 		t: Translate;
 		original: Blob;
 		shapes: readonly Shape[];
+		signal?: AbortSignal;
 	}): Promise<{ shapes: readonly Shape[]; blob: Blob } | null>;
 }
 
@@ -80,6 +81,7 @@ export function createShotController({
 	let captureRun = 0;
 	let captureAbort: AbortController | null = null; // stops the capture stream as soon as its run is stale
 	let capturing = false;
+	let editing: AbortController | null = null; // closes the open editor when the dialog goes (destroy())
 
 	function show(blob: Blob | null): void {
 		shot = blob;
@@ -99,6 +101,8 @@ export function createShotController({
 		captureRun += 1; // any capture still running is now stale
 		captureAbort?.abort();
 		captureAbort = null;
+		editing?.abort();
+		editing = null;
 		capturing = false;
 		original = null;
 		shapes = [];
@@ -144,10 +148,12 @@ export function createShotController({
 	async function annotate(): Promise<void> {
 		shotStatus.textContent = "";
 		root.hidden = true;
+		editing = new AbortController();
+		const { signal } = editing;
 		try {
 			const { editScreenshot } = await editor();
 			// Annotate is only shown with a shot, so original is set here.
-			const result = await editScreenshot({ t, original: original as Blob, shapes });
+			const result = await editScreenshot({ t, original: original as Blob, shapes, signal });
 			if (result) {
 				shapes = result.shapes;
 				show(result.blob);

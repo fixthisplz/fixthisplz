@@ -1,11 +1,12 @@
 /* Report dialog (spec 5, steps 3-5): accessible modal, exact technical context, optional screenshot,
- * anti-bot widget, guarded submit, confirmation and downloads. Every label comes from config.i18n. */
+ * anti-bot widget, guarded submit, confirmation and downloads. Every label comes from t(). */
 
-import type { FixThisPlzConfig } from "../config.js";
+import type { Diagnostics } from "../loader.js";
+import type { ExportFormat, Submission, WidgetConfig } from "../options.js";
 import { type Captcha, CaptchaUnavailableError, mountCaptcha } from "./captcha.js";
-import { LocalError, serverMessage } from "./dialog-errors.js";
+import { LocalError } from "./dialog-errors.js";
 import { buildDialog } from "./dialog-view.js";
-import { make, translator } from "./dom.js";
+import { make, type Translate } from "./dom.js";
 import { describeElement, summarizeElement } from "./element.js";
 import { trapFocus } from "./focus-trap.js";
 import type { InspectResult } from "./inspector.js";
@@ -14,7 +15,6 @@ import {
 	DESCRIPTION_MAX,
 	type Draft,
 	download,
-	type ExportLabels,
 	readEnvironment,
 	reportFileName,
 	toJson,
@@ -22,26 +22,23 @@ import {
 	toText,
 } from "./report.js";
 import { createShotController } from "./shot-controller.js";
+import { sendReport } from "./submit.js";
 
-type ExportFormat = { mime: string; build: (draft: Draft, labels: ExportLabels) => string };
-const EXPORTS: Readonly<{ md: ExportFormat; json: ExportFormat; txt: ExportFormat }> = {
+const EXPORTS: Readonly<Record<ExportFormat, { mime: string; build: (draft: Draft, t: Translate) => string }>> = {
 	md: { mime: "text/markdown;charset=utf-8", build: toMarkdown },
 	json: { mime: "application/json;charset=utf-8", build: toJson },
 	txt: { mime: "text/plain;charset=utf-8", build: toText },
 };
-const DIAGNOSTICS_KEY = Symbol.for("fixthisplz.diagnostics");
 
 /** Frozen copy: the panel, the request and the downloads all use the same diagnostics. */
-function snapshotDiagnostics(): { console: object[]; network: object[] } {
-	// The loader keeps its buffers on globalThis under this symbol.
-	const store: { console?: unknown; network?: unknown } =
-		(globalThis as Record<symbol, { console?: unknown; network?: unknown } | undefined>)[DIAGNOSTICS_KEY] || {};
-	const copy = (list: unknown): object[] => (Array.isArray(list) ? list.map((e) => ({ ...e })) : []);
-	return { console: copy(store.console), network: copy(store.network) };
+function snapshotDiagnostics(diagnostics: Diagnostics): Diagnostics {
+	return { console: diagnostics.console.map((e) => ({ ...e })), network: diagnostics.network.map((e) => ({ ...e })) };
 }
 
 export interface OpenDialogOptions {
-	config: FixThisPlzConfig | null | undefined;
+	config: WidgetConfig;
+	t: Translate;
+	diagnostics: Diagnostics;
 	element: Element | null;
 	onRetakeElement?: () => Promise<InspectResult>;
 	onClose?: () => void;
@@ -51,27 +48,28 @@ export interface OpenDialogOptions {
 export interface ReportDialog {
 	/** Brings focus back into the dialog when it is elsewhere. */
 	focus(): void;
+	/** Closes it, as Cancel does. */
+	close(): void;
 }
 
-export function openDialog({ config, element, onRetakeElement, onClose }: OpenDialogOptions): ReportDialog {
-	const cfg = config || {};
-	const dlg = cfg.dialog || {};
-	const t = translator(cfg.i18n);
-	const labels = { ...(cfg.i18n || {}), email: t("contactEmail") };
-	const sensitiveSelectors = Array.isArray(cfg.sensitiveSelectors) ? cfg.sensitiveSelectors : [];
-	const askEmail = Boolean(dlg.askEmail);
-	const allowScreenshot = Boolean(dlg.allowScreenshot);
-	const formats = (Array.isArray(dlg.formats) ? dlg.formats : []).filter((f): f is keyof typeof EXPORTS =>
-		Object.hasOwn(EXPORTS, f),
-	);
+export function openDialog({
+	config,
+	t,
+	diagnostics: liveDiagnostics,
+	element,
+	onRetakeElement,
+	onClose,
+}: OpenDialogOptions): ReportDialog {
+	const dlg = config.dialog;
+	const { sensitiveSelectors } = config;
 
 	const env = readEnvironment();
-	const diagnostics = snapshotDiagnostics();
+	const diagnostics = snapshotDiagnostics(liveDiagnostics);
 	let described = element ? describeElement(element, { sensitiveSelectors }) : null;
 	let inFlight = false;
 	let closed = false;
 
-	const view = buildDialog({ t, dlg, askEmail, allowScreenshot });
+	const view = buildDialog({ t, dlg });
 	const {
 		root,
 		panel,
@@ -96,7 +94,7 @@ export function openDialog({ config, element, onRetakeElement, onClose }: OpenDi
 		successText,
 		successDownloads,
 	} = view;
-	const capture = { method: dlg.captureMethod, mask: dlg.maskCapture === true, sensitiveSelectors };
+	const capture = { method: dlg.captureMethod, mask: dlg.maskCapture, sensitiveSelectors };
 	const shots = createShotController({ view, t, capture, isClosed: () => closed, onChange: refreshElement });
 
 	// ---- Draft --------------------------------------------------------------------------------------
@@ -107,7 +105,7 @@ export function openDialog({ config, element, onRetakeElement, onClose }: OpenDi
 			element: described,
 			diagnostics,
 			env,
-			config: cfg,
+			metadata: config.metadata,
 			screenshot: Boolean(shots.blob),
 			capture: shots.info,
 		});
@@ -125,18 +123,20 @@ export function openDialog({ config, element, onRetakeElement, onClose }: OpenDi
 	// ---- Downloads ----------------------------------------------------------------------------------
 	function fillDownloads(container: HTMLElement, draft: Draft): void {
 		container.replaceChildren();
-		for (const format of formats) {
+		for (const format of dlg.exportFormats) {
 			const button = make("button", { type: "button", class: "fixthisplz-btn", text: `${t("download")} .${format}` });
 			button.addEventListener("click", () => {
 				const spec = EXPORTS[format];
-				download(reportFileName(new Date(), format), spec.build(draft, labels), spec.mime);
+				download(reportFileName(t("fileNamePrefix"), new Date(), format), spec.build(draft, t), spec.mime);
 			});
 			container.append(button);
 		}
 		if (shots.blob) {
 			const blob = shots.blob;
 			const button = make("button", { type: "button", class: "fixthisplz-btn", text: t("downloadScreenshot") });
-			button.addEventListener("click", () => download(reportFileName(new Date(), "jpg"), blob, "image/jpeg"));
+			button.addEventListener("click", () =>
+				download(reportFileName(t("fileNamePrefix"), new Date(), "jpg"), blob, "image/jpeg"),
+			);
 			container.append(button);
 		}
 		container.hidden = container.childElementCount === 0;
@@ -160,12 +160,10 @@ export function openDialog({ config, element, onRetakeElement, onClose }: OpenDi
 	}
 
 	// ---- Anti-bot -----------------------------------------------------------------------------------
-	const provider = cfg.captcha?.provider ? cfg.captcha.provider : "none";
-	const captchaReady: Promise<Captcha | null> =
-		provider === "none" ? Promise.resolve(null) : mountCaptcha(captchaBox, cfg.captcha);
-	if (provider === "none") {
-		captchaBox.hidden = true;
-	}
+	const captchaReady: Promise<Captcha | null> = config.captcha
+		? mountCaptcha(captchaBox, config.captcha)
+		: Promise.resolve(null);
+	captchaBox.hidden = !config.captcha;
 
 	// ---- Submit -------------------------------------------------------------------------------------
 	function validate(draft: Draft): void {
@@ -241,36 +239,19 @@ export function openDialog({ config, element, onRetakeElement, onClose }: OpenDi
 			tokenRequested = true;
 			const token = await tokenFor();
 
-			const body = new FormData();
-			body.append("description", draft.description);
-			body.append("context", JSON.stringify(draft.context));
-			if (askEmail && draft.reporterEmail !== "") {
-				body.append("reporter_email", draft.reporterEmail);
-			}
-			body.append("website", honeypot.value);
-			body.append("captcha_token", token);
-			if (allowScreenshot && shots.blob) {
-				body.append("screenshot", shots.blob, "capture.jpg");
-			}
-			const headers: Record<string, string> = cfg.nonce ? { "X-WP-Nonce": cfg.nonce } : {};
-
-			let response: Response;
-			try {
-				response = await fetch(`${cfg.restUrl}reports`, { method: "POST", body, headers, credentials: "same-origin" });
-			} catch {
-				throw new LocalError(t("errorGeneric"), submitButton);
-			}
+			const submission: Submission = {
+				description: draft.description,
+				context: draft.context,
+				...(dlg.askEmail && draft.reporterEmail !== "" ? { reporterEmail: draft.reporterEmail } : {}),
+				...(dlg.screenshot && shots.blob ? { screenshot: shots.blob } : {}),
+				...(token ? { captchaToken: token } : {}),
+			};
+			const number = await sendReport(config.submit, submission, honeypot.value, t);
 			if (closed) {
 				return;
 			}
-			const data: unknown = await response.json().catch(() => null); // no body, or not JSON
-			if (response.status === 201 || response.ok) {
-				inFlight = false;
-				const number = data && typeof data === "object" && "number" in data ? data.number : undefined;
-				showSuccess(draft, typeof number === "string" ? number : "");
-				return;
-			}
-			throw new LocalError(serverMessage(response.status, data, t), submitButton);
+			inFlight = false;
+			showSuccess(draft, number);
 		} catch (error) {
 			if (closed) {
 				return;
@@ -345,6 +326,7 @@ export function openDialog({ config, element, onRetakeElement, onClose }: OpenDi
 	description.focus();
 
 	return {
+		close,
 		focus() {
 			if (!root.hidden && !panel.contains(document.activeElement)) {
 				(form.hidden ? successText : description).focus();

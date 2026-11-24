@@ -1,64 +1,28 @@
 /* Report draft: builds the exact object that is shown, sent and downloaded, plus its export formats.
- * Bounds mirror includes/Context_Validator.php (spec 5.1). Pure functions except readEnvironment()/download().
- * The context shape is the plugin's (plugin_version, wp_page), not yet @fixthisplz/schema's ReportContext. */
+ * The context is @fixthisplz/schema's ReportContext v1; every bound comes from its limits.
+ * Pure functions except readEnvironment()/download(). */
 
-import type { ElementRect } from "./element.js";
+import {
+	type ConsoleEntry,
+	limits,
+	type NetworkEntry,
+	type ReportCapture,
+	type ReportContext,
+	type ReportElement,
+	type ReportMetadata,
+	SCHEMA_VERSION,
+} from "@fixthisplz/schema";
+import type { Translate } from "./dom.js";
 import { redactText, redactUrl, truncate } from "./redact.js";
 import { FIELD_TAGS } from "./sensitive.js";
 
-export const DESCRIPTION_MAX = 5000;
-const EMAIL_MAX = 254;
-const MAX_ENTRIES = 20;
-const COORD_LIMIT = 1000000;
-
-export interface DraftElement {
-	selector: string;
-	tag: string;
-	role: string;
-	name: string;
-	text: string;
-	rect: ElementRect;
-}
-
-export interface DraftConsoleEntry {
-	level: string;
-	message: string;
-	at: string;
-}
-
-export interface DraftNetworkEntry {
-	method: string;
-	url: string;
-	status: number;
-	at: string;
-}
-
-export interface DraftCapture {
-	method: "tab" | "dom";
-	masked: boolean;
-}
-
-/** The report context sent as JSON (plugin 1.2.0 shape). */
-export interface DraftContext {
-	url: string;
-	title: string;
-	locale: string;
-	timezone: string;
-	user_agent: string;
-	viewport: string;
-	plugin_version: string;
-	wp_page: string;
-	element: DraftElement | null;
-	console: DraftConsoleEntry[];
-	network: DraftNetworkEntry[];
-	capture?: DraftCapture;
-}
+export const DESCRIPTION_MAX = limits.descriptionLength;
 
 /** What is shown, sent and downloaded. number is the server's report number, '' until it is known. */
 export interface Draft {
 	description: string;
 	reporterEmail: string;
-	context: DraftContext;
+	context: ReportContext;
 	screenshot: boolean;
 	generatedAt: string;
 	number: string;
@@ -81,35 +45,15 @@ export interface DraftInput {
 	element?: unknown;
 	diagnostics?: { console?: unknown; network?: unknown } | null;
 	env?: Partial<Record<keyof Environment, unknown>> | null;
-	config?: { version?: unknown; wpPage?: unknown } | null;
+	/** Host strings from the `metadata` option. */
+	metadata?: Readonly<Record<string, string>>;
 	screenshot?: unknown;
 	capture?: unknown;
 }
 
-/** Export labels by key; a missing or empty label falls back to English. */
-export type ExportLabels = Readonly<Record<string, unknown>>;
-
 /** Fields of an unknown value, when it is an object. */
 type Loose = Readonly<Record<string, unknown>>;
 const fieldsOf = (v: unknown): Loose | null => (v && typeof v === "object" ? (v as Loose) : null);
-
-// Last-resort English headings; real ones come from config.i18n (same key names).
-const FALLBACK_LABELS = {
-	reportTitle: "Bug report",
-	description: "Description",
-	email: "Contact e-mail",
-	selectedElement: "Selected element",
-	wholePage: "Whole page",
-	technicalContext: "Technical details",
-	console: "Console",
-	network: "Failed requests",
-	generatedAt: "Generated at",
-	screenshot: "Screenshot",
-	captureTab: "Real capture",
-	captureDom: "Page reconstruction",
-	captureMasked: "masked",
-};
-type LabelKey = keyof typeof FALLBACK_LABELS;
 
 const scalar = (v: unknown): string =>
 	typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "";
@@ -123,33 +67,44 @@ const text = (v: unknown, max: number): string => phpTrim(redactText(scalar(v), 
 
 function toInt(v: unknown): number {
 	const n = typeof v === "string" && NUMERIC.test(v) ? Number(v) : v;
-	return typeof n === "number" && Number.isFinite(n) ? Math.trunc(Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, n))) : 0;
+	const max = limits.coordinate;
+	return typeof n === "number" && Number.isFinite(n) ? Math.trunc(Math.max(-max, Math.min(max, n))) : 0;
 }
 
-function buildElement(value: unknown): DraftElement | null {
+function buildElement(value: unknown): ReportElement | null {
 	const el = fieldsOf(value);
 	if (!el) {
 		return null;
 	}
-	const tag = text(el.tag, 32);
+	const tag = text(el.tag, limits.tagLength);
 	const isField = FIELD_TAGS.has(tag.toUpperCase());
 	const rect = fieldsOf(el.rect) ?? {};
 	return {
-		selector: text(el.selector, 512),
+		selector: text(el.selector, limits.selectorLength),
 		tag,
-		role: text(el.role, 64),
-		name: text(el.name, 200),
-		text: isField ? "" : text(el.text, 300), // never a field value (spec 5.2)
+		role: text(el.role, limits.roleLength),
+		name: text(el.name, limits.nameLength),
+		text: isField ? "" : text(el.text, limits.textLength), // never a field value (spec 5.2)
 		rect: { x: toInt(rect.x), y: toInt(rect.y), width: toInt(rect.width), height: toInt(rect.height) },
 	};
 }
 
-function buildConsole(entries: unknown): DraftConsoleEntry[] {
-	return (Array.isArray(entries) ? entries : [])
-		.map(fieldsOf)
-		.filter((e): e is Loose => e !== null && ["error", "warn"].includes(scalar(e.level).toLowerCase()))
-		.map((e) => ({ level: scalar(e.level).toLowerCase(), message: text(e.message, 500), at: text(e.at, 32) }))
-		.slice(-MAX_ENTRIES);
+const isLevel = (level: string): level is ConsoleEntry["level"] => level === "error" || level === "warn";
+
+function buildConsole(entries: unknown): ConsoleEntry[] {
+	const out: ConsoleEntry[] = [];
+	for (const entry of Array.isArray(entries) ? entries : []) {
+		const e = fieldsOf(entry);
+		const level = e ? scalar(e.level).toLowerCase() : "";
+		if (e && isLevel(level)) {
+			out.push({
+				level,
+				message: text(e.message, limits.consoleMessageLength),
+				at: text(e.at, limits.timestampLength),
+			});
+		}
+	}
+	return out.slice(-limits.consoleEntries);
 }
 
 function buildStatus(v: unknown): number | null {
@@ -157,8 +112,8 @@ function buildStatus(v: unknown): number | null {
 	return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 599 ? n : null;
 }
 
-function buildNetwork(entries: unknown): DraftNetworkEntry[] {
-	const out: DraftNetworkEntry[] = [];
+function buildNetwork(entries: unknown): NetworkEntry[] {
+	const out: NetworkEntry[] = [];
 	for (const entry of Array.isArray(entries) ? entries : []) {
 		const e = fieldsOf(entry);
 		const status = e ? buildStatus(e.status) : null;
@@ -169,21 +124,29 @@ function buildNetwork(entries: unknown): DraftNetworkEntry[] {
 			method: scalar(e.method)
 				.replace(/[^A-Za-z]/g, "")
 				.toUpperCase()
-				.slice(0, 10),
-			url: redactUrl(scalar(e.url), 512),
+				.slice(0, limits.methodLength),
+			url: redactUrl(scalar(e.url), limits.networkUrlLength),
 			status,
-			at: text(e.at, 32),
+			at: text(e.at, limits.timestampLength),
 		});
 	}
-	return out.slice(-MAX_ENTRIES);
+	return out.slice(-limits.networkEntries);
 }
 
 /** How the attached screenshot was made: only the two known methods, never without a screenshot. */
-function buildCapture(capture: unknown, screenshot: unknown): DraftCapture | null {
+function buildCapture(capture: unknown, screenshot: unknown): ReportCapture | null {
 	const c = fieldsOf(capture);
 	const method = c?.method;
 	const known = method === "tab" || method === "dom";
 	return screenshot && known ? { method, masked: c?.masked === true } : null;
+}
+
+/** The host's metadata, each value cut to the schema limit (keys are checked by init()); null when empty. */
+function buildMetadata(metadata: Readonly<Record<string, string>> | undefined): ReportMetadata | null {
+	const entries = Object.entries(metadata || {});
+	return entries.length > 0
+		? Object.fromEntries(entries.map(([key, value]) => [key, truncate(value, limits.metadataValueLength)]))
+		: null;
 }
 
 /** The reporter's own description is stored as written (bounded only); the context is redacted and bounded. */
@@ -193,30 +156,31 @@ export function buildDraft({
 	element,
 	diagnostics,
 	env,
-	config,
+	metadata,
 	screenshot,
 	capture,
 }: DraftInput): Draft {
 	const e = env || {};
-	const cfg = config || {};
 	const diag = diagnostics || {};
 	const shotCapture = buildCapture(capture, screenshot);
+	const hostMetadata = buildMetadata(metadata);
 	return {
 		description: truncate(scalar(description), DESCRIPTION_MAX),
-		reporterEmail: truncate(phpTrim(scalar(reporterEmail)), EMAIL_MAX),
+		reporterEmail: truncate(phpTrim(scalar(reporterEmail)), limits.reporterEmailLength),
 		context: {
-			url: redactUrl(scalar(e.href), 2048),
-			title: text(e.title, 255),
-			locale: text(e.locale, 16),
-			timezone: text(e.timezone, 64),
-			user_agent: text(e.userAgent, 512),
-			viewport: text(e.viewport, 32),
-			plugin_version: text(cfg.version, 32),
-			wp_page: text(cfg.wpPage, 64),
+			schema_version: SCHEMA_VERSION,
+			widget_version: __WIDGET_VERSION__,
+			url: redactUrl(scalar(e.href), limits.urlLength),
+			title: text(e.title, limits.titleLength),
+			locale: text(e.locale, limits.localeLength),
+			timezone: text(e.timezone, limits.timezoneLength),
+			user_agent: text(e.userAgent, limits.userAgentLength),
+			viewport: text(e.viewport, limits.viewportLength),
 			element: buildElement(element),
 			console: buildConsole(diag.console),
 			network: buildNetwork(diag.network),
 			...(shotCapture ? { capture: shotCapture } : {}),
+			...(hostMetadata ? { metadata: hostMetadata } : {}),
 		},
 		screenshot: Boolean(screenshot),
 		generatedAt: new Date().toISOString(),
@@ -242,16 +206,12 @@ export function readEnvironment(): Environment {
 	};
 }
 
-const label = (labels: ExportLabels | undefined, key: LabelKey): string => {
-	const value = labels ? labels[key] : undefined;
-	return typeof value === "string" && value !== "" ? value : FALLBACK_LABELS[key];
-};
 const inline = (v: unknown): string => `\`${String(v).replace(/`/g, "'")}\``;
 
-function elementLines(draft: Draft, labels: ExportLabels | undefined, code: boolean): string[] {
+function elementLines(draft: Draft, t: Translate, code: boolean): string[] {
 	const el = draft.context.element;
 	if (!el) {
-		return [label(labels, "wholePage")];
+		return [t("wholePage")];
 	}
 	const wrap = code ? inline : String;
 	const lines = [`selector: ${wrap(el.selector)}`, `tag: ${wrap(el.tag)}`];
@@ -262,85 +222,65 @@ function elementLines(draft: Draft, labels: ExportLabels | undefined, code: bool
 	return lines;
 }
 
-function captureLabel(capture: DraftCapture, labels: ExportLabels | undefined): string {
-	const method = label(labels, capture.method === "tab" ? "captureTab" : "captureDom");
-	return capture.masked ? `${method} (${label(labels, "captureMasked")})` : method;
+function captureLabel(capture: ReportCapture, t: Translate): string {
+	const method = t(capture.method === "tab" ? "captureTab" : "captureDom");
+	return capture.masked ? `${method} (${t("captureMasked")})` : method;
 }
 
-const CONTEXT_LINES = [
-	"url",
-	"title",
-	"locale",
-	"timezone",
-	"user_agent",
-	"viewport",
-	"plugin_version",
-	"wp_page",
-] as const;
+const CONTEXT_LINES = ["url", "title", "locale", "timezone", "user_agent", "viewport", "widget_version"] as const;
 
-function contextLines(draft: Draft, labels: ExportLabels | undefined, code: boolean): string[] {
+function contextLines(draft: Draft, t: Translate, code: boolean): string[] {
 	const c = draft.context;
 	const wrap = code ? inline : String;
 	const lines = CONTEXT_LINES.filter((k) => c[k] !== "").map((k) => `${k}: ${wrap(c[k])}`);
+	for (const [key, value] of Object.entries(c.metadata || {})) {
+		lines.push(`${key}: ${wrap(value)}`);
+	}
 	if (c.capture) {
-		lines.push(`${label(labels, "screenshot")}: ${captureLabel(c.capture, labels)}`);
+		lines.push(`${t("screenshot")}: ${captureLabel(c.capture, t)}`);
 	}
 	return lines;
 }
 
-function diagnosticLines(draft: Draft, labels: ExportLabels | undefined, heading: (h: string) => string): string[] {
+function diagnosticLines(draft: Draft, t: Translate, heading: (h: string) => string): string[] {
 	const c = draft.context;
 	const out: string[] = [];
 	if (c.console.length > 0) {
-		out.push(
-			"",
-			heading(label(labels, "console")),
-			...c.console.map((e) => `- [${e.level}] ${e.at} ${e.message}`.trimEnd()),
-		);
+		out.push("", heading(t("console")), ...c.console.map((e) => `- [${e.level}] ${e.at} ${e.message}`.trimEnd()));
 	}
 	if (c.network.length > 0) {
 		out.push(
 			"",
-			heading(label(labels, "network")),
+			heading(t("network")),
 			...c.network.map((e) => `- ${e.method} ${e.url} -> ${e.status} ${e.at}`.trimEnd()),
 		);
 	}
 	return out;
 }
 
-export function toMarkdown(draft: Draft, labels?: ExportLabels): string {
-	const title = draft.number ? `${label(labels, "reportTitle")} ${draft.number}` : label(labels, "reportTitle");
-	const lines = [`# ${title}`, "", `## ${label(labels, "description")}`, "", draft.description];
+export function toMarkdown(draft: Draft, t: Translate): string {
+	const title = draft.number ? `${t("reportTitle")} ${draft.number}` : t("reportTitle");
+	const lines = [`# ${title}`, "", `## ${t("description")}`, "", draft.description];
 	if (draft.reporterEmail) {
-		lines.push("", `## ${label(labels, "email")}`, "", draft.reporterEmail);
+		lines.push("", `## ${t("contactEmail")}`, "", draft.reporterEmail);
 	}
-	lines.push(
-		"",
-		`## ${label(labels, "selectedElement")}`,
-		"",
-		...elementLines(draft, labels, true).map((l) => `- ${l}`),
-	);
-	lines.push(
-		"",
-		`## ${label(labels, "technicalContext")}`,
-		"",
-		...contextLines(draft, labels, true).map((l) => `- ${l}`),
-	);
-	lines.push(...diagnosticLines(draft, labels, (h) => `### ${h}`));
-	lines.push("", `_${label(labels, "generatedAt")} ${draft.generatedAt}_`, "");
+	lines.push("", `## ${t("selectedElement")}`, "", ...elementLines(draft, t, true).map((l) => `- ${l}`));
+	lines.push("", `## ${t("technicalContext")}`, "", ...contextLines(draft, t, true).map((l) => `- ${l}`));
+	lines.push(...diagnosticLines(draft, t, (h) => `### ${h}`));
+	lines.push("", `_${t("generatedAt")} ${draft.generatedAt}_`, "");
 	return lines.join("\n");
 }
 
-export function toText(draft: Draft, labels?: ExportLabels): string {
-	const title = draft.number ? `${label(labels, "reportTitle")} ${draft.number}` : label(labels, "reportTitle");
-	const lines = [title, "", `${label(labels, "description")}:`, draft.description];
+export function toText(draft: Draft, t: Translate): string {
+	const title = draft.number ? `${t("reportTitle")} ${draft.number}` : t("reportTitle");
+	const lines = [title, "", `${t("description")}:`, draft.description];
 	if (draft.reporterEmail) {
-		lines.push("", `${label(labels, "email")}: ${draft.reporterEmail}`);
+		lines.push("", `${t("contactEmail")}: ${draft.reporterEmail}`);
 	}
-	lines.push("", `${label(labels, "selectedElement")}:`, ...elementLines(draft, labels, false).map((l) => `  ${l}`));
-	lines.push("", `${label(labels, "technicalContext")}:`, ...contextLines(draft, labels, false).map((l) => `  ${l}`));
-	lines.push(...diagnosticLines(draft, labels, (h) => `${h}:`));
-	lines.push("", `${label(labels, "generatedAt")} ${draft.generatedAt}`, "");
+	lines.push("", `${t("selectedElement")}:`, ...elementLines(draft, t, false).map((l) => `  ${l}`));
+	lines.push("", `${t("technicalContext")}:`, ...contextLines(draft, t, false).map((l) => `  ${l}`));
+	lines.push(...diagnosticLines(draft, t, (h) => `${h}:`));
+	lines.push("", `${t("generatedAt")} ${draft.generatedAt}`, "");
 	return lines.join("\n");
 }
 
@@ -348,11 +288,11 @@ export function toJson(draft: Draft): string {
 	return JSON.stringify(draft, null, 2);
 }
 
-/** signalement-AAAAMMJJ-HHmm.{ext}, local time. */
-export function reportFileName(date: Date, ext: string): string {
+/** {prefix}-YYYYMMDD-HHmm.{ext}, local time. */
+export function reportFileName(prefix: string, date: Date, ext: string): string {
 	const p = (n: number): string => String(n).padStart(2, "0");
 	const stamp = `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}`;
-	return `signalement-${stamp}.${ext}`;
+	return `${prefix}-${stamp}.${ext}`;
 }
 
 /** Blob + temporary link; the object URL is released after the click has been handled. */

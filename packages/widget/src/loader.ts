@@ -1,122 +1,154 @@
-/* FixThisPlz loader: diagnostics buffers + button. Runs once, when the package is imported. */
-import type { FixThisPlzConfig } from "./config.js";
+/* Entry layer (spec 6.3), started by init(): the console and network buffers, the button, and the reporter chunk
+ * loaded on the first open. stop() puts back everything it patched and removes what it added. */
+
+import defaultIcon from "../../../brand/svg/icons/icon-widget-currentcolor.svg";
+import { loaderMessages, resolveLanguage, translator } from "./lib/i18n.js";
+import type { WidgetConfig } from "./options.js";
 
 type Entry = Record<string, unknown>;
 type Xhr = XMLHttpRequest & { __fixthisplz?: { method: unknown; url: unknown; aborted?: boolean } };
 
-function start(): void {
+/** What the buffers collected since init(), shared with the dialog. */
+export interface Diagnostics {
+	console: Entry[];
+	network: Entry[];
+}
+
+/** The started widget. */
+export interface Loader {
+	/** Starts the report flow (loads the reporter chunk the first time). */
+	open(): void;
+	/** Restores console, fetch and XHR, removes the button and closes the reporter. */
+	stop(): void;
+}
+
+const LIMIT = 20;
+
+/* Mirror of lib/redact.ts: same rules, same order, truncation last. Kept here so the entry chunk stays small. */
+function text(s: unknown, max: number): string {
+	const out = String(s)
+		.replace(/\bBearer\s+\S+/gi, "Bearer [token]")
+		.replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*/g, "[token]")
+		.replace(
+			/[\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}.+%-]{1,64}@[\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}-]{1,63}(?:\.[\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}-]{1,63}){1,20}/gu,
+			"[email]",
+		)
+		.replace(/[A-Za-z0-9_-]{32,}/g, "[token]");
+	return Array.from(out).slice(0, max).join("");
+}
+
+function url(u: unknown): string {
+	let out: string;
+	try {
+		const p = new URL(String(u), location.href);
+		p.hash = p.username = p.password = "";
+		p.searchParams.forEach((_, k) => {
+			p.searchParams.set(k, "…");
+		});
+		out = decodeURI(p.href);
+	} catch {
+		out = String(u)
+			.replace(/#.*$/, "")
+			.replace(/=[^&]*/g, "=…");
+	}
+	return text(out, 512);
+}
+
+function push(list: Entry[], entry: Entry): void {
+	entry.at = new Date().toISOString();
+	list.push(entry);
+	if (list.length > LIMIT) list.shift();
+}
+
+function describe(a: unknown): string {
+	if (a instanceof Error) return `${a.name}: ${a.message}`;
+	if (typeof a === "string") return a;
+	try {
+		return JSON.stringify(a);
+	} catch {}
+	try {
+		return String(a);
+	} catch {
+		return "[unserializable]";
+	}
+}
+
+/** Origin and path of a URL, to recognise requests to the endpoint whatever their query. Page requests resolve
+ * against the current address; the endpoint is already absolute (resolved once by init()). */
+const place = (u: unknown): string => {
+	const p = new URL(String(u), location.href);
+	return p.origin + p.pathname;
+};
+
+/** Installs the buffers; returns them with the function that removes every patch. */
+export function collectDiagnostics(config: WidgetConfig): { diagnostics: Diagnostics; restore: () => void } {
 	const w = window;
-	const cfg: FixThisPlzConfig | undefined = w.fixThisPlzConfig;
-	if (!cfg || w.__fixThisPlzLoader) return;
-	if (cfg.hideOnMobile && w.matchMedia?.(String(cfg.mobileQuery)).matches) return;
-	w.__fixThisPlzLoader = true;
-
-	const LIMIT = 20;
-	const collect = cfg.collect || {};
-	const key = Symbol.for("fixthisplz.diagnostics");
-	const g = globalThis as Record<symbol, { console: Entry[]; network: Entry[] } | undefined>; // shared with lib/dialog
-	const store = g[key] || { console: [], network: [] };
-	g[key] = store;
-	const ownUrl = String(cfg.restUrl || "");
-
-	/* Mirror of lib/redact.js: same rules, same order, truncation last. */
-	function text(s: unknown, max: number): string {
-		const out = String(s)
-			.replace(/\bBearer\s+\S+/gi, "Bearer [token]")
-			.replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*/g, "[token]")
-			.replace(
-				/[\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}.+%-]{1,64}@[\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}-]{1,63}(?:\.[\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}-]{1,63}){1,20}/gu,
-				"[email]",
-			)
-			.replace(/[A-Za-z0-9_-]{32,}/g, "[token]");
-		return Array.from(out).slice(0, max).join("");
-	}
-
-	function url(u: unknown): string {
-		let out: string;
-		try {
-			const p = new URL(String(u), location.href);
-			p.hash = p.username = p.password = "";
-			p.searchParams.forEach((_, k) => {
-				p.searchParams.set(k, "…");
-			});
-			out = decodeURI(p.href);
-		} catch {
-			out = String(u)
-				.replace(/#.*$/, "")
-				.replace(/=[^&]*/g, "=…");
-		}
-		return text(out, 512);
-	}
-
-	function push(list: Entry[], entry: Entry): void {
-		entry.at = new Date().toISOString();
-		list.push(entry);
-		if (list.length > LIMIT) list.shift();
-	}
-
-	function describe(a: unknown): string {
-		if (a instanceof Error) return `${a.name}: ${a.message}`;
-		if (typeof a === "string") return a;
-		try {
-			return JSON.stringify(a);
-		} catch {}
-		try {
-			return String(a);
-		} catch {
-			return "[unserializable]";
-		}
-	}
+	const diagnostics: Diagnostics = { console: [], network: [] };
+	const undo: Array<() => void> = [];
+	const own = "endpoint" in config.submit ? place(config.submit.endpoint) : "";
 
 	/* Never throws into the page; parts joined like console output. */
 	function addConsole(level: string, parts: ArrayLike<unknown>): void {
 		try {
-			push(store.console, { level, message: text(Array.from(parts, describe).join(" "), 500) });
+			push(diagnostics.console, { level, message: text(Array.from(parts, describe).join(" "), 500) });
 		} catch {}
 	}
 
 	function addNetwork(method: unknown, target: unknown, status: number): void {
 		try {
-			const raw = String(target);
-			if (ownUrl && raw.indexOf(ownUrl) === 0) return;
-			push(store.network, {
+			if (own && place(target) === own) return;
+			push(diagnostics.network, {
 				method: String(method || "GET")
 					.toUpperCase()
 					.slice(0, 16),
-				url: url(raw),
+				url: url(target),
 				status,
 			});
 		} catch {}
 	}
 
-	if (collect.console) {
+	/** Replaces target[key] with patched; the undo puts the original back unless someone patched over us since. */
+	function patch<T extends object, K extends keyof T>(target: T, key: K, patched: T[K]): void {
+		const original = target[key];
+		target[key] = patched;
+		undo.push(() => {
+			if (target[key] === patched) target[key] = original;
+		});
+	}
+
+	function listen<K extends keyof WindowEventMap>(type: K, listener: (event: WindowEventMap[K]) => void): void {
+		w.addEventListener(type, listener);
+		undo.push(() => w.removeEventListener(type, listener));
+	}
+
+	if (config.collect.console) {
 		let busy = false;
 		for (const level of ["error", "warn"] as const) {
 			const original = console[level];
 			if (typeof original !== "function") continue;
-			console[level] = function (this: Console, ...args: unknown[]) {
+			patch(console, level, function (this: Console, ...args: unknown[]) {
 				if (!busy) {
 					busy = true;
 					addConsole(level, args);
 					busy = false;
 				}
 				return original.apply(this, args);
-			};
+			});
 		}
-		w.addEventListener("error", (e) => {
+		listen("error", (e) => {
 			if (e.target && e.target !== w) return;
 			const where = e.filename ? ` (${url(e.filename)}:${e.lineno})` : "";
 			addConsole("error", [(e.message || "Script error") + where]);
 		});
-		w.addEventListener("unhandledrejection", (e) => {
+		listen("unhandledrejection", (e) => {
 			addConsole("error", ["Unhandled rejection:", e.reason]);
 		});
 	}
 
-	if (collect.network) {
+	if (config.collect.network) {
 		if (typeof w.fetch === "function") {
 			const nativeFetch = w.fetch;
-			w.fetch = function (this: unknown, ...args: Parameters<typeof fetch>) {
+			patch(w, "fetch", function (this: unknown, ...args: Parameters<typeof fetch>) {
 				const [input, init] = args;
 				const promise = nativeFetch.apply(this, args);
 				if (init && "fixThisPlzInternal" in init && init.fixThisPlzInternal) return promise;
@@ -134,17 +166,17 @@ function start(): void {
 					);
 				} catch {}
 				return promise;
-			};
+			});
 		}
 		if (w.XMLHttpRequest) {
 			const proto: Xhr = w.XMLHttpRequest.prototype;
 			const nativeOpen = proto.open;
 			const nativeSend = proto.send;
-			proto.open = function (this: Xhr, ...args: unknown[]) {
+			patch(proto, "open", function (this: Xhr, ...args: unknown[]) {
 				this.__fixthisplz = { method: args[0], url: args[1] };
 				return Reflect.apply(nativeOpen, this, args);
-			};
-			proto.send = function (this: Xhr, ...args: Parameters<XMLHttpRequest["send"]>) {
+			} as Xhr["open"]);
+			patch(proto, "send", function (this: Xhr, ...args: Parameters<XMLHttpRequest["send"]>) {
 				const info = this.__fixthisplz;
 				if (info) {
 					this.addEventListener("abort", () => {
@@ -156,60 +188,94 @@ function start(): void {
 					});
 				}
 				return nativeSend.apply(this, args);
-			};
+			});
 		}
 	}
 
+	return {
+		diagnostics,
+		restore: () => {
+			for (const fn of undo) fn();
+		},
+	};
+}
+
+/** The icon of the button: SVG markup inline (it follows the button's color), anything else as an image URL. */
+function addIcon(button: HTMLButtonElement, icon: string): void {
+	if (icon.trimStart().startsWith("<svg")) {
+		button.innerHTML = icon;
+		const svg = button.querySelector("svg");
+		svg?.querySelector("title")?.remove(); // the button has its own name and tooltip
+		svg?.removeAttribute("role");
+		svg?.removeAttribute("aria-label");
+		svg?.setAttribute("aria-hidden", "true");
+		svg?.setAttribute("focusable", "false");
+	} else {
+		const img = document.createElement("img");
+		img.alt = "";
+		img.src = icon;
+		button.appendChild(img);
+	}
+}
+
+export function startLoader(config: WidgetConfig): Loader {
+	const language = resolveLanguage(config.locale);
+	const t = translator(loaderMessages, language, config.messages);
+	const { diagnostics, restore } = collectDiagnostics(config);
+	let reporter: typeof import("./reporter.js") | null = null;
+	let loading = false;
+	let stopped = false;
+	let button: HTMLButtonElement | null = null;
+	let warned = false;
+	const options = config.button || null; // null: no button
+	const label = options?.label || t("buttonLabel");
+
+	function busy(on: boolean): void {
+		if (!button) return;
+		button.disabled = on;
+		button.title = on ? t("loading") : label;
+		if (on) button.setAttribute("aria-busy", "true");
+		else button.removeAttribute("aria-busy");
+	}
+
+	function open(): void {
+		if (reporter) {
+			reporter.open({ config, language, diagnostics });
+			return;
+		}
+		if (loading) return;
+		loading = true;
+		busy(true);
+		import("./reporter.js")
+			.then((m) => {
+				if (stopped) return;
+				reporter = m;
+				m.open({ config, language, diagnostics });
+			})
+			.catch(() => {
+				if (!warned) {
+					warned = true;
+					console.warn(`[fixthisplz] ${t("errorLoad")}`);
+				}
+			})
+			.then(() => {
+				loading = false;
+				busy(false);
+			});
+	}
+
 	function createButton(): void {
-		const b = cfg?.button || {};
-		const i18n = cfg?.i18n || {};
-		const loading = i18n.loading;
-		const errorLoad = i18n.errorLoad;
-		const el = document.createElement("button");
-		el.id = "fixthisplz-button";
-		el.type = "button";
-		el.setAttribute("aria-label", b.label || "");
-		el.setAttribute("data-fixthisplz-ui", "");
-		if (b.tooltip) el.title = b.tooltip;
-
-		if (b.iconType === "svg" && b.svgUrl) {
-			const img = document.createElement("img");
-			img.alt = "";
-			img.src = b.svgUrl;
-			el.appendChild(img);
-		} else if (b.dashicon) {
-			const icon = document.createElement("span");
-			icon.className = `dashicons ${b.dashicon}`;
-			icon.setAttribute("aria-hidden", "true");
-			el.appendChild(icon);
-		}
-		if (b.shape === "pill") {
-			const label = document.createElement("span");
-			label.className = "fixthisplz-label";
-			label.textContent = b.label || "";
-			el.appendChild(label);
-		}
-
-		let warned = false;
-		el.addEventListener("click", () => {
-			el.disabled = true;
-			el.setAttribute("aria-busy", "true");
-			if (loading) el.title = String(loading);
-			import("./reporter.js")
-				.then((m) => m.open(cfg))
-				.catch(() => {
-					if (!warned) {
-						warned = true;
-						console.warn(`[fixthisplz] ${errorLoad || "Reporter module failed to load."}`);
-					}
-				})
-				.then(() => {
-					el.disabled = false;
-					el.removeAttribute("aria-busy");
-					el.title = b.tooltip || "";
-				});
-		});
-		document.body.appendChild(el);
+		if (!options) return;
+		button = document.createElement("button");
+		button.id = "fixthisplz-button";
+		button.type = "button";
+		button.title = label;
+		button.setAttribute("aria-label", label);
+		button.setAttribute("data-fixthisplz-ui", "");
+		button.setAttribute("data-position", options.position || "bottom-right");
+		addIcon(button, options.icon || defaultIcon);
+		button.addEventListener("click", open);
+		document.body.appendChild(button);
 	}
 
 	if (document.readyState === "loading") {
@@ -217,6 +283,15 @@ function start(): void {
 	} else {
 		createButton();
 	}
-}
 
-start();
+	return {
+		open,
+		stop() {
+			stopped = true;
+			restore();
+			document.removeEventListener("DOMContentLoaded", createButton);
+			button?.remove();
+			reporter?.close();
+		},
+	};
+}

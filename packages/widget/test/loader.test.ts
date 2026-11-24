@@ -1,56 +1,70 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
+import { gzipSync } from "node:zlib";
 import { afterEach, test, vi } from "vitest";
 import { redactText } from "../src/lib/redact.js";
+import { collectDiagnostics, type Loader } from "../src/loader.js";
+import { type FixThisPlzOptions, resolveOptions } from "../src/options.js";
 import { fake } from "./fake-dom.js";
 
-const SOURCE = readFileSync(new URL("../src/loader.ts", import.meta.url), "utf8");
-const DIAGNOSTICS = Symbol.for("fixthisplz.diagnostics");
+const onSubmit = async () => ({ number: "" });
+let running: Loader | null = null;
 
-interface Diagnostics {
-	console: Array<{ message: string }>;
-	network: Array<{ url: string }>;
-}
+/** A page before DOMContentLoaded: the button is never added, only the buffers run. */
+const loadingDocument = () => ({
+	readyState: "loading",
+	documentElement: { lang: "en" },
+	addEventListener() {},
+	removeEventListener() {},
+});
+
+const BASE = "http://site.test/app/page";
 
 /**
- * Runs the loader afresh on a fake page: these globals, with window being the global object itself (the plugin ran
- * its classic script in a new vm context; here the module is imported again over stubbed globals).
+ * Starts the buffers on a fake page: these globals, with window being the global object itself (the plugin ran its
+ * classic script in a new vm context; here they run over stubbed globals). Returns what they collect.
  */
-async function runLoader(page: Record<string, unknown>): Promise<Diagnostics> {
-	restorePage();
+function runLoader(page: Record<string, unknown>, options: Partial<FixThisPlzOptions> = {}) {
 	for (const [name, value] of Object.entries(page)) vi.stubGlobal(name, value);
 	vi.stubGlobal("window", globalThis);
-	vi.resetModules();
-	await import("../src/loader.js");
-	return fake<Record<symbol, Diagnostics>>(globalThis)[DIAGNOSTICS] as Diagnostics;
+	const { diagnostics, restore } = collectDiagnostics(resolveOptions({ onSubmit, ...options }, BASE));
+	running = { open() {}, stop: restore };
+	return diagnostics;
 }
 
-/** Puts the real globals back and forgets what a previous run of the loader left. */
-function restorePage(): void {
+afterEach(() => {
+	running?.stop();
+	running = null;
 	vi.unstubAllGlobals();
-	Reflect.deleteProperty(globalThis, DIAGNOSTICS);
-	Reflect.deleteProperty(globalThis, "__fixThisPlzLoader");
-}
-
-afterEach(restorePage);
+});
 
 /** Runs the loader against a fake page whose fetch rejects with `error`; returns the logged network entries. */
-async function failedRequests(calls: Array<[string, Record<string, unknown>]>) {
-	const store = await runLoader({
-		location: { href: "http://site.test/page/" },
-		document: { readyState: "loading", addEventListener() {} },
-		fixThisPlzConfig: { collect: { network: true }, restUrl: "http://site.test/wp-json/fixthisplz/v1/" },
-		fetch: (_input: unknown, init?: { failWith?: string }) =>
-			Promise.reject(Object.assign(new Error("x"), { name: init?.failWith ?? "TypeError" })),
-	});
+async function failedRequests(
+	calls: Array<[string, Record<string, unknown>]>,
+	options: Partial<FixThisPlzOptions> = {},
+) {
+	const location = { href: "http://site.test/page/" };
+	const diagnostics = runLoader(
+		{
+			location,
+			document: loadingDocument(),
+			fetch: (_input: unknown, init?: { failWith?: string }) =>
+				Promise.reject(Object.assign(new Error("x"), { name: init?.failWith ?? "TypeError" })),
+		},
+		{ collect: { console: false, network: true }, ...options },
+	);
 	// The page calls the fetch the loader installed, with its own init fields.
 	const pageFetch = fake<(url: string, init: Record<string, unknown>) => Promise<unknown>>(globalThis.fetch);
 	for (const [url, init] of calls) {
+		if (url === "pushState") {
+			location.href = String(init.to); // the page navigated without reloading
+			continue;
+		}
 		await pageFetch(url, init).catch(() => {});
 	}
 	await new Promise((resolve) => setImmediate(resolve));
-	return Array.from(store.network, (entry) => entry.url);
+	return Array.from(diagnostics.network, (entry) => entry.url);
 }
 
 test("loader logs a page fetch that fails", async () => {
@@ -69,22 +83,47 @@ test("loader does not log aborted or timed-out fetches", async () => {
 	assert.deepEqual(await failedRequests(calls), []);
 });
 
+test("loader does not log requests to the endpoint, relative or absolute, whatever their query", async () => {
+	const calls: Array<[string, Record<string, unknown>]> = [
+		["/api/reports", {}],
+		["http://site.test/api/reports?x=1", {}],
+		["http://site.test/api/reports-old", {}],
+		["http://other.test/api/reports", {}],
+	];
+	assert.deepEqual(await failedRequests(calls, { onSubmit: undefined, endpoint: "/api/reports" }), [
+		"http://site.test/api/reports-old",
+		"http://other.test/api/reports",
+	]);
+});
+
+test("the endpoint skip uses the URL resolved at init(), even after the page changed its address", async () => {
+	const calls: Array<[string, Record<string, unknown>]> = [
+		["pushState", { to: "http://site.test/other/deep/" }],
+		["http://site.test/app/api/reports", {}],
+		["api/reports", {}],
+	];
+	assert.deepEqual(await failedRequests(calls, { onSubmit: undefined, endpoint: "api/reports" }), [
+		"http://site.test/other/deep/api/reports",
+	]);
+});
+
 /** Runs the loader with console capture on, logs each message through console.error, returns the stored messages. */
-async function loggedMessages(messages: string[]) {
+function loggedMessages(messages: string[]) {
 	const pageConsole = { error(..._parts: unknown[]) {}, warn(..._parts: unknown[]) {} };
-	const store = await runLoader({
-		console: pageConsole,
-		addEventListener() {},
-		document: { readyState: "loading", addEventListener() {} },
-		fixThisPlzConfig: { collect: { console: true } },
-	});
+	const diagnostics = runLoader(
+		{ console: pageConsole, addEventListener() {}, removeEventListener() {}, document: loadingDocument() },
+		{ collect: { console: true, network: false } },
+	);
 	for (const message of messages) {
 		pageConsole.error(message);
 	}
-	return Array.from(store.console, (entry) => entry.message);
+	running?.stop();
+	running = null;
+	vi.unstubAllGlobals();
+	return Array.from(diagnostics.console, (entry) => entry.message);
 }
 
-test("loader redacts console messages exactly like lib/redact.js", async () => {
+test("loader redacts console messages exactly like lib/redact.js", () => {
 	const samples = [
 		"failed for jean.dupont@example.test",
 		"failed for jérôme.dupont@example.test",
@@ -95,14 +134,71 @@ test("loader redacts console messages exactly like lib/redact.js", async () => {
 		`Bearer abc.def eyJa.b.c ${"a".repeat(40)}`,
 	];
 	assert.deepEqual(
-		await loggedMessages(samples),
+		loggedMessages(samples),
 		samples.map((s) => redactText(s, 500)),
 	);
-	assert.deepEqual(await loggedMessages(["jérôme.dupont@example.test"]), ["[email]"]);
+	assert.deepEqual(loggedMessages(["jérôme.dupont@example.test"]), ["[email]"]);
 });
 
-test("loader stays within its size budget", () => {
-	// The plugin measured its plain JavaScript loader.js. Here: loader.ts without its types, whitespace collapsed
-	// (the formatter lays it out differently). Step 6 replaces this with budgets on the built chunks (spec 6.6).
-	assert.ok(Buffer.byteLength(stripTypeScriptTypes(SOURCE).replace(/\s+/g, " ")) <= 6144);
+test("restore() puts back console, fetch and XMLHttpRequest and removes its window listeners", () => {
+	const pageConsole = { error() {}, warn() {} };
+	const pageFetch = async () => new Response();
+	class PageXhr {
+		open() {}
+		send() {}
+	}
+	const originals = () => [
+		pageConsole.error,
+		pageConsole.warn,
+		globalThis.fetch,
+		PageXhr.prototype.open,
+		PageXhr.prototype.send,
+	];
+	const before = originals();
+	const listeners = new Set<unknown>();
+	runLoader({
+		console: pageConsole,
+		fetch: pageFetch,
+		XMLHttpRequest: PageXhr,
+		addEventListener: (_type: string, fn: unknown) => listeners.add(fn),
+		removeEventListener: (_type: string, fn: unknown) => listeners.delete(fn),
+		document: loadingDocument(),
+	});
+	const patched = originals();
+	assert.ok(
+		patched.every((fn, i) => fn !== before[i]),
+		"every function is patched",
+	);
+	assert.equal(listeners.size, 2, "error and unhandledrejection");
+
+	running?.stop();
+	running = null;
+	assert.deepEqual(
+		originals(),
+		before.map((fn, i) => (i === 2 ? pageFetch : fn)),
+	);
+	assert.equal(listeners.size, 0);
+});
+
+test("restore() leaves a patch made over its own in place", () => {
+	const pageConsole = { error() {}, warn() {} };
+	runLoader({ console: pageConsole, addEventListener() {}, removeEventListener() {}, document: loadingDocument() });
+	const later = () => {};
+	pageConsole.error = later; // another script wrapped console.error after init()
+	running?.stop();
+	running = null;
+	assert.equal(pageConsole.error, later);
+});
+
+test("entry modules stay within the 10 kB gzip budget of the entry chunk", () => {
+	// The plugin measured its plain JavaScript loader.js against 6 kB. The entry is now init(), the buffers, the button
+	// and its icon: spec 6.6 gives the entry chunk 10 kB gzipped. Here, its sources without types, whitespace
+	// collapsed; step 6 replaces this with budgets on the built chunks.
+	const files = ["index.ts", "fixthisplz.ts", "options.ts", "loader.ts", "lib/i18n.ts"];
+	const code = files
+		.map((f) => stripTypeScriptTypes(readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")))
+		.join("\n")
+		.replace(/\s+/g, " ");
+	const icon = readFileSync(new URL("../../../brand/svg/icons/icon-widget-currentcolor.svg", import.meta.url));
+	assert.ok(gzipSync(Buffer.concat([Buffer.from(code), icon])).byteLength <= 10240);
 });

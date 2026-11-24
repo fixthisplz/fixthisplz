@@ -1,6 +1,7 @@
 /* Anti-bot widget (spec 6.3). The provider script is injected once, only when the dialog opens.
  * mountCaptcha never throws: a provider that cannot load makes getToken() reject with CaptchaUnavailableError. */
 
+import type { CaptchaOptions, CaptchaProvider } from "../options.js";
 import { withTimeout } from "./async.js";
 
 const LOAD_TIMEOUT_MS = 15000;
@@ -12,13 +13,6 @@ export class CaptchaUnavailableError extends Error {
 		super("Anti-bot provider unavailable.");
 		this.name = "CaptchaUnavailableError";
 	}
-}
-
-/** Anti-bot settings from config.captcha. */
-export interface CaptchaConfig {
-	provider?: string;
-	siteKey?: string;
-	scriptUrl?: string;
 }
 
 /** The mounted widget. */
@@ -108,9 +102,13 @@ const grecaptchaReady = (): Promise<RecaptchaApi> =>
 	);
 
 const PROVIDERS: Readonly<
-	Record<string, { render(container: HTMLElement, siteKey: string): Promise<RenderedWidget> }>
+	Record<
+		CaptchaProvider,
+		{ script(siteKey: string): string; render(container: HTMLElement, siteKey: string): Promise<RenderedWidget> }
+	>
 > = {
 	turnstile: {
+		script: () => "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
 		async render(container, siteKey) {
 			const api = await waitFor(() => {
 				const turnstile = providerGlobals().turnstile;
@@ -125,6 +123,7 @@ const PROVIDERS: Readonly<
 		},
 	},
 	hcaptcha: {
+		script: () => "https://js.hcaptcha.com/1/api.js?render=explicit",
 		async render(container, siteKey) {
 			const api = await waitFor(() => {
 				const hcaptcha = providerGlobals().hcaptcha;
@@ -139,6 +138,7 @@ const PROVIDERS: Readonly<
 		},
 	},
 	recaptcha_v2: {
+		script: () => "https://www.google.com/recaptcha/api.js?render=explicit",
 		async render(container, siteKey) {
 			const api = await grecaptchaReady();
 			const id = api.render(container, { sitekey: siteKey });
@@ -150,6 +150,7 @@ const PROVIDERS: Readonly<
 		},
 	},
 	recaptcha_v3: {
+		script: (siteKey) => `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(siteKey)}`,
 		async render(_container, siteKey) {
 			const api = await grecaptchaReady();
 			return {
@@ -162,24 +163,14 @@ const PROVIDERS: Readonly<
 	},
 };
 
-export async function mountCaptcha(
-	container: HTMLElement,
-	captchaConfig: CaptchaConfig | null | undefined,
-): Promise<Captcha> {
-	const cfg = captchaConfig || {};
-	const provider = cfg.provider === undefined ? undefined : PROVIDERS[cfg.provider];
-	if (!provider) {
-		return { getToken: async () => "", reset() {}, destroy() {} };
-	}
-
+/** Mounts the provider widget in container; the script is the provider's official one unless scriptUrl is set. */
+export async function mountCaptcha(container: HTMLElement, options: CaptchaOptions): Promise<Captcha> {
+	const provider = PROVIDERS[options.provider];
 	let widget: RenderedWidget | null = null;
 	let failure: CaptchaUnavailableError | null = null;
 	try {
-		if (!cfg.scriptUrl || !cfg.siteKey) {
-			throw new CaptchaUnavailableError();
-		}
-		await withTimeout(loadScript(cfg.scriptUrl), LOAD_TIMEOUT_MS, unavailable);
-		widget = await provider.render(container, cfg.siteKey);
+		await withTimeout(loadScript(options.scriptUrl || provider.script(options.siteKey)), LOAD_TIMEOUT_MS, unavailable);
+		widget = await provider.render(container, options.siteKey);
 	} catch {
 		failure = new CaptchaUnavailableError();
 	}
