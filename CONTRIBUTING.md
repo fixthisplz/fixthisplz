@@ -15,12 +15,36 @@ The most useful contributions today are opinions:
 
 Start a thread in [Discussions](https://github.com/fixthisplz/fixthisplz/discussions). Disagreement is welcome.
 
-## Soon: code
+## Development
+
+The repository is a [pnpm](https://pnpm.io) monorepo: packages live in `packages/`, examples in `examples/`.
+
+**Prerequisites:** Node.js 22 or later (`.nvmrc` pins 22), and pnpm through [Corepack](https://nodejs.org/api/corepack.html), which picks the version set in `package.json`:
+
+```sh
+corepack enable
+pnpm install
+```
+
+| Command | What it does |
+|---|---|
+| `pnpm lint` | Lints and checks formatting with [Biome](https://biomejs.dev) |
+| `pnpm format` | Formats and applies safe fixes |
+| `pnpm typecheck` | Type-checks every package |
+| `pnpm test` | Runs every test with [Vitest](https://vitest.dev) |
+| `pnpm build` | Builds every package |
+| `pnpm check:catalogue` | Checks that every public export is listed in its package's catalogue |
+
+CI runs all of them on Node 22 and 24.
+
+**Changesets.** If your pull request changes a published package, run `pnpm changeset`, pick the packages and the bump (patch, minor, major), and describe the change for the changelog. Commit the generated file in `.changeset/` with your pull request.
+
+**Catalogue first.** Before adding a helper, constant, component or token, read [`CATALOGUE.md`](CATALOGUE.md) and the catalogue of the package you work in, then grep. Reuse what exists; when you add something reusable, add its catalogue entry in the same pull request. `pnpm check:catalogue` fails when a public export is missing.
+
+## Soon: more to build
 
 Once the first packages land (see the roadmap), this guide will cover:
 
-- setting up the monorepo locally
-- running the tests
 - writing an integration or an adapter (the easiest way to make a first contribution)
 - translating the widget
 

@@ -1,0 +1,51 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. For a security problem, do **not** open an issue: see the [security policy](https://github.com/fixthisplz/fixthisplz/security/policy).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, including any error message from the browser console or the server.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the problem. A link to a page or a minimal repository helps a lot.
+      placeholder: |
+        1. Go to …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package or adapter, and version
+      placeholder: "@fixthisplz/widget 0.1.0, or the WordPress plugin 1.3.0"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      placeholder: Firefox 140 on Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Anything else about your environment?
+      description: Framework, CMS, hosting, Node version, other plugins or scripts on the page.

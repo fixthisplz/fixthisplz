@@ -1,0 +1,26 @@
+{
+	"name": "fixthisplz",
+	"private": true,
+	"description": "FixThisPlz monorepo: capture, triage, fix, tell the reporter.",
+	"license": "MIT",
+	"type": "module",
+	"packageManager": "pnpm@10.33.1",
+	"engines": {
+		"node": ">=22.12"
+	},
+	"scripts": {
+		"lint": "biome check",
+		"format": "biome check --write",
+		"typecheck": "tsc && pnpm -r --if-present typecheck",
+		"test": "vitest run",
+		"build": "pnpm -r --if-present build",
+		"check:catalogue": "node scripts/check-catalogue.mjs",
+		"changeset": "changeset"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.8",
+		"@changesets/cli": "3.0.3",
+		"typescript": "7.0.2",
+		"vitest": "5.1.1"
+	}
+}

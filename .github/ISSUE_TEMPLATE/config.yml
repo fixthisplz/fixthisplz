@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/fixthisplz/fixthisplz/discussions
+    about: Ask a question or discuss the vision in GitHub Discussions.
+  - name: Security problem
+    url: https://github.com/fixthisplz/fixthisplz/security/policy
+    about: Please report security problems privately, not in a public issue.
