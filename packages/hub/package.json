@@ -12,6 +12,7 @@
 		"build": "tsup && vite build",
 		"typecheck": "tsc",
 		"test": "vitest run",
+		"coverage:access": "vitest run test/access.test.ts --coverage.enabled --coverage.include=src/server/access.ts --coverage.thresholds.100 --coverage.reporter=text",
 		"start": "node dist/server/main.js",
 		"db:generate": "drizzle-kit generate"
 	},

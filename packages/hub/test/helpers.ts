@@ -3,11 +3,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hashPassword } from "better-auth/crypto";
 import { afterEach, expect } from "vitest";
+import { replaceMemberAccess } from "../src/server/access.js";
 import { createApp } from "../src/server/app.js";
+import { insertAccount } from "../src/server/auth/accounts.js";
 import { type Config, loadConfig } from "../src/server/config.js";
 import { type HubDatabase, openDatabase } from "../src/server/db/database.js";
 import type { LogEntry } from "../src/server/log.js";
+import type { MemberAccess } from "../src/shared/access.js";
 
 /** The committed Drizzle Kit migrations, as `main.ts` finds them. */
 export const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
@@ -121,4 +125,22 @@ export async function signInAgain(app: TestApp): Promise<TestSession> {
 	return sessionOf(
 		await call(app, "POST", "/api/v1/sign-in", { body: { email: ADMIN.email, password: ADMIN.password } }),
 	);
+}
+
+/** The password of every member `memberSignedIn()` creates. */
+export const MEMBER_PASSWORD = "member horse battery";
+
+/**
+ * Creates a member with this access (none: no `member_access` row) and a password account, signs them in, and returns
+ * their session; `email` tells several members apart.
+ */
+export async function memberSignedIn(
+	{ app, db }: { app: TestApp; db: HubDatabase },
+	access: MemberAccess | null,
+	email = "mia@example.com",
+): Promise<TestSession> {
+	const passwordHash = await hashPassword(MEMBER_PASSWORD);
+	const userId = insertAccount(db, { name: "Mia Member", email, role: "member", passwordHash });
+	if (access) replaceMemberAccess(db, userId, access);
+	return sessionOf(await call(app, "POST", "/api/v1/sign-in", { body: { email, password: MEMBER_PASSWORD } }));
 }

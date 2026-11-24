@@ -30,7 +30,6 @@ export function createAuth(db: HubDatabase, config: Config, log: Log) {
 		user: {
 			additionalFields: {
 				role: { type: "string", input: false },
-				disabledAt: { type: "date", required: false, input: false },
 			},
 		},
 		session: { expiresIn: 7 * DAY_SECONDS, updateAge: DAY_SECONDS },

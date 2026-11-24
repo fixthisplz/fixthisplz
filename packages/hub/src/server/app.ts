@@ -13,9 +13,12 @@ import { securityHeaders } from "./http/security-headers.js";
 import { readSession } from "./http/session.js";
 import type { Log } from "./log.js";
 import { healthRoutes } from "./routes/health.js";
+import { invitationRoutes } from "./routes/invitations.js";
 import { meRoutes } from "./routes/me.js";
+import { projectRoutes } from "./routes/projects.js";
 import { setupRoutes } from "./routes/setup.js";
 import { signInRoutes } from "./routes/sign-in.js";
+import { userRoutes } from "./routes/users.js";
 
 /** What the routes need, built once by `main.ts` (or by a test, on a temporary data folder). */
 export interface AppDeps {
@@ -60,6 +63,9 @@ export function createApp(deps: AppDeps): OpenAPIHono<HubEnv> {
 	setupRoutes(app, routeDeps);
 	signInRoutes(app, routeDeps);
 	meRoutes(app, routeDeps);
+	projectRoutes(app, routeDeps);
+	invitationRoutes(app, routeDeps);
+	userRoutes(app, routeDeps);
 	app.doc31("/api/v1/openapi.json", { openapi: "3.1.0", info: { title: "FixThisPlz hub API", version: "1" } });
 	if (deps.uiFolder) dashboardRoutes(app, deps.uiFolder);
 	app.notFound((c) => fail(c, hubErrors.notFound, "No such route."));

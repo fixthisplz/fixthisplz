@@ -32,6 +32,14 @@ describe("guardTarget", () => {
 	])("sends %s to %s when signed in", (pathname, target) => {
 		expect(guardTarget(pathname, { setupNeeded: false, signedIn: true })).toBe(target);
 	});
+
+	it.each([true, false])("leaves an invitation link open whether signed in or not (%s)", (signedIn) => {
+		expect(guardTarget("/invitations/abc", { setupNeeded: false, signedIn })).toBeNull();
+	});
+
+	it("sends an invitation link to setup while the hub needs its first admin", () => {
+		expect(guardTarget("/invitations/abc", { setupNeeded: true, signedIn: false })).toBe("/setup");
+	});
 });
 
 describe("fetchMe", () => {

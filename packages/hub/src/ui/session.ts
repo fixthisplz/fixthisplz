@@ -3,6 +3,9 @@ import type { Me } from "../shared/account.js";
 import { type ApiClient, ApiError, api } from "./api.js";
 import { forgetSignedInUser, queryKeys } from "./query-client.js";
 
+/** Where the invitation links lead: `invitationLink()` on the server builds `<FIXTHISPLZ_URL>/invitations/<token>`. */
+export const INVITATION_PATH = "/invitations/";
+
 /** What the routing guard knows about the visitor. */
 export interface GuardState {
 	/** The hub has no user yet (spec §6.1). */
@@ -12,10 +15,12 @@ export interface GuardState {
 
 /**
  * Where a visitor of `pathname` must go instead, or `null` to stay: everything leads to `/setup` while the hub needs
- * its first admin, to `/sign-in` when signed out, and the public pages lead to `/` once signed in.
+ * its first admin, to `/sign-in` when signed out, and the public pages lead to `/` once signed in. An invitation link
+ * stays open either way: accepting it signs in as the invited person.
  */
 export function guardTarget(pathname: string, { setupNeeded, signedIn }: GuardState): string | null {
 	if (setupNeeded) return pathname === "/setup" ? null : "/setup";
+	if (pathname.startsWith(INVITATION_PATH)) return null;
 	if (pathname === "/setup") return signedIn ? "/" : "/sign-in";
 	if (pathname === "/sign-in") return signedIn ? "/" : null;
 	return signedIn ? null : "/sign-in";

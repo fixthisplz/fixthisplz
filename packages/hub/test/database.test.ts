@@ -41,12 +41,8 @@ describe("openDatabase", () => {
 		const { db } = testDatabase();
 		const columns = db.$client.pragma("table_info(user)") as { name: string; notnull: number }[];
 
-		expect(columns).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ name: "role", notnull: 1 }),
-				expect.objectContaining({ name: "disabled_at", notnull: 0 }),
-			]),
-		);
+		expect(columns).toEqual(expect.arrayContaining([expect.objectContaining({ name: "role", notnull: 1 })]));
+		expect(columns.map((column) => column.name)).not.toContain("disabled_at");
 	});
 
 	it("stores settings as JSON values", () => {

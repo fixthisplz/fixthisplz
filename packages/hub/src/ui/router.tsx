@@ -2,12 +2,16 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { Gate } from "./Gate.js";
 import { BoardPage } from "./pages/BoardPage.js";
 import { InboxPage } from "./pages/InboxPage.js";
+import { InvitationPage } from "./pages/InvitationPage.js";
 import { NotFoundPage } from "./pages/NotFoundPage.js";
 import { ProfilePage } from "./pages/ProfilePage.js";
-import { SettingsPage } from "./pages/SettingsPage.js";
+import { ProjectPage } from "./pages/ProjectPage.js";
+import { ProjectsPage } from "./pages/ProjectsPage.js";
 import { SetupPage } from "./pages/SetupPage.js";
 import { SignInPage } from "./pages/SignInPage.js";
+import { TeamPage } from "./pages/TeamPage.js";
 import { Shell } from "./Shell.js";
+import { INVITATION_PATH } from "./session.js";
 
 /** Every route of the dashboard behind the routing guard: the public pages, then the app inside its shell. */
 export const router = createBrowserRouter([
@@ -16,6 +20,7 @@ export const router = createBrowserRouter([
 		children: [
 			{ path: "/setup", Component: SetupPage },
 			{ path: "/sign-in", Component: SignInPage },
+			{ path: `${INVITATION_PATH}:token`, Component: InvitationPage },
 			{
 				path: "/",
 				Component: Shell,
@@ -23,8 +28,14 @@ export const router = createBrowserRouter([
 					{ index: true, element: <Navigate to="/inbox" replace /> },
 					{ path: "inbox", Component: InboxPage },
 					{ path: "board", Component: BoardPage },
-					{ path: "settings", Component: SettingsPage },
-					{ path: "profile", Component: ProfilePage },
+					{ path: "projects", Component: ProjectsPage },
+					// One route per topic; without one, or with one the caller may not see, the page picks the first.
+					{ path: "projects/:id/:topic?", Component: ProjectPage },
+					// Settings opens on its first section, as in the mockup.
+					{ path: "settings", element: <Navigate to="/settings/team" replace /> },
+					{ path: "settings/team", Component: TeamPage },
+					// One route per topic; without one, or with an unknown one, the page opens the first (account).
+					{ path: "profile/:topic?", Component: ProfilePage },
 					{ path: "*", Component: NotFoundPage },
 				],
 			},

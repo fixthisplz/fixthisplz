@@ -32,19 +32,34 @@ describe("createApp", () => {
 		expect(response.status).toBe(200);
 		const document = await response.json();
 		expect(document).toMatchObject({ openapi: "3.1.0", info: { title: "FixThisPlz hub API" } });
-		expect(Object.keys(document.paths)).toEqual(
-			expect.arrayContaining([
-				"/health/live",
-				"/health/ready",
-				"/api/v1/setup",
-				"/api/v1/sign-in",
-				"/api/v1/sign-out",
-				"/api/v1/me",
-				"/api/v1/me/password",
-				"/api/v1/me/sessions",
-				"/api/v1/me/sessions/{id}",
+		const methods = Object.fromEntries(
+			Object.entries(document.paths as Record<string, Record<string, unknown>>).map(([path, operations]) => [
+				path,
+				Object.keys(operations).sort(),
 			]),
 		);
+		expect(methods).toEqual({
+			"/health/live": ["get"],
+			"/health/ready": ["get"],
+			"/api/v1/setup": ["get", "post"],
+			"/api/v1/sign-in": ["post"],
+			"/api/v1/sign-out": ["post"],
+			"/api/v1/me": ["get", "patch"],
+			"/api/v1/me/password": ["post"],
+			"/api/v1/me/sessions": ["get"],
+			"/api/v1/me/sessions/{id}": ["delete"],
+			"/api/v1/projects": ["get", "post"],
+			"/api/v1/projects/{id}": ["delete", "get", "patch"],
+			"/api/v1/projects/{id}/origins": ["delete", "get", "post"],
+			"/api/v1/projects/{id}/members": ["get"],
+			"/api/v1/projects/{id}/key": ["post"],
+			"/api/v1/invitations": ["get", "post"],
+			"/api/v1/invitations/{id}": ["delete"],
+			"/api/v1/invitations/{id}/resend": ["post"],
+			"/api/v1/invitations/accept/{token}": ["get", "post"],
+			"/api/v1/users": ["get"],
+			"/api/v1/users/{id}": ["delete", "get", "patch"],
+		});
 	});
 });
 

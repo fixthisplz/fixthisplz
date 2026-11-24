@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { generateId } from "better-auth";
 import { count } from "drizzle-orm";
 import type { HubDatabase } from "../db/database.js";
-import { account, user } from "../db/schema/index.js";
+import { user } from "../db/schema/index.js";
 import type { Log } from "../log.js";
+import { hashPassword, insertAccount } from "./accounts.js";
 import type { HubAuth } from "./auth.js";
 
 /** Whether the hub has no user yet, so the first-run setup is open (spec §6.1). */
@@ -41,22 +41,10 @@ export interface FirstAdmin {
  * the inserts run in one transaction, so two concurrent setups cannot both succeed. Answers false when a user exists.
  */
 export async function createFirstAdmin(db: HubDatabase, auth: HubAuth, admin: FirstAdmin): Promise<boolean> {
-	const context = await auth.$context;
-	const password = await context.password.hash(admin.password);
-	const userId = generateId();
-	return db.transaction((tx) => {
-		if (tx.select({ users: count() }).from(user).get()?.users !== 0) return false;
-		tx.insert(user).values({ id: userId, name: admin.name, email: admin.email, role: "admin" }).run();
-		tx.insert(account)
-			.values({
-				id: generateId(),
-				accountId: userId,
-				providerId: "credential",
-				userId,
-				password,
-				updatedAt: new Date(),
-			})
-			.run();
+	const passwordHash = await hashPassword(auth, admin.password);
+	return db.transaction(() => {
+		if (!needsSetup(db)) return false;
+		insertAccount(db, { name: admin.name, email: admin.email, role: "admin", passwordHash });
 		return true;
 	});
 }

@@ -315,8 +315,19 @@ a {
 }
 
 .bar h1 {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
 	font-size: 22px;
 	font-weight: 700;
+	overflow-wrap: anywhere;
+}
+
+.bar-actions {
+	display: flex;
+	gap: 8px;
+	margin-left: auto;
 }
 
 .screen {
@@ -366,6 +377,10 @@ input:not([type="hidden"]) {
 	padding: 10px 12px;
 	font-size: 14px;
 	font-weight: 400;
+}
+
+input[readonly] {
+	background: var(--lav);
 }
 
 .mono {
@@ -468,23 +483,679 @@ td.end {
 	color: var(--purple);
 }
 
-/* ---------- Profile ---------- */
-.profile {
-	max-width: 760px;
+/* ---------- Sections: the second sidebar and its pane, the mockup's Settings screen ---------- */
+.screen.flush {
+	padding: 0;
 }
 
-.profile section {
+.sections {
+	display: grid;
+	grid-template-columns: 200px minmax(0, 1fr);
+	min-height: 100%;
+}
+
+.sections nav {
+	border-right: 1px solid var(--line);
+	padding: 16px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.sections nav a {
+	padding: 7px 10px;
+	border-radius: var(--r-m);
+	color: var(--muted);
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.sections nav a:hover {
+	color: var(--ink);
+}
+
+.sections nav a[aria-current="page"] {
+	background: var(--lav);
+	color: var(--ink);
+	font-weight: 600;
+}
+
+.pane {
+	padding: 24px 32px 48px;
+	max-width: 900px;
+	min-width: 0;
+}
+
+.pane-head {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.pane-head h2 {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-size: 20px;
+	overflow-wrap: anywhere;
+}
+
+.pane-head .btn {
+	margin-left: auto;
+}
+
+.pane-head .tag {
+	margin-left: 0;
+}
+
+.pane-intro {
+	margin: 0 0 20px;
+	max-width: 64ch;
+	color: var(--muted);
+}
+
+.pane section {
 	margin-bottom: 34px;
 }
 
-.profile h2 {
-	font-size: 17px;
-	margin-bottom: 4px;
+.pane h3 {
+	font-size: 15px;
+	margin-bottom: 10px;
 }
 
-.profile section > p.muted {
-	margin: 0 0 14px;
+.pane section > p.muted {
+	margin: 0 0 12px;
 	max-width: 64ch;
+}
+
+.pane .hint {
+	display: block;
+	margin: 6px 0 12px;
+	max-width: 64ch;
+}
+
+.back {
+	margin: 0 0 12px;
+	font-size: 13px;
+}
+
+/* A project's colour, from the palette of src/shared/project-colors.ts. */
+.dot {
+	display: inline-block;
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+}
+
+.dot-purple {
+	background: var(--purple);
+}
+
+.dot-orange {
+	background: var(--orange);
+}
+
+.dot-green {
+	background: var(--green);
+}
+
+.dot-red {
+	background: var(--red);
+}
+
+.dot-grey {
+	background: var(--muted);
+}
+
+.project-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: 500;
+	color: var(--ink);
+}
+
+.colors {
+	border: 0;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 16px;
+}
+
+.colors legend {
+	font-size: 13px;
+	font-weight: 500;
+	padding: 0;
+	margin-bottom: 6px;
+}
+
+.colors label {
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	font-weight: 400;
+}
+
+.colors input {
+	accent-color: var(--purple);
+	margin: 0;
+}
+
+/* The public key, with its copy and replace buttons. */
+.key {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	border-radius: var(--r-m);
+	padding: 8px 10px;
+	max-width: 560px;
+}
+
+.key > .mono {
+	flex: 1 1 16ch;
+	min-width: 0;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+.copy {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.copy .hint {
+	margin: 0;
+}
+
+.snippet-block {
+	max-width: 640px;
+	margin-top: 16px;
+}
+
+.snippet-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.snippet-head h4 {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+/* The rail's dark ink in both themes, as in the mockup; long lines wrap so the block never scrolls sideways. */
+.snippet {
+	margin: 0;
+	background: var(--rail);
+	color: #ede9fa;
+	border-radius: var(--r-m);
+	padding: 14px 16px;
+	font: 12.5px / 1.6 var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	tab-size: 2;
+}
+
+.origins {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	list-style: none;
+	margin: 0 0 12px;
+	padding: 0;
+}
+
+.origin {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-s);
+	padding: 3px 4px 3px 8px;
+	font: 12px var(--mono);
+	background: var(--surface);
+	overflow-wrap: anywhere;
+}
+
+.origin button {
+	border: 0;
+	background: none;
+	color: var(--muted);
+	padding: 0 6px;
+	font-size: 15px;
+	line-height: 1;
+	border-radius: var(--r-s);
+}
+
+.origin button:hover {
+	color: var(--red);
+}
+
+.add-origin {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px 10px;
+	max-width: 560px;
+}
+
+.add-origin label {
+	flex: 1 1 240px;
+}
+
+.add-origin .btn {
+	padding: 10px 12px;
+}
+
+.field-error {
+	flex: 1 1 100%;
+}
+
+.field-error p {
+	margin: 0;
+	font-size: 13px;
+	color: var(--red);
+}
+
+input[aria-invalid="true"] {
+	border-color: var(--red);
+}
+
+/* ---------- Dialogs (native <dialog>) ---------- */
+.dialog {
+	width: min(440px, 100% - 32px);
+	padding: 20px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	background: var(--surface);
+	color: var(--ink);
+	box-shadow: 0 10px 30px rgba(33, 21, 62, 0.25);
+}
+
+.dialog::backdrop {
+	background: rgba(19, 15, 36, 0.55);
+}
+
+.dialog h2 {
+	font-size: 18px;
+	margin-bottom: 12px;
+	overflow-wrap: anywhere;
+}
+
+.dialog > p {
+	margin: 0 0 12px;
+}
+
+.dialog .stack {
+	max-width: none;
+}
+
+/* ---------- Team: people, invitations, and the role and access form ---------- */
+.pane > [role="status"] .done {
+	margin-bottom: 16px;
+}
+
+.person {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.team .hint {
+	display: block;
+	margin: 2px 0 0;
+}
+
+.access-lines {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	font-size: 13px;
+}
+
+/* The mockup's role pill. */
+.role {
+	font-size: 12px;
+	font-weight: 600;
+	padding: 2px 8px;
+	border-radius: 99px;
+	background: var(--lav);
+	white-space: nowrap;
+}
+
+.role.admin {
+	color: var(--purple);
+}
+
+.row-actions {
+	display: inline-flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+/* Below 640px each row becomes a block, so nothing scrolls sideways. */
+@media (max-width: 640px) {
+	.team,
+	.team tbody,
+	.team tr,
+	.team td {
+		display: block;
+	}
+
+	.team thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+	}
+
+	.team tr {
+		padding: 10px 0;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.team td {
+		padding: 4px 0;
+		border: 0;
+	}
+
+	.team td.end {
+		text-align: left;
+	}
+
+	.row-actions {
+		justify-content: flex-start;
+	}
+}
+
+/* The rights forms open wider than the other dialogs, for the grids. */
+.dialog:has(.access) {
+	width: min(600px, 100% - 32px);
+}
+
+.access {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.choices,
+.rights,
+.rights-area {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+
+.choices {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.choices legend,
+.rights > legend {
+	font-size: 13px;
+	font-weight: 600;
+	padding: 0;
+	margin-bottom: 6px;
+}
+
+.choices > label {
+	flex-direction: row;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.choices .hint {
+	display: block;
+	margin: 0;
+}
+
+.access input[type="radio"],
+.choices input[type="radio"] {
+	accent-color: var(--purple);
+	margin: 3px 0 0;
+}
+
+.rights {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px 12px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	background: var(--paper);
+}
+
+/* Each area on one row: its name, then its three levels. */
+.rights-area legend {
+	float: left;
+	width: 8.5rem;
+	padding: 0;
+	font-size: 13px;
+	font-weight: 500;
+}
+
+.rights-area label {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	margin-right: 14px;
+	font-weight: 400;
+}
+
+.rights-area input[type="radio"] {
+	margin: 0;
+}
+
+/* Chosen projects: the picker, the pills, then one collapsible rights matrix per project. */
+.chosen-projects {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.picker {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.picker > label {
+	font-weight: 600;
+}
+
+.picker [role="listbox"] {
+	position: absolute;
+	z-index: 1;
+	top: 100%;
+	left: 0;
+	right: 0;
+	max-height: 240px;
+	overflow-y: auto;
+	margin: 4px 0 0;
+	padding: 4px;
+	list-style: none;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	background: var(--surface);
+	box-shadow: 0 6px 18px rgba(33, 21, 62, 0.18);
+}
+
+.picker [role="option"] {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	border-radius: var(--r-s);
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.picker [role="option"]:hover,
+.picker [role="option"][aria-selected="true"] {
+	background: var(--lav);
+}
+
+/* The active option also gets an outline, so it does not rely on its background alone. */
+.picker [role="option"][aria-selected="true"] {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+.picker .hint {
+	margin: 0;
+}
+
+.pills {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 4px 3px 10px;
+	border: 1px solid var(--line);
+	border-radius: 99px;
+	background: var(--lav);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+/* The × stays focusable while hidden: it shows on hover and on focus, and always where there is no hover. */
+.pill button {
+	border: 0;
+	background: none;
+	color: var(--muted);
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	font-size: 15px;
+	line-height: 1;
+	border-radius: 50%;
+	opacity: 0;
+}
+
+.pill:hover button,
+.pill button:focus-visible {
+	opacity: 1;
+}
+
+.pill button:hover {
+	color: var(--red);
+}
+
+@media (hover: none), (max-width: 640px) {
+	.pill button {
+		opacity: 1;
+	}
+}
+
+.project-rights {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+}
+
+.project-rights details + details {
+	border-top: 1px solid var(--line);
+}
+
+.project-rights summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	padding: 10px 12px;
+	cursor: pointer;
+	list-style: none;
+}
+
+.project-rights summary::-webkit-details-marker {
+	display: none;
+}
+
+.project-rights summary::before {
+	content: "▸";
+	color: var(--muted);
+}
+
+.project-rights details[open] > summary::before {
+	content: "▾";
+}
+
+.project-rights-name {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 14px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.project-rights .rights {
+	margin: 0 12px 12px;
+}
+
+/* The summary names the project already. */
+.project-rights .rights > legend {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+}
+
+.consequences {
+	margin: 0 0 16px;
+	padding-left: 20px;
+	font-size: 13px;
+}
+
+.consequences li + li {
+	margin-top: 4px;
+}
+
+@media (max-width: 520px) {
+	.rights-area legend {
+		float: none;
+		width: auto;
+		margin-bottom: 2px;
+	}
+}
+
+.dialog .key {
+	max-width: none;
+}
+
+.link-done {
+	margin-top: 16px;
 }
 
 /* ---------- Public pages (setup, sign in), the mockup's login screen ---------- */
@@ -644,5 +1315,26 @@ td.end {
 
 	.screen {
 		padding: 20px 16px;
+	}
+
+	.screen.flush {
+		padding: 0;
+	}
+
+	.sections {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto 1fr;
+	}
+
+	.sections nav {
+		flex-direction: row;
+		overflow-x: auto;
+		border-right: 0;
+		border-bottom: 1px solid var(--line);
+		padding: 8px 16px;
+	}
+
+	.pane {
+		padding: 20px 16px 40px;
 	}
 }

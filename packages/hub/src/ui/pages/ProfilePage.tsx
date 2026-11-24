@@ -1,36 +1,46 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId } from "react";
+import { Navigate, useParams } from "react-router";
 import type { Me, SessionInfo } from "../../shared/account.js";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "../../shared/passwords.js";
 import { api } from "../api.js";
+import { Done } from "../Done.js";
 import { FormAlert } from "../FormAlert.js";
 import { describeDevice, formatDateTime } from "../format.js";
 import { errorMessage, messages } from "../messages.js";
 import { queryKeys } from "../query-client.js";
 import { Screen } from "../Screen.js";
+import { SectionsLayout } from "../SectionsLayout.js";
 import { useMe, useSessionActions } from "../session.js";
 
 const text = messages.profile;
 
-/** Spec §9: name, password, sign-in sessions. Two-factor, notifications and API keys come in later steps. */
+// Spec §9, one route each under `/profile/`; two-factor, notifications and API keys join as their steps land.
+const topics = [
+	{ path: "account", label: text.topics.account, Pane: AccountTopic },
+	{ path: "password", label: text.topics.password, Pane: PasswordTopic },
+	{ path: "sessions", label: text.topics.sessions, Pane: SessionsTopic },
+] as const;
+const links = topics.map(({ path, label }) => ({ to: `/profile/${path}`, label }));
+
+/** The profile, its topics in a second sidebar (`/profile/:topic`); `/profile`, or an unknown topic, leads to the first. */
 export function ProfilePage() {
+	const params = useParams();
+	const current = topics.find(({ path }) => path === params.topic);
+	if (!current) return <Navigate to={`/profile/${topics[0].path}`} replace />;
 	return (
-		<Screen title={text.title}>
-			<div className="profile">
-				<NameSection />
-				<PasswordSection />
-				<SessionsSection />
-			</div>
+		<Screen title={text.title} documentTitle={`${current.label} · ${text.title}`} className="screen flush">
+			<SectionsLayout label={text.topicsLabel} links={links}>
+				<div className="pane-head">
+					<h2>{current.label}</h2>
+				</div>
+				<current.Pane />
+			</SectionsLayout>
 		</Screen>
 	);
 }
 
-/** A success line, announced politely; nothing until there is one. */
-function Done({ message }: { message: string | null }) {
-	return <div role="status">{message ? <p className="done">{message}</p> : null}</div>;
-}
-
-function NameSection() {
+function AccountTopic() {
 	const me = useMe();
 	const { signedInAs } = useSessionActions();
 	const id = useId();
@@ -45,27 +55,40 @@ function NameSection() {
 	}
 
 	return (
-		<section aria-labelledby={`${id}-heading`}>
-			<h2 id={`${id}-heading`}>{text.nameHeading}</h2>
-			<p className="muted">{text.nameIntro}</p>
-			<form className="stack" onSubmit={submit}>
-				<FormAlert error={save.error} />
-				<label>
-					{messages.fields.name}
-					<input name="name" autoComplete="name" required maxLength={100} defaultValue={me.user.name} />
-				</label>
-				<div className="actions">
-					<button className="btn primary" type="submit" disabled={save.isPending}>
-						{save.isPending ? text.saving : text.saveName}
-					</button>
-					<Done message={save.isSuccess ? text.nameSaved : null} />
-				</div>
-			</form>
-		</section>
+		<form className="stack" onSubmit={submit}>
+			<FormAlert error={save.error} />
+			<label>
+				{messages.fields.name}
+				<input
+					name="name"
+					autoComplete="name"
+					required
+					maxLength={100}
+					defaultValue={me.user.name}
+					aria-describedby={`${id}-name-hint`}
+				/>
+				<span id={`${id}-name-hint`} className="hint">
+					{text.nameHint}
+				</span>
+			</label>
+			<label>
+				{messages.fields.email}
+				<input type="email" readOnly value={me.user.email} aria-describedby={`${id}-email-hint`} />
+				<span id={`${id}-email-hint`} className="hint">
+					{text.emailHint}
+				</span>
+			</label>
+			<div className="actions">
+				<button className="btn primary" type="submit" disabled={save.isPending}>
+					{save.isPending ? text.saving : text.saveName}
+				</button>
+				<Done message={save.isSuccess ? text.nameSaved : null} />
+			</div>
+		</form>
 	);
 }
 
-function PasswordSection() {
+function PasswordTopic() {
 	const me = useMe();
 	const client = useQueryClient();
 	const { signedInAs } = useSessionActions();
@@ -90,8 +113,7 @@ function PasswordSection() {
 	}
 
 	return (
-		<section aria-labelledby={`${id}-heading`}>
-			<h2 id={`${id}-heading`}>{text.passwordHeading}</h2>
+		<>
 			<p className="warning" id={`${id}-warning`}>
 				{text.passwordWarning}
 			</p>
@@ -131,13 +153,12 @@ function PasswordSection() {
 					<Done message={change.isSuccess ? text.passwordChanged : null} />
 				</div>
 			</form>
-		</section>
+		</>
 	);
 }
 
-function SessionsSection() {
+function SessionsTopic() {
 	const client = useQueryClient();
-	const id = useId();
 	const sessions = useQuery({
 		queryKey: queryKeys.sessions,
 		queryFn: () => api.get<{ sessions: SessionInfo[] }>("/me/sessions"),
@@ -149,9 +170,8 @@ function SessionsSection() {
 	});
 
 	return (
-		<section aria-labelledby={`${id}-heading`}>
-			<h2 id={`${id}-heading`}>{text.sessionsHeading}</h2>
-			<p className="muted">{text.sessionsIntro}</p>
+		<>
+			<p className="pane-intro">{text.sessionsIntro}</p>
 			<FormAlert error={revoke.error} />
 			<Done message={revoke.isSuccess ? text.sessionEnded : null} />
 			{sessions.isPending ? <p className="muted">{messages.loading}</p> : null}
@@ -200,6 +220,6 @@ function SessionsSection() {
 					</table>
 				</div>
 			) : null}
-		</section>
+		</>
 	);
 }

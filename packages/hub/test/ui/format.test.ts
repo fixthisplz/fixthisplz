@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeDevice } from "../../src/ui/format.js";
+import { describeDevice, initials } from "../../src/ui/format.js";
 
 const FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
 const CHROME_WINDOWS =
@@ -31,5 +31,12 @@ describe("describeDevice", () => {
 
 	it("says the device is unknown without a user agent", () => {
 		expect(describeDevice(null)).toBe("Unknown browser");
+	});
+});
+
+describe("initials", () => {
+	it("takes the first letter of the first two words, in capitals", () => {
+		expect(initials("ada  de lovelace")).toBe("AD");
+		expect(initials("Inès")).toBe("I");
 	});
 });

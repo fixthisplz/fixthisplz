@@ -99,12 +99,12 @@ Everything else (retention, statuses, notifications) is set in the dashboard and
 Better Auth owns `user`, `session`, `account`, `verification`, `apikey` and `twoFactor` (its own schema, generated into our Drizzle schema). Our tables:
 
 ```sql
-user            -- Better Auth's, plus: role TEXT NOT NULL ('admin' | 'member'), disabled_at
+user            -- Better Auth's, plus: role TEXT NOT NULL ('admin' | 'member')
 projects        (id, name, color, public_key UNIQUE, created_at, archived_at)
 project_origins (project_id, origin)                       -- e.g. https://www.example.com
 member_access   (user_id, project_id NULL,                 -- NULL means every project
                  reports, settings, notifications)          -- 'none' | 'read' | 'write'
-invitations     (id, email, role, access_json, token_hash, invited_by, expires_at, accepted_at)
+invitations     (id, email, role, access_json, token_hash, invited_by NULL, expires_at, accepted_at, cancelled_at)
 statuses        (key, label, color, position, is_done, is_locked)   -- hub-wide, like the plugin
 priorities      (key, label, color, position, is_default)
 reports         (id, project_id, number, created_at, description, page_url,
@@ -125,6 +125,7 @@ schema_version  -- Drizzle Kit's migrations table
 - Screenshots go to `screenshots/<id>.jpg`, written under a temporary name and renamed once the row is committed.
 - `member_access`: a member has either one row with `project_id NULL`, or one row per chosen project, never both. A partial unique index and a check in the code enforce it.
 - Deleting a project deletes its reports, screenshots, origins, webhooks and access rows.
+- Deleting a person (§6.4) deletes their account, sessions, passwords, access rows, notification preferences and personal API keys (cascade). Every other column that points at a user (`invitations.invited_by`, `reports.assignee_id`, `report_activity.user_id`, the audit entries) is nullable with `ON DELETE SET NULL`, so what they did stays; the dashboard shows such a user as "Former member" ("—" for an invitation's author).
 
 ### 5.2 Statuses and priorities
 
@@ -168,7 +169,9 @@ When the `user` table is empty, every page redirects to `/setup`. The form needs
 
 ### 6.4 Invitations
 
-An admin enters an e-mail, the role and, for a member, the access. The hub sends a link valid 7 days (or shows it to copy without SMTP). The invited person sets their name and password. Pending invitations can be resent or cancelled. Rights can be changed later from the team page; removing a member disables the account and ends its sessions and keys.
+An admin enters an e-mail, the role and, for a member, the access. The hub sends a link valid 7 days (or shows it to copy without SMTP). The invited person sets their name and password. Pending invitations can be resent or cancelled. Rights can be changed later from the team page.
+
+Removing a person deletes the account; there is no disabled state. Their sessions, password, access rows and personal API keys go with it, and the invitations they still had open are cancelled first. What they created or did stays and is detached from them (§5.1): an invitation they sent shows no author, and once reports exist (steps 3-4), the history entries they wrote show "Former member" as their author. When that person has assigned reports, the delete dialog offers to reassign them to another user who can be assigned the project's reports, or to leave them unassigned. Their e-mail can be invited again afterwards. An admin cannot delete their own account, and the last admin cannot be demoted, so the hub always keeps one.
 
 ### 6.5 API keys
 
@@ -179,7 +182,7 @@ An admin enters an e-mail, the role and, for a member, the access. The hub sends
 | Rights | Send a report to that project, nothing else | **The rights of the person who created it**, read again on every request |
 | Protection | Allowed addresses, rate limit, honeypot | Hashed at rest (Better Auth `apiKey` plugin), optional expiry, last-use date |
 
-A personal key never copies rights: if its owner loses a project or is removed, the key follows at once. At creation it can be made **read-only**, so it can never have more than its owner, and can have less.
+A personal key never copies rights: if its owner loses a project, the key follows at once; if the owner is deleted, their keys are deleted with the account. At creation it can be made **read-only**, so it can never have more than its owner, and can have less.
 
 ## 7. HTTP API
 
@@ -217,7 +220,7 @@ Errors: `{ "code": "…", "message": "…" }` with codes of the form `hub_*`, li
 
 ## 8. Projects
 
-A project is one site or app: name, colour, public key, allowed addresses, members. The settings page shows the widget snippet with the endpoint already filled. Replacing the key keeps the old one working for 24 hours, so the site can be updated without losing reports. A project can be archived (stops receiving, stays readable) before deletion.
+A project is one site or app: name, colour, public key, allowed addresses, members. The settings page shows the widget snippet with the endpoint already filled. Replacing the key keeps the old one working for 24 hours by default, so the site can be updated without losing reports; the confirmation also offers to stop it at once (a leaked key), and `POST /projects/{id}/key` takes `{ "grace": false }` for that. Only one previous key is kept: replacing again ends the grace of the one before. A project can be archived (stops receiving, stays readable) before deletion.
 
 ## 9. Dashboard
 
@@ -229,8 +232,8 @@ The [mockup](../design/hub-v1-mockup.html) is the reference for layout, tokens a
 | List | Filters (project, status, priority, assignee, date), search (SQLite FTS5 on description and page), sort, 50 per page, bulk status/priority/assignee/delete |
 | Board | One column per status, 50 cards per column then "show more", drag and drop (reports:write) with keyboard moves too |
 | Report | Description, reporter, annotated screenshot, element, page, browser, viewport, locale, metadata, console and network entries, raw context; status track, priority, assignee, notes and history; delete |
-| Projects | List, creation, settings: key and snippet, addresses, members and their rights, webhooks, archive, delete |
-| Team | People, roles, access, pending invitations (admin) |
+| Projects | Its own rail item: list and creation; one page per project with a second sidebar of topics, each its own route: General (name, colour, archive, delete), Widget (key and snippet), Allowed addresses, Members and their rights, webhooks; topics the user has no right to are hidden or read-only |
+| Team | People, roles, access, pending invitations (admin, a section of Settings) |
 | Settings | Statuses, priorities, retention, e-mail delivery test, hub name (admin) |
 | Profile | Name, password, two-factor, sign-in sessions, notification preferences, API keys |
 | Sign in, setup, invitation, reset | Public pages |

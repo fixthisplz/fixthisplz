@@ -1,6 +1,6 @@
 // Better Auth's tables for SQLite, generated with `npx auth@1.7.28 generate` from an instance with the drizzle
 // adapter, email and password, and the user fields below; regenerate it the same way when a Better Auth plugin
-// adds tables or fields, keeping `role` and `disabledAt` declared as `user.additionalFields` of the instance.
+// adds tables or fields, keeping `role` declared as `user.additionalFields` of the instance.
 // The generated relations are left out: the hub does not use Drizzle's relational queries.
 import { sql } from "drizzle-orm";
 import { check, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
@@ -20,9 +20,8 @@ export const user = sqliteTable(
 			.default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
 			.$onUpdate(() => new Date())
 			.notNull(),
-		// The hub's fields (spec §5.1): what the account may do, and since when it is disabled.
+		// The hub's field (spec §5.1): what the account may do.
 		role: text("role", { enum: ["admin", "member"] }).notNull(),
-		disabledAt: integer("disabled_at", { mode: "timestamp_ms" }),
 	},
 	// Added by hand: Drizzle's enum only types the column, the check keeps the database to the two roles.
 	(table) => [check("user_role_check", sql`${table.role} in ('admin', 'member')`)],

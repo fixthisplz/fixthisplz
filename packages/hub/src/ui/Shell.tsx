@@ -2,14 +2,17 @@ import { useMutation } from "@tanstack/react-query";
 import { Link, NavLink, Outlet } from "react-router";
 import brandIcon from "../../../../brand/svg/icons/icon-primary-dark.svg";
 import { api } from "./api.js";
+import { initials } from "./format.js";
 import { messages } from "./messages.js";
 import { useMe, useSessionActions } from "./session.js";
 import { ThemeSwitch } from "./ThemeSwitch.js";
 
+// Settings holds only hub-wide sections, all for admins.
 const navigation = [
-	{ to: "/inbox", label: messages.nav.inbox },
-	{ to: "/board", label: messages.nav.board },
-	{ to: "/settings", label: messages.nav.settings },
+	{ to: "/inbox", label: messages.nav.inbox, adminOnly: false },
+	{ to: "/board", label: messages.nav.board, adminOnly: false },
+	{ to: "/projects", label: messages.nav.projects, adminOnly: false },
+	{ to: "/settings", label: messages.nav.settings, adminOnly: true },
 ];
 
 /** The app shell of the mockup: the dark rail (brand, navigation, the user, theme switch) and the main area. */
@@ -32,11 +35,13 @@ export function Shell() {
 				<div>
 					<h2 id="nav-triage">{messages.nav.triage}</h2>
 					<nav aria-labelledby="nav-triage">
-						{navigation.map(({ to, label }) => (
-							<NavLink key={to} to={to}>
-								{label}
-							</NavLink>
-						))}
+						{navigation
+							.filter(({ adminOnly }) => !adminOnly || me.user.role === "admin")
+							.map(({ to, label }) => (
+								<NavLink key={to} to={to}>
+									{label}
+								</NavLink>
+							))}
 					</nav>
 				</div>
 				<div className="me">
@@ -58,14 +63,4 @@ export function Shell() {
 			</main>
 		</div>
 	);
-}
-
-/** Up to two initials of a name, for the avatar. */
-function initials(name: string): string {
-	return name
-		.split(/\s+/)
-		.filter(Boolean)
-		.slice(0, 2)
-		.map((word) => word[0]?.toUpperCase())
-		.join("");
 }

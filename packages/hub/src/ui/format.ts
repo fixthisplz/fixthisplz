@@ -33,3 +33,13 @@ const dateTime = new Intl.DateTimeFormat(messages.locale, { dateStyle: "medium",
 export function formatDateTime(iso: string): string {
 	return dateTime.format(new Date(iso));
 }
+
+/** Up to two initials of a name, for an avatar. */
+export function initials(name: string): string {
+	return name
+		.split(/\s+/)
+		.filter(Boolean)
+		.slice(0, 2)
+		.map((word) => word[0]?.toUpperCase())
+		.join("");
+}

@@ -17,11 +17,15 @@ export const errorResponse = (description: string) => ({
 
 /**
  * Answers what a handler or Hono threw as a management API error: a body Hono could not read is
- * `hub_invalid_request` or `hub_unsupported_media_type`, anything else `hub_internal_error`, logged as one entry.
+ * `hub_invalid_request` or `hub_unsupported_media_type`, a user deleted while their request ran (`actorOf()`)
+ * `hub_unauthenticated`, anything else `hub_internal_error`, logged as one entry.
  */
 export function answerThrown(log: Log): ErrorHandler {
 	return (error, c) => {
 		if (error instanceof HTTPException && error.status === 400) return fail(c, hubErrors.invalidRequest, error.message);
+		if (error instanceof HTTPException && error.status === 401) {
+			return fail(c, hubErrors.unauthenticated, error.message);
+		}
 		if (error instanceof HTTPException && error.status === 415) {
 			return fail(c, hubErrors.unsupportedMediaType, "Send the body as application/json.");
 		}

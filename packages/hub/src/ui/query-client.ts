@@ -9,6 +9,17 @@ export const queryKeys = {
 	setup: ["setup"],
 	/** The profile's sign-in sessions. */
 	sessions: ["sessions"],
+	/** `GET /projects`; one project, its origins and its members sit under the same prefix. */
+	projects: ["projects"],
+	project: (id: number) => ["projects", id] as const,
+	origins: (id: number) => ["projects", id, "origins"] as const,
+	members: (id: number) => ["projects", id, "members"] as const,
+	/** `GET /users`, the team page's people (admin). */
+	team: ["team"],
+	/** `GET /invitations`, the open invitations (admin). */
+	invitations: ["invitations"],
+	/** `GET /invitations/accept/{token}`, what an invitation link offers. */
+	invitation: (token: string) => ["invitation", token] as const,
 } as const;
 
 /** Retry network failures and server errors twice; a 4xx answer will not change by asking again. */
