@@ -6,7 +6,17 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": ["**", "!adapters", "!brand", "!.claude", "!**/dist", "!**/coverage", "!**/*.md"]
+		"includes": [
+			"**",
+			"!adapters",
+			"!brand",
+			"!.claude",
+			"!**/dist",
+			"!**/coverage",
+			"!**/*.md",
+			"!docs/design",
+			"!packages/hub/migrations"
+		]
 	},
 	"formatter": {
 		"indentStyle": "tab",

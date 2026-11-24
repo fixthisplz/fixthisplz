@@ -1,0 +1,71 @@
+import { useMutation } from "@tanstack/react-query";
+import { Link, NavLink, Outlet } from "react-router";
+import brandIcon from "../../../../brand/svg/icons/icon-primary-dark.svg";
+import { api } from "./api.js";
+import { messages } from "./messages.js";
+import { useMe, useSessionActions } from "./session.js";
+import { ThemeSwitch } from "./ThemeSwitch.js";
+
+const navigation = [
+	{ to: "/inbox", label: messages.nav.inbox },
+	{ to: "/board", label: messages.nav.board },
+	{ to: "/settings", label: messages.nav.settings },
+];
+
+/** The app shell of the mockup: the dark rail (brand, navigation, the user, theme switch) and the main area. */
+export function Shell() {
+	const me = useMe();
+	const { signedOut } = useSessionActions();
+	// A session that had already ended answers 401, which forgets the user too (query-client.ts).
+	const signOut = useMutation({ mutationFn: () => api.post("/sign-out"), onSuccess: signedOut });
+
+	return (
+		<div className="app">
+			<a className="skip" href="#main">
+				{messages.skipToContent}
+			</a>
+			<aside className="rail">
+				<Link className="brand" to="/">
+					<img src={brandIcon} alt="" />
+					{messages.brand}
+				</Link>
+				<div>
+					<h2 id="nav-triage">{messages.nav.triage}</h2>
+					<nav aria-labelledby="nav-triage">
+						{navigation.map(({ to, label }) => (
+							<NavLink key={to} to={to}>
+								{label}
+							</NavLink>
+						))}
+					</nav>
+				</div>
+				<div className="me">
+					<NavLink className="who" to="/profile" title={messages.nav.profile}>
+						<span className="avatar" aria-hidden="true">
+							{initials(me.user.name)}
+						</span>
+						<span className="sr">{messages.nav.profile}: </span>
+						<span className="name">{me.user.name}</span>
+					</NavLink>
+					<ThemeSwitch />
+					<button type="button" className="rail-btn" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+						{messages.nav.signOut}
+					</button>
+				</div>
+			</aside>
+			<main id="main" className="main" tabIndex={-1}>
+				<Outlet />
+			</main>
+		</div>
+	);
+}
+
+/** Up to two initials of a name, for the avatar. */
+function initials(name: string): string {
+	return name
+		.split(/\s+/)
+		.filter(Boolean)
+		.slice(0, 2)
+		.map((word) => word[0]?.toUpperCase())
+		.join("");
+}

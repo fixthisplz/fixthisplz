@@ -1,0 +1,62 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, CSRF_HEADER, createApiClient } from "../../src/ui/api.js";
+import { fetchMe, guardTarget } from "../../src/ui/session.js";
+
+const ME = { user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" }, csrfToken: "token-1" };
+
+describe("guardTarget", () => {
+	it.each([
+		["/inbox", "/setup"],
+		["/sign-in", "/setup"],
+		["/", "/setup"],
+		["/setup", null],
+	])("sends %s to %s while the hub needs its first admin", (pathname, target) => {
+		expect(guardTarget(pathname, { setupNeeded: true, signedIn: false })).toBe(target);
+	});
+
+	it.each([
+		["/inbox", "/sign-in"],
+		["/profile", "/sign-in"],
+		["/", "/sign-in"],
+		["/setup", "/sign-in"],
+		["/sign-in", null],
+	])("sends %s to %s when signed out", (pathname, target) => {
+		expect(guardTarget(pathname, { setupNeeded: false, signedIn: false })).toBe(target);
+	});
+
+	it.each([
+		["/inbox", null],
+		["/profile", null],
+		["/sign-in", "/"],
+		["/setup", "/"],
+	])("sends %s to %s when signed in", (pathname, target) => {
+		expect(guardTarget(pathname, { setupNeeded: false, signedIn: true })).toBe(target);
+	});
+});
+
+describe("fetchMe", () => {
+	it("answers the signed-in user and makes the next writes carry their CSRF token", async () => {
+		const fetchMock = vi.fn(async () => Response.json(ME));
+		const client = createApiClient(fetchMock);
+
+		expect(await fetchMe(client)).toEqual(ME);
+
+		await client.post("/sign-out");
+		const [, init] = fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit];
+		expect(new Headers(init.headers).get(CSRF_HEADER)).toBe("token-1");
+	});
+
+	it("answers null when signed out", async () => {
+		const client = createApiClient(
+			vi.fn(async () => Response.json({ code: "hub_unauthenticated", message: "Sign in first." }, { status: 401 })),
+		);
+
+		expect(await fetchMe(client)).toBeNull();
+	});
+
+	it("lets other failures through", async () => {
+		const client = createApiClient(vi.fn(async () => new Response("down", { status: 503 })));
+
+		await expect(fetchMe(client)).rejects.toBeInstanceOf(ApiError);
+	});
+});

@@ -70,7 +70,7 @@ And because many freelancers and small agencies have **no tracker at all** (bugs
 
 ## Quick start *(target experience)*
 
-> Today (V0) the widget runs on its own: clone this repository, then `pnpm install`, `pnpm build` and `pnpm --filter examples-basic dev` to try it on [`examples/basic`](examples/basic). The hub below comes in V1.
+> Today (V0) the widget runs on its own: clone this repository, then `pnpm install`, `pnpm build` and `pnpm --filter examples-basic dev` to try it on [`examples/basic`](examples/basic). The hub below comes in V1; it is in progress in [`packages/hub`](packages/hub).
 
 **1. Run the hub**
 

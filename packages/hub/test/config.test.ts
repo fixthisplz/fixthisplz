@@ -1,0 +1,103 @@
+import { randomBytes } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { ConfigError, loadConfig } from "../src/server/config.js";
+
+const secret = randomBytes(32).toString("base64");
+const required = { FIXTHISPLZ_SECRET: secret, FIXTHISPLZ_URL: "https://bugs.example.com" };
+
+function errorOf(env: Record<string, string>): ConfigError {
+	try {
+		loadConfig(env);
+	} catch (error) {
+		if (error instanceof ConfigError) return error;
+		throw error;
+	}
+	throw new Error("loadConfig did not throw");
+}
+
+describe("loadConfig", () => {
+	it("applies the defaults of spec §4 when only the required variables are set", () => {
+		const config = loadConfig(required);
+
+		expect(config).toEqual({
+			secret: Buffer.from(secret, "base64"),
+			url: "https://bugs.example.com",
+			dataDir: "/data",
+			port: 3000,
+			smtpUrl: undefined,
+			smtpFrom: "FixThisPlz <no-reply@bugs.example.com>",
+			trustProxy: false,
+		});
+	});
+
+	it("reads every variable when they are all set", () => {
+		const config = loadConfig({
+			...required,
+			FIXTHISPLZ_URL: "https://example.com/bugs/",
+			FIXTHISPLZ_DATA_DIR: "/srv/fixthisplz",
+			PORT: "8080",
+			SMTP_URL: "smtps://user:pass@mail.example.com:465",
+			SMTP_FROM: "Bugs <bugs@example.com>",
+			FIXTHISPLZ_TRUST_PROXY: "true",
+		});
+
+		expect(config).toMatchObject({
+			url: "https://example.com/bugs",
+			dataDir: "/srv/fixthisplz",
+			port: 8080,
+			smtpUrl: "smtps://user:pass@mail.example.com:465",
+			smtpFrom: "Bugs <bugs@example.com>",
+			trustProxy: true,
+		});
+	});
+
+	it("treats empty variables as unset", () => {
+		const config = loadConfig({ ...required, SMTP_URL: "", PORT: "", FIXTHISPLZ_TRUST_PROXY: "" });
+
+		expect(config).toMatchObject({ smtpUrl: undefined, port: 3000, trustProxy: false });
+	});
+
+	it("requires the secret and the public URL", () => {
+		const error = errorOf({});
+
+		expect(error.message).toContain("FIXTHISPLZ_SECRET");
+		expect(error.message).toContain("FIXTHISPLZ_URL");
+	});
+
+	it.each([
+		["shorter than 32 bytes", randomBytes(31).toString("base64")],
+		["not base64", `${"x".repeat(43)}!`],
+	])("refuses a secret %s without echoing it", (_case, value) => {
+		const error = errorOf({ ...required, FIXTHISPLZ_SECRET: value });
+
+		expect(error.message).toContain("FIXTHISPLZ_SECRET");
+		expect(error.message).toContain("openssl rand -base64 32");
+		expect(error.message).not.toContain(value);
+	});
+
+	it("refuses an SMTP URL without echoing its password", () => {
+		const error = errorOf({ ...required, SMTP_URL: "http://user:hunter2-secret@mail.example.com" });
+
+		expect(error.message).toContain("SMTP_URL");
+		expect(error.message).not.toContain("hunter2-secret");
+	});
+
+	it.each([
+		["FIXTHISPLZ_URL", "bugs.example.com"],
+		["FIXTHISPLZ_URL", "ftp://bugs.example.com"],
+		["FIXTHISPLZ_URL", "https://bugs.example.com/?a=1"],
+		["PORT", "http"],
+		["PORT", "70000"],
+		["FIXTHISPLZ_TRUST_PROXY", "maybe"],
+	])("refuses %s=%s", (name, value) => {
+		const error = errorOf({ ...required, [name]: value });
+
+		expect(error.message).toContain(name);
+	});
+
+	it("lists every problem at once", () => {
+		const error = errorOf({ FIXTHISPLZ_URL: "nope", PORT: "0" });
+
+		expect(error.message.split("\n").filter((line) => line.startsWith("  - "))).toHaveLength(3);
+	});
+});

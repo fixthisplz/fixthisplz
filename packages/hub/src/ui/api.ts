@@ -1,0 +1,82 @@
+/** Where the management API lives; the Vite dev server proxies it to the hub (vite.config.ts). */
+export const API_BASE = "/api/v1";
+
+/**
+ * Header carrying the session's CSRF token on every write, as the session-cookie writes require (spec §7.2).
+ * The hub gives the token in the body of the sign-in and setup answers.
+ */
+export const CSRF_HEADER = "X-CSRF-Token";
+
+/** Code used when an error answer has no `{ code, message }` body (a proxy page, a crash). */
+export const UNEXPECTED_RESPONSE = "hub_unexpected_response";
+
+/** A refused request: the HTTP status and the hub's `{ code, message }`. */
+export class ApiError extends Error {
+	constructor(
+		readonly status: number,
+		readonly code: string,
+		message: string,
+	) {
+		super(message);
+		this.name = "ApiError";
+	}
+}
+
+export interface ApiClient {
+	get<T>(path: string): Promise<T>;
+	post<T>(path: string, body?: unknown): Promise<T>;
+	patch<T>(path: string, body?: unknown): Promise<T>;
+	delete<T = void>(path: string): Promise<T>;
+	/** Remembers the session's CSRF token for the next writes; `null` forgets it (signed out). */
+	setCsrfToken(token: string | null): void;
+}
+
+/** A typed JSON client for the management API, authenticated by the session cookie. */
+export function createApiClient(fetchFn: typeof fetch = fetch, base = API_BASE): ApiClient {
+	let csrfToken: string | null = null;
+
+	async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+		const headers = new Headers({ Accept: "application/json" });
+		if (body !== undefined) headers.set("Content-Type", "application/json");
+		if (method !== "GET" && csrfToken) headers.set(CSRF_HEADER, csrfToken);
+
+		const response = await fetchFn(`${base}${path}`, {
+			method,
+			headers,
+			credentials: "same-origin",
+			body: body === undefined ? undefined : JSON.stringify(body),
+		});
+
+		if (!response.ok) throw await toApiError(response);
+		if (response.status === 204) return undefined as T;
+		return (await response.json()) as T;
+	}
+
+	return {
+		get: (path) => request("GET", path),
+		post: (path, body) => request("POST", path, body),
+		patch: (path, body) => request("PATCH", path, body),
+		delete: (path) => request("DELETE", path),
+		setCsrfToken: (token) => {
+			csrfToken = token;
+		},
+	};
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+	const body: unknown = await response.json().catch(() => null);
+	if (isErrorBody(body)) return new ApiError(response.status, body.code, body.message);
+	return new ApiError(response.status, UNEXPECTED_RESPONSE, response.statusText || `HTTP ${response.status}`);
+}
+
+function isErrorBody(body: unknown): body is { code: string; message: string } {
+	return (
+		typeof body === "object" &&
+		body !== null &&
+		typeof (body as { code?: unknown }).code === "string" &&
+		typeof (body as { message?: unknown }).message === "string"
+	);
+}
+
+/** The dashboard's client. */
+export const api = createApiClient();

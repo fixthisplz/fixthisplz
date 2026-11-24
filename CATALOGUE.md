@@ -9,6 +9,7 @@ The index of everything reusable in FixThisPlz: functions and helpers, services,
 | Part | Catalogue | Status |
 |---|---|---|
 | WordPress adapter | [`fixthisplz-wordpress/CATALOGUE.md`](https://github.com/fixthisplz/fixthisplz-wordpress/blob/main/CATALOGUE.md) (separate repository, cloned in `adapters/wordpress/`) | Available |
+| `@fixthisplz/hub` | [`packages/hub/CATALOGUE.md`](packages/hub/CATALOGUE.md) | In progress (V1) |
 | `@fixthisplz/schema` | [`packages/schema/CATALOGUE.md`](packages/schema/CATALOGUE.md) | Available |
 | `@fixthisplz/widget` | [`packages/widget/CATALOGUE.md`](packages/widget/CATALOGUE.md) | Available (in progress) |
 
