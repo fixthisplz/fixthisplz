@@ -21,10 +21,10 @@ export default defineConfig({
 			name: "firefox",
 			use: {
 				...devices["Desktop Firefox"],
-				// getDisplayMedia() resolves at once with a fake video (generated frames, not the tab's pixels).
-				launchOptions: {
-					firefoxUserPrefs: { "media.navigator.permission.disabled": true, "media.navigator.streams.fake": true },
-				},
+				// No permission prompt: getDisplayMedia() shares the whole screen at once. Firefox captures it from the
+				// display server, so on Linux it needs one even headless (CI runs under xvfb-run); without one it rejects
+				// with NotFoundError and the widget says the screenshot could not be taken.
+				launchOptions: { firefoxUserPrefs: { "media.navigator.permission.disabled": true } },
 			},
 		},
 	],

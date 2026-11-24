@@ -53,8 +53,8 @@ test("pick an element, take a DOM capture, annotate it and send: onSubmit gets a
 	expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
 
-// Chromium shares this tab (its real pixels) through the flags of playwright.config.ts; Firefox shares a fake video
-// stream, which runs the same code path with generated frames.
+// Chromium shares this tab through the flags of playwright.config.ts; Firefox shares the screen of the display server
+// (on Linux CI, Xvfb's, where the headless browser is not drawn): the same code path, on other pixels.
 test("real capture: getDisplayMedia() without the browser's prompt", async ({ page, browserName }) => {
 	await page.goto("/");
 	if (browserName === "chromium") {

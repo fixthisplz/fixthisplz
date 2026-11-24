@@ -46,7 +46,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter examples-basic exec playwright install --with-deps chromium firefox
-      - run: pnpm e2e
+      # Firefox takes getDisplayMedia() screens from the display server, even headless: Xvfb provides one.
+      - run: xvfb-run -a pnpm e2e
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

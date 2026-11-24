@@ -32,4 +32,4 @@ pnpm e2e                                                                 # from 
 | `endpoint.spec.ts` | Endpoint mode: the multipart fields the server reads, the `201` number, a `422` message |
 | `cdn.spec.ts` | The CDN build from a `<script type="module">`, in French, with the bundled `modern-screenshot` |
 
-The real capture runs in both browsers without a prompt: Chromium shares this tab (`--auto-accept-this-tab-capture`), Firefox a fake video stream (`media.navigator.streams.fake`), which runs the same code with generated frames. Headless Chromium only sends a captured frame when the page repaints, so that test animates the page.
+The real capture runs in both browsers without a prompt: Chromium shares this tab (`--auto-accept-this-tab-capture`), Firefox the whole screen (`media.navigator.permission.disabled`). Firefox takes that screen from the display server even when headless, so on Linux without one (CI, a container) run the tests under Xvfb: `xvfb-run -a pnpm e2e`; otherwise that test fails with "The screenshot could not be taken". Headless Chromium only sends a captured frame when the page repaints, so that test animates the page.

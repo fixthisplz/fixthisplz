@@ -42,7 +42,7 @@ CI runs them on Node 22 and 24, and the end-to-end tests in a job of their own (
 
 **Try the widget.** [`examples/basic`](examples/basic) is a plain page that uses it, under a deliberately hostile stylesheet. After `pnpm build`, run `pnpm --filter examples-basic dev` and open the URL it prints.
 
-**End-to-end tests.** They run with [Playwright](https://playwright.dev) on that page; see [`examples/basic/README.md`](examples/basic/README.md). Install the browsers once with `pnpm --filter examples-basic exec playwright install chromium firefox` (on Linux, add `--with-deps` for their system libraries), then run `pnpm e2e`. A visible change to the widget comes with an end-to-end test when a unit test cannot show it.
+**End-to-end tests.** They run with [Playwright](https://playwright.dev) on that page; see [`examples/basic/README.md`](examples/basic/README.md). Install the browsers once with `pnpm --filter examples-basic exec playwright install chromium firefox` (on Linux, add `--with-deps` for their system libraries), then run `pnpm e2e` (on Linux without a display, `xvfb-run -a pnpm e2e`: Firefox needs a display server for the screen capture test). A visible change to the widget comes with an end-to-end test when a unit test cannot show it.
 
 **Size budgets.** The widget's entry chunk must stay under 10 kB gzipped; each other chunk has a budget in [`packages/widget/.size-limit.js`](packages/widget/.size-limit.js). Raising one is a decision: say why in the pull request.
 
