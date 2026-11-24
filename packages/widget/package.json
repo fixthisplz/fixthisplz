@@ -1,0 +1,52 @@
+{
+	"name": "@fixthisplz/widget",
+	"version": "0.0.0",
+	"description": "FixThisPlz reporting widget: element picker, report form, screenshot, annotation and automatic context.",
+	"keywords": [
+		"fixthisplz",
+		"bug-report",
+		"feedback",
+		"widget",
+		"screenshot"
+	],
+	"license": "MIT",
+	"homepage": "https://github.com/fixthisplz/fixthisplz/tree/main/packages/widget#readme",
+	"bugs": "https://github.com/fixthisplz/fixthisplz/issues",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/fixthisplz/fixthisplz.git",
+		"directory": "packages/widget"
+	},
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./front.css": "./front.css",
+		"./package.json": "./package.json"
+	},
+	"types": "./dist/index.d.ts",
+	"files": [
+		"dist",
+		"front.css"
+	],
+	"engines": {
+		"node": ">=22.12"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "tsup && tsc --project tsconfig.build.json",
+		"typecheck": "tsc",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"modern-screenshot": "4.7.0"
+	},
+	"devDependencies": {
+		"@types/node": "22.20.5",
+		"tsup": "9.0.0"
+	}
+}
