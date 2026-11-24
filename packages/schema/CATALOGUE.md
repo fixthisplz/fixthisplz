@@ -32,4 +32,4 @@ Generated from `report.schema.json` into `src/report.generated.ts` by `pnpm gene
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
-| `report.schema.json` | `report.schema.json`, exported as `@fixthisplz/schema/report.schema.json` | JSON Schema 2020-12 of the context and the protocol bodies, `$id` `https://fixthisplz.dev/schema/report/v1.json` | Validate on a server with your own validator; edit it, never the generated types |
+| `report.schema.json` | `report.schema.json`, exported as `@fixthisplz/schema/report.schema.json` | JSON Schema 2020-12 of the context and the protocol bodies, `$id` `https://raw.githubusercontent.com/fixthisplz/fixthisplz/main/packages/schema/report.schema.json` | Validate on a server with your own validator; edit it, never the generated types |

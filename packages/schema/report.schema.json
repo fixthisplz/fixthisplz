@@ -1,6 +1,6 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"$id": "https://fixthisplz.dev/schema/report/v1.json",
+	"$id": "https://raw.githubusercontent.com/fixthisplz/fixthisplz/main/packages/schema/report.schema.json",
 	"title": "ReportContext",
 	"description": "Context of a FixThisPlz report, version 1: what the widget knows about the page when the reporter sends it. Sent as the JSON `context` field of a submission (protocol v1). The wire format is snake_case. Every text is redacted in the browser before sending (Bearer tokens, JWTs, e-mail addresses and long token-like runs are masked, URL query values become \"…\") and the server redacts again. Keys are a closed list.",
 	"type": "object",
