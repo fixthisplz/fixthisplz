@@ -282,8 +282,8 @@ Each step is reviewed before the next one.
 7. Publish `0.1.0` (after the maintainer's go).
 8. Plugin 1.3.0.
 
-## 10. Decisions for the maintainer
+## 10. Decisions (taken on 2026-11-24)
 
-1. **Where the plugin lives during V0.** *Recommended:* it stays in `fixthisplz-wordpress` and vendors a tagged widget release. It is under review on wordpress.org, and moving it into `adapters/wordpress` can wait until the hub exists and shared code justifies it.
-2. **`onSubmit` callback mode in V0.** *Recommended:* yes. It is what makes the widget usable before the hub exists.
-3. **Publish `0.1.0` on npm at the end of V0.** *Recommended:* yes. A `0.x` version signals "early" honestly, and real users give the first feedback.
+1. **Where the plugin lives during V0.** *Decided:* it stays in `fixthisplz-wordpress` and vendors a tagged widget release. It is under review on wordpress.org, and moving it into `adapters/wordpress` can wait until the hub exists and shared code justifies it.
+2. **`onSubmit` callback mode in V0.** *Decided:* yes. It is what makes the widget usable before the hub exists.
+3. **Publish `0.1.0` on npm at the end of V0.** *Decided:* yes. A `0.x` version signals "early" honestly, and real users give the first feedback.
