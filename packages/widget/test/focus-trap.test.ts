@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
-import { focusables, isProviderFocus, wrapTarget } from "../src/lib/focus-trap.js";
+import { test, vi } from "vitest";
+import { focusables, isProviderFocus, trapFocus, wrapTarget } from "../src/lib/focus-trap.js";
 import { fake } from "./fake-dom.js";
 
 const [a, b, c] = ["a", "b", "c"].map((name) => ({ name }));
@@ -81,5 +81,39 @@ test("isProviderFocus lets focus go to iframes and to an anti-bot popup near its
 	} finally {
 		if (saved) Object.defineProperty(globalThis, "document", saved);
 		else Reflect.deleteProperty(globalThis, "document");
+	}
+});
+
+test("trapFocus reads the real focus target inside the shadow root, not the host it is retargeted to", () => {
+	// A browser hands document listeners the host as event.target; the composed path starts at the real element.
+	const listeners: Record<string, (event: object) => void> = {};
+	vi.stubGlobal("document", {
+		addEventListener: (type: string, fn: (event: object) => void) => {
+			listeners[type] = fn;
+		},
+		removeEventListener() {},
+	});
+	const host = {
+		name: "host",
+		nodeType: 1,
+		tagName: "FIXTHISPLZ-WIDGET",
+		parentElement: null,
+		querySelector: () => null,
+	};
+	const inside = { name: "description" };
+	const outside = { name: "page link", nodeType: 1, tagName: "A", parentElement: null, querySelector: () => null };
+	let refocused = 0;
+	const first = { getClientRects: () => ({ length: 1 }), closest: () => null, focus: () => (refocused += 1) };
+	const root = { contains: (n: unknown) => n === inside, addEventListener() {}, removeEventListener() {} };
+	const panel = { querySelectorAll: () => [first] };
+	try {
+		const stop = trapFocus({ root: fake(root), panel: fake(panel), isActive: () => true, onEscape() {} });
+		listeners.focusin?.({ target: host, composedPath: () => [inside, host] });
+		assert.equal(refocused, 0, "focus moving inside the dialog stays where it is");
+		listeners.focusin?.({ target: outside, composedPath: () => [outside] });
+		assert.equal(refocused, 1, "focus that left the dialog is brought back");
+		stop();
+	} finally {
+		vi.unstubAllGlobals();
 	}
 });

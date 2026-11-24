@@ -18,22 +18,18 @@
 		"directory": "packages/widget"
 	},
 	"type": "module",
-	"sideEffects": [
-		"*.css"
-	],
+	"sideEffects": false,
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
-		"./front.css": "./front.css",
 		"./package.json": "./package.json"
 	},
 	"types": "./dist/index.d.ts",
 	"files": [
-		"dist",
-		"front.css"
+		"dist"
 	],
 	"engines": {
 		"node": ">=22.12"
@@ -54,6 +50,7 @@
 		"@types/node": "22.20.5",
 		"ajv": "8.20.0",
 		"ajv-formats": "3.0.1",
+		"happy-dom": "21.0.4",
 		"tsup": "9.0.0"
 	}
 }

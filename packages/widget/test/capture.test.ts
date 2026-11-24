@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, vi } from "vitest";
-import { createCutFilter as realCutFilter, rootShift } from "../src/lib/capture.js";
+import { createCutFilter as realCutFilter, rootShift, viewportTree } from "../src/lib/capture.js";
 import { type PseudoStyle, createPseudoRepair as realPseudoRepair } from "../src/lib/pseudo-repair.js";
 import { doc, el, type FakeElement, fake } from "./fake-dom.js";
 
@@ -157,6 +157,42 @@ test("createCutFilter keeps the path to a hidden SVG sprite and drops its off-sc
 	assert.ok(kept.includes(wrapper) && kept.includes(sprite) && kept.includes(symbol));
 	assert.ok(!lone.includes(wrapper), "a needed path is cloned with its children");
 	assert.ok(!kept.includes(sibling), "other content of an off-screen needed box is dropped");
+});
+
+test("viewportTree walks into open shadow roots, but never into the widget's own", () => {
+	// Elements as viewportTree reads them: a box inside the 100x100 viewport, an optional shadow root.
+	const box = (name: string, shadowRoot: object | null = null, ui = false) => ({
+		name,
+		nodeType: 1,
+		tagName: "DIV",
+		shadowRoot,
+		parentNode: null,
+		hasAttribute: (attr: string) => ui && attr === "data-fixthisplz-ui",
+		getClientRects: () => ({ length: 1 }),
+		getBoundingClientRect: () => ({ top: 0, left: 0, right: 10, bottom: 10 }),
+		querySelector: () => null,
+	});
+	const inPage = box("in-page-shadow");
+	const inWidget = box("in-widget-shadow");
+	const component = box("component", { querySelectorAll: () => [inPage] });
+	const widget = box(
+		"fixthisplz-widget",
+		{
+			querySelectorAll: () => {
+				throw new Error("walked into the widget's shadow root");
+			},
+		},
+		true,
+	);
+	vi.stubGlobal("document", { querySelectorAll: () => [component, widget], documentElement: {}, body: null });
+	try {
+		const { visible } = viewportTree(100, 100);
+		assert.equal(visible.has(fake(inPage)), true, "a page component's shadow content is captured");
+		assert.equal(visible.has(fake(widget)), false);
+		assert.equal(visible.has(fake(inWidget)), false);
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });
 
 test("createCutFilter drops the plugin UI and lets iframe documents through", () => {

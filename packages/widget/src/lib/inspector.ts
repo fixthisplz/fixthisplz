@@ -1,8 +1,9 @@
 /* Element picker (spec 5, step 2). Mouse, touch and keyboard; page handlers never see the picking events.
- * Resolves with the chosen Element, 'page' (whole page) or null (cancelled). Leaves nothing behind. */
+ * Resolves with the chosen Element, 'page' (whole page) or null (cancelled). Leaves nothing behind. Its bar and
+ * highlight live in the widget's shadow root: its own events are recognised by their composed path. */
 
 import type { Translate } from "./dom.js";
-import { make, UI_ATTR } from "./dom.js";
+import { activeElementOf, fromOwnUi, make, UI_ATTR } from "./dom.js";
 import { describeElement, summarizeElement } from "./element.js";
 
 /** What the picker resolves with: an element, the whole page, or null when cancelled. */
@@ -10,6 +11,8 @@ export type InspectResult = Element | "page" | null;
 
 export interface InspectOptions {
 	t: Translate;
+	/** The widget's shadow root, where the bar and the highlight go. */
+	ui: ShadowRoot;
 	sensitiveSelectors?: unknown;
 }
 
@@ -55,6 +58,8 @@ const EDIT_SHORTCUTS = new Set(["v", "x", "z", "y"]);
 const TOUCH_GRACE_MS = 1000;
 // Event targets are nodes; DOM typings only say EventTarget.
 const asNode = (target: EventTarget | null): Node | null => target as Node | null;
+/** The page element the event started on, inside the page's own open shadow roots too (event.target is their host). */
+const pageTarget = (event: Event): Node | null => asNode(event.composedPath()[0] ?? event.target);
 const isOwnUi = (node: Node | null): boolean =>
 	Boolean(node && node.nodeType === 1 && (node as Element).closest(`[${UI_ATTR}]`));
 const isPickable = (node: Node | null): node is Element =>
@@ -81,7 +86,7 @@ export function cancelInspect(): void {
 
 type Listener = readonly [EventTarget, string, (event: never) => void, AddEventListenerOptions];
 
-export function inspect({ t, sensitiveSelectors = [] }: InspectOptions): Promise<InspectResult> {
+export function inspect({ t, ui, sensitiveSelectors = [] }: InspectOptions): Promise<InspectResult> {
 	if (active) {
 		active.focusBar();
 		return active.promise;
@@ -166,10 +171,10 @@ export function inspect({ t, sensitiveSelectors = [] }: InspectOptions): Promise
 	}
 
 	function block(event: Event): void {
-		const target = asNode(event.target);
-		if (isOwnUi(target)) {
+		if (fromOwnUi(event)) {
 			return;
 		}
+		const target = pageTarget(event);
 		event.stopImmediatePropagation();
 		if (event.type === "touchstart" || event.type === "touchend") {
 			lastTouchAt = Date.now(); // no preventDefault: scrolling and the compatibility click must still happen
@@ -199,18 +204,18 @@ export function inspect({ t, sensitiveSelectors = [] }: InspectOptions): Promise
 		if (event.pointerType !== "mouse" && event.pointerType !== "pen") {
 			return;
 		}
-		const target = asNode(event.target);
-		if (Date.now() - lastTouchAt < TOUCH_GRACE_MS || isOwnUi(target)) {
+		if (Date.now() - lastTouchAt < TOUCH_GRACE_MS || fromOwnUi(event)) {
 			return;
 		}
-		highlight(target);
+		highlight(pageTarget(event));
 	}
 
 	function moveFocus(backwards: boolean): void {
 		const order: Focusable[] = [selectButton, pageButton, cancelButton, ...pageFocusables()].filter(
 			(el) => !el.disabled,
 		);
-		const index = order.indexOf(document.activeElement as Focusable); // any element may be searched for
+		// In the bar, document.activeElement is the host element. Any element may be searched for.
+		const index = order.indexOf((activeElementOf(root) ?? document.activeElement) as Focusable);
 		const next =
 			index === -1 ? (backwards ? order.length - 1 : 0) : (index + (backwards ? -1 : 1) + order.length) % order.length;
 		const target = order[next];
@@ -224,7 +229,7 @@ export function inspect({ t, sensitiveSelectors = [] }: InspectOptions): Promise
 
 	function onKey(event: KeyboardEvent): void {
 		const target = asNode(event.target);
-		const inUi = isOwnUi(target);
+		const inUi = fromOwnUi(event);
 		switch (event.key) {
 			case "Escape":
 				event.preventDefault();
@@ -306,7 +311,7 @@ export function inspect({ t, sensitiveSelectors = [] }: InspectOptions): Promise
 	pageButton.addEventListener("click", () => finish("page"));
 	cancelButton.addEventListener("click", () => finish(null));
 
-	document.body.appendChild(root);
+	ui.appendChild(root);
 	for (const [target, type, fn, opts] of listeners) {
 		// Each listener is registered for the event type it is written for.
 		target.addEventListener(type, fn as EventListener, opts);

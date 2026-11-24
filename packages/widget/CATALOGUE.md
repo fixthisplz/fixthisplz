@@ -2,7 +2,7 @@
 
 See the [root catalogue](../../CATALOGUE.md) for the format and the rules.
 
-The package started as the TypeScript port of the WordPress plugin's visitor-side code (plugin 1.2.0, step 3 of the V0 spec); step 4 replaced its WordPress assumptions with the public API below.
+The package started as the TypeScript port of the WordPress plugin's visitor-side code (plugin 1.2.0, step 3 of the V0 spec); step 4 replaced its WordPress assumptions with the public API below; step 5 moved the whole UI into the shadow root of a `<fixthisplz-widget>` element, with theming.
 
 ## Public entry (`src/index.ts`)
 
@@ -20,9 +20,9 @@ Importing the package has no side effects and does not touch `window` or `docume
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
-| `startLoader(config)`, `Loader`, `collectDiagnostics(config)`, `Diagnostics` | `src/loader.ts` → entry chunk `dist/index.js` | Adds the button and `import()`s the reporter on the first open; `collectDiagnostics()` fills the console and network buffers (skipping the endpoint) and returns `restore()`; `stop()` undoes both | Called by `init()`. Keep it small: everything else loads on demand |
-| `open({config, language, diagnostics})`, `close()` | `src/reporter.ts` → chunk `reporter-*.js` | Starts the inspect → dialog flow (one flow at a time); ends it at once | Called by the loader |
-| `editScreenshot({t, original, shapes, signal})` | `src/lib/annotate-editor.ts` → chunk `annotate-editor-*.js` | Opens the editor; resolves to the shapes and the annotated JPEG, or `null` (cancelled or aborted) | Loaded by `shot-controller.ts` on the first click on Annotate |
+| `startLoader(config)`, `Loader`, `collectDiagnostics(config)`, `Diagnostics` | `src/loader.ts` → entry chunk `dist/index.js` | Adds the `<fixthisplz-widget>` host (never defined as a custom element: no global left behind; open shadow root, `data-fixthisplz-ui`) with the button, and `import()`s the reporter on the first open; `collectDiagnostics()` fills the console and network buffers (skipping the endpoint) and returns `restore()`; `stop()` undoes both and removes the host. A mount that throws restores the patches first | Called by `init()`. Keep it small: everything else loads on demand |
+| `open({config, language, diagnostics, ui})`, `close()` | `src/reporter.ts` → chunk `reporter-*.js` | Starts the inspect → dialog flow in the shadow root `ui` (one flow at a time); ends it at once, focus back on the button | Called by the loader |
+| `editScreenshot({t, ui, original, shapes, signal})` | `src/lib/annotate-editor.ts` → chunk `annotate-editor-*.js` | Opens the editor; resolves to the shapes and the annotated JPEG, or `null` (cancelled or aborted) | Loaded by `shot-controller.ts` on the first click on Annotate |
 | `captureVisible({mask, sensitiveSelectors})` | `src/lib/capture.ts` → chunk `capture-*.js` | Page reconstruction with `modern-screenshot` (dependency, imported lazily) | Loaded by `takeScreenshot()` when the real capture is not used |
 
 ## Options and translations
@@ -47,11 +47,14 @@ Importing the package has no side effects and does not touch `window` or `docume
 |---|---|---|---|
 | `make(tag, props, children)` | `src/lib/dom.ts` | Creates an element; `text`, `class`, boolean and attribute props | All DOM building |
 | `Translate` | `src/lib/dom.ts` | `t(key)`, typed by `MessageKey` | Every UI string |
-| `UI_ATTR` | `src/lib/dom.ts` | `data-fixthisplz-ui`: marks widget UI so it is excluded from capture and inspection | Put it on every widget root element |
+| `UI_ATTR` | `src/lib/dom.ts` | `data-fixthisplz-ui`: marks widget UI so it is excluded from capture and inspection | On the host element (the capture and the masking skip it with its shadow root) and on every root element inside it (`closest()` stops at the shadow boundary) |
+| `activeElementOf(node)` | `src/lib/dom.ts` | The focused element of `node`'s tree: the shadow root's `activeElement` (null when the focus is elsewhere) | Never `document.activeElement` inside the UI: it is the host element |
+| `fromOwnUi(event)` | `src/lib/dom.ts` | True when the event's composed path crosses an element marked `UI_ATTR` | Document listeners: their `event.target` is retargeted to the host. For the real target, `event.composedPath()[0]` (the picker does so for page components) |
+| `adoptStyles(ui, css)` | `src/lib/styles.ts` (entry) | Adds a constructed stylesheet to the shadow root once (one `CSSStyleSheet` per CSS text) | Each chunk adopts its own CSS when it shows UI; no `<style>` elements (CSP) |
 | `withTimeout(promise, ms, error)` | `src/lib/async.ts` | Rejects with `error()` after `ms` and always clears the timer | Every timed wait |
 | `truncate`, `redactText`, `redactUrl` | `src/lib/redact.ts` | Truncation that never splits a code point; redaction that fails closed. Mirrors the plugin's `Redactor.php` | Every text collected from the page. The loader keeps its own copy of the text rules (tested equal) |
 | `isEditable`, `sensitiveList`, `matchesAny`, `closestAny`, `FIELD_TAGS`, `KEEP_VALUE_TYPES`, `MASK_FILL` | `src/lib/sensitive.ts` | Rules for typed fields and sensitive areas | Masking and element description |
-| `trapFocus`, `focusables`, `wrapTarget`, `isProviderFocus` | `src/lib/focus-trap.ts` | Modal focus trap that tolerates captcha iframes | Any modal |
+| `trapFocus`, `focusables`, `wrapTarget`, `isProviderFocus` | `src/lib/focus-trap.ts` | Modal focus trap that tolerates captcha iframes; works inside the shadow root | Any modal |
 | `LocalError`, `serverMessage(status, body, t)` | `src/lib/dialog-errors.ts` | Dialog refusal; maps a protocol v1 error (`errorCodes`) to a message, a 422 shows the server's | Handling server errors in the UI |
 | `sendReport(target, submission, honeypot, t)` | `src/lib/submit.ts` | Posts protocol v1 multipart to the endpoint (success = `201` with JSON), or calls `onSubmit` (skipped when the honeypot is filled); resolves to the report number | The only place a report leaves the widget |
 | `cssPath`, `describeElement`, `summarizeElement`, `ElementDescription` | `src/lib/element.ts` | Stable CSS path, redacted element description, one-line summary | Element context |
@@ -61,8 +64,8 @@ Importing the package has no side effects and does not touch `window` or `docume
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
-| `inspect({t, sensitiveSelectors})`, `focusInspect()`, `cancelInspect()`, `InspectResult` | `src/lib/inspector.ts` | Element picker for mouse, touch and keyboard; refocus or cancel the active one | |
-| `openDialog({config, t, diagnostics, element, onRetakeElement, onClose})` | `src/lib/dialog.ts` | Report dialog; returns `{focus, close}`. Markup from `buildDialog()` (`src/lib/dialog-view.ts`) | |
+| `inspect({t, ui, sensitiveSelectors})`, `focusInspect()`, `cancelInspect()`, `InspectResult` | `src/lib/inspector.ts` | Element picker for mouse, touch and keyboard, its bar in the shadow root `ui`; refocus or cancel the active one | |
+| `openDialog({config, t, ui, diagnostics, element, onRetakeElement, onClose})` | `src/lib/dialog.ts` | Report dialog in the shadow root `ui`; returns `{focus, close}`. Markup from `buildDialog()` (`src/lib/dialog-view.ts`), panel exposed as `part="dialog"` | |
 | `mountCaptcha(container, options)`, `CaptchaUnavailableError` | `src/lib/captcha.ts` | Mounts the provider widget (official script unless `scriptUrl`); returns `{getToken, reset, destroy}` | |
 
 ## Screenshot capture
@@ -71,7 +74,7 @@ Importing the package has no side effects and does not touch `window` or `docume
 |---|---|---|---|
 | `takeScreenshot({method, mask, sensitiveSelectors, signal})` | `src/lib/tab-capture.ts` | Single entry point: real tab capture, or page reconstruction as fallback | Call this, not the two methods below |
 | `captureTab`, `selectMethod`, `shouldMask`, `withStream`, `CaptureDeniedError` | `src/lib/tab-capture.ts` | Real capture with `getDisplayMedia` | |
-| `captureVisible`, `createCutFilter`, `rootShift` | `src/lib/capture.ts` | Page reconstruction with `modern-screenshot` | |
+| `captureVisible`, `createCutFilter`, `rootShift`, `viewportTree` | `src/lib/capture.ts` | Page reconstruction with `modern-screenshot`; `viewportTree` walks open shadow roots except the widget's | |
 | `encodeJpeg(canvas)`, `CaptureTooLargeError` | `src/lib/jpeg.ts` | JPEG of 5 MB or less | Every image sent |
 | `createShotController(...)` | `src/lib/shot-controller.ts` | Screenshot state in the dialog (take, retake, annotate, drop) | |
 | `listMaskTargets`, `measureTarget`, `scaleRects` | `src/lib/mask-targets.ts` | Areas to mask on a real capture | |
@@ -90,16 +93,23 @@ Importing the package has no side effects and does not touch `window` or `docume
 | `beginDraw`, `beginSelect`, `moveGesture`, `gestureShapes`, `endGesture`, `commitText` | `src/lib/annotate-gesture.ts` | Pointer gesture state machine | |
 | `buildEditorView`, `pressOnly`; `openTextField` | `src/lib/annotate-view.ts`; `src/lib/annotate-text-field.ts` | Editor markup and the inline text input | |
 
-## CSS
+## CSS (inside the shadow root)
+
+Each file is imported as text and adopted by its chunk with `adoptStyles()`; hosts load no CSS. Linted by Biome.
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
-| `front.css` | `front.css`, exported as `@fixthisplz/widget/front.css` | The plugin's front stylesheet, with the button's default look and positions added (not linted) | Load it on the page for now; it moves into the Shadow DOM in step 5 |
-| `#fixthisplz-button[data-position]` | `front.css` | Button placement for each `ButtonPosition` | Set by the loader from `button.position` |
-| `--fixthisplz-bg`, `-fg`, `-muted`, `-border`, `-accent`, `-accent-fg`, `-danger`, `-surface`, `-focus`, `-backdrop`, `-ring-dark`, `-ring-light`, `-radius`, `-font` | `front.css` | Design tokens, scoped to `.fixthisplz-ui` | All widget UI colors. Never use raw colors |
-| `.fixthisplz-ui` + `[data-fixthisplz-ui]` | `front.css` | Root that resets the page's styles (`all:initial`) | Wrap every overlay in it |
-| `.fixthisplz-btn`, `-btn-primary`, `-btn-link` | `front.css` | Buttons | |
-| `.fixthisplz-capture-hide` | `front.css` | Hides the widget UI during a real capture | |
+| `host.css` | `src/styles/host.css` (entry) | `:host` reset (`all: initial`), `[hidden]`, the capture-hide state and the floating button | Only what the entry shows |
+| `reporter.css` | `src/styles/reporter.css` (reporter chunk) | Tokens, controls, picker and dialog | Rules for the picker or the dialog |
+| `annotate.css` | `src/styles/annotate.css` (annotate chunk) | Annotation editor | Rules for the editor (uses the tokens of `reporter.css`) |
+| `--ftp-accent`, `-accent-fg`, `-button-bg`, `-button-fg`, `-button-size`, `-z-index`, `-bg`, `-fg`, `-muted`, `-border`, `-surface`, `-danger`, `-radius`, `-font` | read in `host.css` and `reporter.css` | Public theme, set by the page on `fixthisplz-widget`; defaults from the brand kit (README "Theming") | A new themable value gets a `--ftp-*` property and a README row |
+| `--fixthisplz-bg`, `-fg`, `-muted`, `-border`, `-accent`, `-accent-fg`, `-danger`, `-surface`, `-backdrop`, `-ring-dark`, `-ring-light`, `-radius`, `-font` | `reporter.css`, on `.fixthisplz-ui` | Internal tokens: the public property, else the light or dark default | All UI colours. Never use raw colours |
+| `--fixthisplz-button-bg`, `--fixthisplz-button-size` | `host.css`, on `#fixthisplz-button` | The button's resolved background and size | Button rules |
+| `part="button"`, `part="dialog"` | `src/loader.ts`, `src/lib/dialog-view.ts` | Parts the page restyles with `::part()` | Add a part only for a clear need; document it in the README |
+| `<slot name="icon">` | `src/loader.ts`, in the button | The page's own icon element; the option or default icon is its fallback content | |
+| `.fixthisplz-ui` + `[data-fixthisplz-ui]` | every root element inside the shadow root | Carries the tokens, the font and the text colour | Wrap every overlay in it |
+| `.fixthisplz-btn`, `-btn-primary`, `-btn-link` | `reporter.css` | Buttons | |
+| `.fixthisplz-capture-hide` | `host.css` (`:host(...)`) | Hides the whole widget while the real tab capture grabs its frame | Set on the host by `tab-capture.ts` |
 
 ## Test helpers
 
@@ -107,3 +117,4 @@ Importing the package has no side effects and does not touch `window` or `docume
 |---|---|---|---|
 | `fake<T>(value)` | `test/fake-dom.ts` | Hands a hand-made fake to code typed for the real DOM (the one cast of the tests) | Every fake passed to typed code |
 | `doc`, `el(tag, attrs, children)`, `serialize(node)` | `test/fake-dom.ts` | Minimal fake DOM (no jsdom) for clone and mask tests | Tests that need a cloned tree |
+| `// @vitest-environment happy-dom` | first line of `test/shadow.test.ts`, `test/fixthisplz.test.ts` | A real DOM (`happy-dom`, dev dependency) for shadow roots, slots, adopted stylesheets and composed paths | Only where a fake cannot stand for the shadow DOM. happy-dom does not retarget `event.target` and dispatches along `composedPath()`: a faked path must end with `document` and `window` |

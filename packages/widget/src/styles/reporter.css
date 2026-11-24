@@ -1,0 +1,355 @@
+/* Reporter chunk: the tokens, the shared controls, the picker and the report dialog. Inside the widget's shadow
+ * root, so the page's CSS cannot reach them and they cannot reach the page: no ID scoping, no resets against
+ * themes. The tokens read the public --ftp-* properties (README "Theming"); the fallbacks come from the brand kit. */
+
+.fixthisplz-ui {
+	--fixthisplz-bg: var(--ftp-bg, #fff);
+	--fixthisplz-fg: var(--ftp-fg, #21153e);
+	--fixthisplz-muted: var(--ftp-muted, #5b5270);
+	--fixthisplz-border: var(--ftp-border, #8a82a0);
+	--fixthisplz-accent: var(--ftp-accent, #6825d5);
+	--fixthisplz-accent-fg: var(--ftp-accent-fg, #fff);
+	--fixthisplz-danger: var(--ftp-danger, #c8282b);
+	--fixthisplz-surface: var(--ftp-surface, #f2eeff);
+	--fixthisplz-backdrop: rgba(27, 21, 48, 0.6);
+	--fixthisplz-ring-dark: #21153e;
+	--fixthisplz-ring-light: #fff;
+	--fixthisplz-radius: var(--ftp-radius, 8px);
+	--fixthisplz-font: var(--ftp-font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+	font: 400 15px / 1.5 var(--fixthisplz-font);
+	color: var(--fixthisplz-fg);
+	text-align: start;
+}
+@media (prefers-color-scheme: dark) {
+	.fixthisplz-ui {
+		--fixthisplz-bg: var(--ftp-bg, #1b1530);
+		--fixthisplz-fg: var(--ftp-fg, #f2eeff);
+		--fixthisplz-muted: var(--ftp-muted, #c4bcd9);
+		--fixthisplz-accent: var(--ftp-accent, #b696ff);
+		--fixthisplz-accent-fg: var(--ftp-accent-fg, #1b1530);
+		--fixthisplz-danger: var(--ftp-danger, #ff6565);
+		--fixthisplz-surface: var(--ftp-surface, #2a2245);
+	}
+}
+.fixthisplz-ui,
+.fixthisplz-ui *,
+.fixthisplz-ui *::before,
+.fixthisplz-ui *::after {
+	box-sizing: border-box;
+}
+/* Browser defaults only (the page's styles never get here). */
+p,
+h2,
+pre {
+	margin: 0;
+	font: inherit;
+}
+a {
+	color: var(--fixthisplz-accent);
+}
+:focus-visible {
+	outline: 3px solid var(--fixthisplz-accent);
+	outline-offset: 2px;
+}
+
+.fixthisplz-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 40px;
+	margin: 0;
+	padding: 8px 14px;
+	border: 1px solid var(--fixthisplz-border);
+	border-radius: 6px;
+	background: var(--fixthisplz-bg);
+	color: var(--fixthisplz-fg);
+	font: 600 14px / 1.2 var(--fixthisplz-font);
+	cursor: pointer;
+}
+.fixthisplz-btn:hover {
+	background: var(--fixthisplz-surface);
+}
+.fixthisplz-btn-primary {
+	background: var(--fixthisplz-accent);
+	border-color: var(--fixthisplz-accent);
+	color: var(--fixthisplz-accent-fg);
+}
+.fixthisplz-btn-primary:hover {
+	background: var(--fixthisplz-accent);
+	filter: brightness(1.1);
+}
+.fixthisplz-btn[disabled] {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+.fixthisplz-btn-link {
+	min-height: 32px;
+	padding: 4px 8px;
+	border-color: transparent;
+	background: none;
+	color: var(--fixthisplz-accent);
+	text-decoration: underline;
+}
+.fixthisplz-row,
+.fixthisplz-downloads {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+/* Picker: the highlight is a positioned layer, it never touches the page layout. */
+.fixthisplz-highlight {
+	position: fixed;
+	display: none;
+	z-index: 2147483600;
+	pointer-events: none;
+	border: 2px solid var(--fixthisplz-ring-light);
+	outline: 2px solid var(--fixthisplz-ring-dark);
+	box-shadow: 0 0 0 4px color-mix(in srgb, var(--fixthisplz-accent) 35%, transparent);
+	border-radius: 2px;
+	background: color-mix(in srgb, var(--fixthisplz-accent) 8%, transparent);
+}
+.fixthisplz-inspect-bar {
+	position: fixed;
+	left: 50%;
+	bottom: 16px;
+	transform: translateX(-50%);
+	z-index: 2147483610;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 16px;
+	width: min(720px, calc(100vw - 24px));
+	padding: 12px 16px;
+	border: 1px solid var(--fixthisplz-border);
+	border-radius: var(--fixthisplz-radius);
+	background: var(--fixthisplz-bg);
+	color: var(--fixthisplz-fg);
+	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+}
+.fixthisplz-inspect-status {
+	flex: 1 1 260px;
+	font-size: 14px;
+}
+.fixthisplz-inspect-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+/* Dialog */
+#fixthisplz-dialog-root {
+	position: fixed;
+	inset: 0;
+	z-index: 2147483610;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+}
+.fixthisplz-backdrop {
+	position: absolute;
+	inset: 0;
+	background: var(--fixthisplz-backdrop);
+}
+.fixthisplz-dialog {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	width: min(560px, 100%);
+	max-height: calc(100vh - 32px);
+	/* biome-ignore lint/suspicious/noDuplicateProperties: dvh where supported, vh before. */
+	max-height: calc(100dvh - 32px);
+	border-radius: var(--fixthisplz-radius);
+	background: var(--fixthisplz-bg);
+	color: var(--fixthisplz-fg);
+	box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+	overflow: hidden;
+}
+.fixthisplz-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 14px 18px;
+	border-bottom: 1px solid var(--fixthisplz-border);
+}
+.fixthisplz-title {
+	font: 700 18px / 1.3 var(--fixthisplz-font);
+}
+.fixthisplz-close {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--fixthisplz-fg);
+	font: 400 26px / 1 var(--fixthisplz-font);
+	cursor: pointer;
+}
+.fixthisplz-close:hover {
+	background: var(--fixthisplz-surface);
+}
+.fixthisplz-body {
+	padding: 16px 18px;
+	overflow: auto;
+}
+.fixthisplz-form,
+.fixthisplz-success {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+.fixthisplz-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.fixthisplz-label {
+	font-weight: 600;
+}
+.fixthisplz-required {
+	color: var(--fixthisplz-danger);
+}
+.fixthisplz-instructions,
+.fixthisplz-privacy,
+.fixthisplz-counter,
+.fixthisplz-shot-status {
+	color: var(--fixthisplz-muted);
+	font-size: 14px;
+}
+.fixthisplz-counter {
+	text-align: end;
+	font-size: 13px;
+}
+.fixthisplz-element {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: var(--fixthisplz-surface);
+}
+.fixthisplz-element-summary {
+	overflow-wrap: anywhere;
+	font-size: 14px;
+}
+.fixthisplz-textarea,
+.fixthisplz-input {
+	display: block;
+	width: 100%;
+	min-height: 40px;
+	margin: 0;
+	padding: 8px 10px;
+	border: 1px solid var(--fixthisplz-border);
+	border-radius: 6px;
+	background: var(--fixthisplz-bg);
+	color: var(--fixthisplz-fg);
+	font: 400 15px / 1.5 var(--fixthisplz-font);
+}
+.fixthisplz-textarea {
+	resize: vertical;
+	min-height: 110px;
+}
+[aria-invalid="true"] {
+	border-color: var(--fixthisplz-danger);
+}
+.fixthisplz-field-error {
+	color: var(--fixthisplz-danger);
+	font-size: 14px;
+}
+.fixthisplz-check {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.fixthisplz-checkbox {
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--fixthisplz-accent);
+}
+.fixthisplz-shot-preview {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.fixthisplz-shot-image {
+	display: block;
+	max-width: 100%;
+	max-height: 220px;
+	width: auto;
+	height: auto;
+	border: 1px solid var(--fixthisplz-border);
+	border-radius: 4px;
+	object-fit: contain;
+	align-self: flex-start;
+}
+.fixthisplz-details summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+.fixthisplz-context-json {
+	margin-top: 8px;
+	max-height: 220px;
+	overflow: auto;
+	padding: 10px;
+	border-radius: 6px;
+	background: var(--fixthisplz-surface);
+	font:
+		12px / 1.45 ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		Consolas,
+		monospace;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.fixthisplz-hp {
+	position: absolute;
+	left: -10000px;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+}
+.fixthisplz-alert {
+	padding: 10px 12px;
+	border-inline-start: 4px solid var(--fixthisplz-danger);
+	border-radius: 4px;
+	background: var(--fixthisplz-surface);
+}
+.fixthisplz-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+.fixthisplz-success-text {
+	font-size: 16px;
+}
+@media (max-width: 600px) {
+	#fixthisplz-dialog-root {
+		padding: 0;
+		align-items: stretch;
+	}
+	.fixthisplz-dialog {
+		width: 100%;
+		max-height: none;
+		height: 100%;
+		border-radius: 0;
+	}
+	.fixthisplz-actions .fixthisplz-btn {
+		flex: 1 1 auto;
+	}
+	.fixthisplz-inspect-bar {
+		bottom: 8px;
+	}
+}

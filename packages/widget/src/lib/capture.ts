@@ -49,14 +49,18 @@ function markPath(set: WeakSet<Node>, from: Node | null): void {
 
 /**
  * One read-only pass. visible: boxes that intersect the viewport, plus their ancestors. needed: the path to every
- * <svg> holding definitions (sprites, gradients…), which may sit in a hidden or off-screen container.
+ * <svg> holding definitions (sprites, gradients…), which may sit in a hidden or off-screen container. Walks into open
+ * shadow roots, except the widget's own (its host is never cloned).
  */
-function viewportTree(width: number, height: number): { visible: WeakSet<Node>; needed: WeakSet<Node> } {
+export function viewportTree(width: number, height: number): { visible: WeakSet<Node>; needed: WeakSet<Node> } {
 	const visible = new WeakSet<Node>();
 	const needed = new WeakSet<Node>();
 	const roots: ParentNode[] = [document];
 	for (let root = roots.pop(); root; root = roots.pop()) {
 		for (const el of root.querySelectorAll("*")) {
+			if (el.hasAttribute(UI_ATTR)) {
+				continue;
+			}
 			if (el.shadowRoot) {
 				roots.push(el.shadowRoot);
 			}

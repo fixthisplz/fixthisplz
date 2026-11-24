@@ -1,9 +1,12 @@
-/* Entry layer (spec 6.3), started by init(): the console and network buffers, the button, and the reporter chunk
- * loaded on the first open. stop() puts back everything it patched and removes what it added. */
+/* Entry layer (spec 6.3), started by init(): the console and network buffers, the <fixthisplz-widget> host with its
+ * shadow root and the button (spec 6.2), and the reporter chunk loaded on the first open. stop() puts back everything
+ * it patched and removes what it added. */
 
 import defaultIcon from "../../../brand/svg/icons/icon-widget-currentcolor.svg";
 import { loaderMessages, resolveLanguage, translator } from "./lib/i18n.js";
+import { adoptStyles } from "./lib/styles.js";
 import type { WidgetConfig } from "./options.js";
+import css from "./styles/host.css";
 
 type Entry = Record<string, unknown>;
 type Xhr = XMLHttpRequest & { __fixthisplz?: { method: unknown; url: unknown; aborted?: boolean } };
@@ -23,6 +26,8 @@ export interface Loader {
 }
 
 const LIMIT = 20;
+/** The custom element that holds the whole UI in its open shadow root. */
+const HOST_TAG = "fixthisplz-widget";
 
 /* Mirror of lib/redact.ts: same rules, same order, truncation last. Kept here so the entry chunk stays small. */
 function text(s: unknown, max: number): string {
@@ -200,11 +205,12 @@ export function collectDiagnostics(config: WidgetConfig): { diagnostics: Diagnos
 	};
 }
 
-/** The icon of the button: SVG markup inline (it follows the button's color), anything else as an image URL. */
-function addIcon(button: HTMLButtonElement, icon: string): void {
+/** The icon of the button, in slot (its fallback content): SVG markup inline (it follows the button's color),
+ * anything else as an image URL. */
+function addIcon(slot: HTMLSlotElement, icon: string): void {
 	if (icon.trimStart().startsWith("<svg")) {
-		button.innerHTML = icon;
-		const svg = button.querySelector("svg");
+		slot.innerHTML = icon;
+		const svg = slot.querySelector("svg");
 		svg?.querySelector("title")?.remove(); // the button has its own name and tooltip
 		svg?.removeAttribute("role");
 		svg?.removeAttribute("aria-label");
@@ -214,7 +220,7 @@ function addIcon(button: HTMLButtonElement, icon: string): void {
 		const img = document.createElement("img");
 		img.alt = "";
 		img.src = icon;
-		button.appendChild(img);
+		slot.appendChild(img);
 	}
 }
 
@@ -225,6 +231,8 @@ export function startLoader(config: WidgetConfig): Loader {
 	let reporter: typeof import("./reporter.js") | null = null;
 	let loading = false;
 	let stopped = false;
+	let host: HTMLElement | null = null;
+	let ui: ShadowRoot | null = null;
 	let button: HTMLButtonElement | null = null;
 	let warned = false;
 	const options = config.button || null; // null: no button
@@ -239,8 +247,9 @@ export function startLoader(config: WidgetConfig): Loader {
 	}
 
 	function open(): void {
+		const shadow = mount();
 		if (reporter) {
-			reporter.open({ config, language, diagnostics });
+			reporter.open({ config, language, diagnostics, ui: shadow });
 			return;
 		}
 		if (loading) return;
@@ -250,7 +259,7 @@ export function startLoader(config: WidgetConfig): Loader {
 			.then((m) => {
 				if (stopped) return;
 				reporter = m;
-				m.open({ config, language, diagnostics });
+				m.open({ config, language, diagnostics, ui: shadow });
 			})
 			.catch(() => {
 				if (!warned) {
@@ -264,24 +273,57 @@ export function startLoader(config: WidgetConfig): Loader {
 			});
 	}
 
-	function createButton(): void {
-		if (!options) return;
-		button = document.createElement("button");
-		button.id = "fixthisplz-button";
-		button.type = "button";
-		button.title = label;
-		button.setAttribute("aria-label", label);
-		button.setAttribute("data-fixthisplz-ui", "");
-		button.setAttribute("data-position", options.position || "bottom-right");
-		addIcon(button, options.icon || defaultIcon);
-		button.addEventListener("click", open);
-		document.body.appendChild(button);
+	function createButton(icon: string): HTMLButtonElement {
+		const node = document.createElement("button");
+		node.id = "fixthisplz-button";
+		node.type = "button";
+		node.title = label;
+		node.setAttribute("part", "button");
+		node.setAttribute("aria-label", label);
+		node.setAttribute("data-fixthisplz-ui", "");
+		node.setAttribute("data-position", options?.position || "bottom-right");
+		const slot = document.createElement("slot");
+		slot.name = "icon"; // the page's own icon element goes there; the option or default icon is the fallback
+		addIcon(slot, icon);
+		node.appendChild(slot);
+		node.addEventListener("click", open);
+		return node;
+	}
+
+	/** The host (marked as widget UI: the picker and the screenshot skip it) and its shadow root, made once. */
+	function mount(): ShadowRoot {
+		if (ui) return ui;
+		host = document.createElement(HOST_TAG); // a valid custom element name: attachShadow() needs no definition
+		host.setAttribute("data-fixthisplz-ui", "");
+		ui = host.attachShadow({ mode: "open" });
+		adoptStyles(ui, css);
+		if (options) {
+			button = createButton(options.icon || defaultIcon);
+			ui.appendChild(button);
+		}
+		document.body.appendChild(host);
+		return ui;
+	}
+
+	/** On DOMContentLoaded. A failure must not leave the page patched. */
+	function mountLater(): void {
+		try {
+			mount();
+		} catch (error) {
+			restore();
+			console.error("[fixthisplz] The widget could not start; console, fetch and XMLHttpRequest are restored.", error);
+		}
 	}
 
 	if (document.readyState === "loading") {
-		document.addEventListener("DOMContentLoaded", createButton);
+		document.addEventListener("DOMContentLoaded", mountLater);
 	} else {
-		createButton();
+		try {
+			mount();
+		} catch (error) {
+			restore(); // init() rethrows: destroy() will not be there to undo the patches
+			throw error;
+		}
 	}
 
 	return {
@@ -289,8 +331,8 @@ export function startLoader(config: WidgetConfig): Loader {
 		stop() {
 			stopped = true;
 			restore();
-			document.removeEventListener("DOMContentLoaded", createButton);
-			button?.remove();
+			document.removeEventListener("DOMContentLoaded", mountLater);
+			host?.remove();
 			reporter?.close();
 		},
 	};

@@ -14,5 +14,5 @@ export default defineConfig({
 	minify: false,
 	clean: true,
 	define: { __WIDGET_VERSION__: JSON.stringify(version) },
-	loader: { ".svg": "text" },
+	loader: { ".svg": "text", ".css": "text" },
 });

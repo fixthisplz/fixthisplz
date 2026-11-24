@@ -1,0 +1,93 @@
+/* Entry chunk: the host and the floating button. reporter.css and annotate.css come with their chunks. The --ftp-*
+ * properties are set by the page on fixthisplz-widget (README "Theming"). */
+
+/* Inherited properties cross the shadow boundary: the page's color, font… stop here. `all` keeps custom properties
+ * (the theme) and direction. */
+:host {
+	/* biome-ignore lint/complexity/noImportantStyles: the page's own !important (on every element, say) must lose. */
+	all: initial !important;
+	/* biome-ignore lint/complexity/noImportantStyles: no box of its own (a flex or grid body would add a gap for it). */
+	display: contents !important;
+}
+/* Hidden only while the real tab capture grabs its frame (tab-capture.ts). */
+:host(.fixthisplz-capture-hide),
+:host(.fixthisplz-capture-hide) * {
+	/* biome-ignore lint/complexity/noImportantStyles: beats the :host reset above. */
+	visibility: hidden !important;
+	/* biome-ignore lint/complexity/noImportantStyles: no fade may show in the frame. */
+	transition: none !important;
+}
+[hidden] {
+	/* biome-ignore lint/complexity/noImportantStyles: hidden wins over every display set by a class. */
+	display: none !important;
+}
+
+#fixthisplz-button {
+	--fixthisplz-button-bg: var(--ftp-button-bg, var(--ftp-accent, #6825d5));
+	--fixthisplz-button-size: var(--ftp-button-size, 52px);
+	position: fixed;
+	z-index: var(--ftp-z-index, 99999);
+	top: auto;
+	right: 24px;
+	bottom: 24px;
+	left: auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	box-sizing: border-box;
+	width: var(--fixthisplz-button-size);
+	height: var(--fixthisplz-button-size);
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: var(--fixthisplz-button-bg);
+	color: var(--ftp-button-fg, #fff);
+	box-shadow: 0 4px 12px rgba(33, 21, 62, 0.3);
+	font:
+		600 14px / 1 system-ui,
+		-apple-system,
+		"Segoe UI",
+		sans-serif;
+	cursor: pointer;
+	transition: background-color 0.15s ease;
+}
+#fixthisplz-button:hover {
+	background: color-mix(in srgb, var(--fixthisplz-button-bg) 85%, #000);
+}
+#fixthisplz-button[data-position$="-left"] {
+	right: auto;
+	left: 24px;
+}
+#fixthisplz-button[data-position^="top-"] {
+	top: 24px;
+	bottom: auto;
+}
+#fixthisplz-button[data-position^="middle-"] {
+	top: 50%;
+	bottom: auto;
+	transform: translateY(-50%);
+}
+#fixthisplz-button:focus-visible {
+	outline: 3px solid #fff;
+	outline-offset: 2px;
+	box-shadow: 0 0 0 5px #21153e;
+}
+#fixthisplz-button[disabled] {
+	opacity: 0.65;
+	cursor: progress;
+}
+#fixthisplz-button svg,
+#fixthisplz-button img,
+::slotted(svg),
+::slotted(img) {
+	display: block;
+	width: calc(var(--fixthisplz-button-size) * 0.46);
+	height: calc(var(--fixthisplz-button-size) * 0.46);
+}
+@media (prefers-reduced-motion: reduce) {
+	#fixthisplz-button {
+		transition: none;
+	}
+}

@@ -14,6 +14,7 @@ interface FakeNode {
 	fire(type: string): void;
 	focus(): void;
 	removeAttribute(name: string): void;
+	getRootNode(): unknown;
 	src: string | undefined;
 }
 
@@ -32,6 +33,7 @@ function node(): FakeNode {
 		focus() {
 			Object.assign(globalThis.document, { activeElement: this });
 		},
+		getRootNode: () => globalThis.document, // the dialog's root, where the focused element is read
 		removeAttribute(name) {
 			delete this.attrs[name];
 		},
@@ -61,6 +63,7 @@ const original = new Blob(["original"], { type: "image/jpeg" });
 const annotated = new Blob(["annotated"], { type: "image/jpeg" });
 const arrow: Shape = { type: "arrow", x1: 0, y1: 0, x2: 50, y2: 50 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const ui = fake<ShadowRoot>({ name: "widget shadow root" });
 
 type EditOptions = Parameters<EditorModule["editScreenshot"]>[0];
 type EditResult = Awaited<ReturnType<EditorModule["editScreenshot"]>>;
@@ -87,6 +90,7 @@ function setup(editResult: (options: EditOptions) => EditResult) {
 	const shots = createShotController({
 		view: fake<ShotView>(view),
 		t,
+		ui,
 		capture: {},
 		isClosed: () => false,
 		onChange() {},
@@ -126,6 +130,7 @@ test("Apply replaces the previewed and sent image with the annotated one", async
 	view.annotateButton.fire("click");
 	await tick();
 	assert.equal(sessions[0]?.original, original);
+	assert.equal(sessions[0]?.ui, ui, "the editor opens in the widget's shadow root");
 	assert.deepEqual(sessions[0]?.shapes, []);
 	assert.equal(sessions[0]?.dialogHidden, true, "the dialog is hidden while the editor is open");
 	assert.equal(shots.blob, annotated);

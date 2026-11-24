@@ -1,5 +1,8 @@
 /* Keeps keyboard focus inside the modal report dialog (spec 5, accessibility): Tab and Shift+Tab wrap around,
- * focus that escapes is brought back, Escape asks the dialog to close. */
+ * focus that escapes is brought back, Escape asks the dialog to close. Works inside the widget's shadow root, where
+ * document.activeElement and the targets of document listeners are the host element (spec 6.2, known pitfalls). */
+
+import { activeElementOf } from "./dom.js";
 
 const FOCUSABLE =
 	'a[href], button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]), select:not([disabled]), summary, iframe, [tabindex]:not([tabindex="-1"])';
@@ -72,15 +75,16 @@ export function trapFocus({ root, panel, isActive, onEscape }: FocusTrapOptions)
 			event.preventDefault();
 			return;
 		}
-		const target = wrapTarget(list, document.activeElement, panel.contains(document.activeElement), event.shiftKey);
+		const active = activeElementOf(panel);
+		const target = wrapTarget(list, active, panel.contains(active), event.shiftKey);
 		if (target) {
 			event.preventDefault();
 			target.focus();
 		}
 	}
 	function onFocusIn(event: FocusEvent): void {
-		// focusin targets are elements; DOM typings only say EventTarget.
-		const target = event.target as Element | null;
+		// The element that got the focus, not the host it is retargeted to; focusin targets are elements.
+		const target = (event.composedPath()[0] ?? null) as Element | null;
 		if (isActive() && !root.contains(target) && !isProviderFocus(target)) {
 			(focusables(panel)[0] || panel).focus();
 		}

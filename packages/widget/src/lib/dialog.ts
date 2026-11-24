@@ -6,7 +6,7 @@ import type { ExportFormat, Submission, WidgetConfig } from "../options.js";
 import { type Captcha, CaptchaUnavailableError, mountCaptcha } from "./captcha.js";
 import { LocalError } from "./dialog-errors.js";
 import { buildDialog } from "./dialog-view.js";
-import { make, type Translate } from "./dom.js";
+import { activeElementOf, make, type Translate } from "./dom.js";
 import { describeElement, summarizeElement } from "./element.js";
 import { trapFocus } from "./focus-trap.js";
 import type { InspectResult } from "./inspector.js";
@@ -38,6 +38,8 @@ function snapshotDiagnostics(diagnostics: Diagnostics): Diagnostics {
 export interface OpenDialogOptions {
 	config: WidgetConfig;
 	t: Translate;
+	/** The widget's shadow root, where the dialog goes. */
+	ui: ShadowRoot;
 	diagnostics: Diagnostics;
 	element: Element | null;
 	onRetakeElement?: () => Promise<InspectResult>;
@@ -55,6 +57,7 @@ export interface ReportDialog {
 export function openDialog({
 	config,
 	t,
+	ui,
 	diagnostics: liveDiagnostics,
 	element,
 	onRetakeElement,
@@ -95,7 +98,7 @@ export function openDialog({
 		successDownloads,
 	} = view;
 	const capture = { method: dlg.captureMethod, mask: dlg.maskCapture, sensitiveSelectors };
-	const shots = createShotController({ view, t, capture, isClosed: () => closed, onChange: refreshElement });
+	const shots = createShotController({ view, t, ui, capture, isClosed: () => closed, onChange: refreshElement });
 
 	// ---- Draft --------------------------------------------------------------------------------------
 	function currentDraft(): Draft {
@@ -322,13 +325,13 @@ export function openDialog({
 
 	refreshElement();
 	refreshCounter();
-	document.body.appendChild(root);
+	ui.appendChild(root);
 	description.focus();
 
 	return {
 		close,
 		focus() {
-			if (!root.hidden && !panel.contains(document.activeElement)) {
+			if (!root.hidden && !panel.contains(activeElementOf(panel))) {
 				(form.hidden ? successText : description).focus();
 			}
 		},

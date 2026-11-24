@@ -1,0 +1,116 @@
+/* Annotation editor chunk (annotate-editor.ts): full screen over the page, the screenshot fitted in the stage. Uses
+ * the tokens and controls of reporter.css, always present since the editor opens from the dialog. */
+
+#fixthisplz-annotator {
+	position: fixed;
+	inset: 0;
+	z-index: 2147483620;
+	display: block;
+	background: var(--fixthisplz-bg);
+}
+.fixthisplz-annot {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+.fixthisplz-annot-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--fixthisplz-border);
+}
+.fixthisplz-annot-actions {
+	justify-content: flex-end;
+	border-top: 1px solid var(--fixthisplz-border);
+	border-bottom: 0;
+}
+.fixthisplz-annot .fixthisplz-btn[aria-pressed="true"] {
+	background: var(--fixthisplz-accent);
+	border-color: var(--fixthisplz-accent);
+	color: var(--fixthisplz-accent-fg);
+}
+.fixthisplz-annot-stage {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	background: var(--fixthisplz-surface);
+}
+.fixthisplz-annot-fit {
+	position: absolute;
+	inset: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+.fixthisplz-annot-canvas {
+	display: block;
+	max-width: none;
+	box-shadow: 0 0 0 1px var(--fixthisplz-border);
+	touch-action: none;
+	cursor: crosshair;
+	user-select: none;
+	-webkit-user-select: none;
+}
+.fixthisplz-annot-canvas[data-tool="select"] {
+	cursor: default;
+}
+.fixthisplz-annot-canvas[data-tool="text"] {
+	cursor: text;
+}
+.fixthisplz-annot-choice {
+	min-width: 40px;
+	padding: 8px;
+}
+.fixthisplz-annot-swatch {
+	display: block;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	box-shadow:
+		0 0 0 2px #fff,
+		0 0 0 3px rgba(0, 0, 0, 0.35);
+}
+.fixthisplz-annot-dot {
+	display: block;
+	flex: none;
+	border-radius: 50%;
+	background: currentColor;
+}
+.fixthisplz-annot-text {
+	position: absolute;
+	transform-origin: top left;
+	z-index: 1;
+	margin: 0;
+	min-width: 0;
+	border: 1px dashed #1d4ed8;
+	border-radius: 0;
+	line-height: 1.25;
+	outline-offset: 0;
+}
+@media (max-width: 600px) {
+	.fixthisplz-annot-bar {
+		gap: 6px;
+		padding: 8px;
+	}
+	.fixthisplz-annot .fixthisplz-row {
+		gap: 6px;
+	}
+	.fixthisplz-annot-bar .fixthisplz-btn {
+		min-height: 36px;
+		padding: 6px 10px;
+		font-size: 13px;
+	}
+	.fixthisplz-annot-bar .fixthisplz-annot-choice {
+		min-width: 36px;
+		padding: 6px;
+	}
+	.fixthisplz-annot-actions .fixthisplz-btn {
+		flex: 1 1 auto;
+	}
+	.fixthisplz-annot-fit {
+		inset: 6px;
+	}
+}

@@ -2,9 +2,11 @@
 
 The [FixThisPlz](https://github.com/fixthisplz/fixthisplz) reporting widget: a button, an element picker, a report form, an optional screenshot with annotation, and the technical context collected automatically. It works on any website, with no framework.
 
-> **Early version (`0.x`).** The widget does not use Shadow DOM yet: load `front.css` on the page. Isolation and theming arrive in step 5 of the [V0 design](../../docs/specs/2026-11-24-v0-extract-design.md).
+> **Early version (`0.x`).** The API may still change before `1.0`.
 
 ## Install
+
+Browser support: any browser with Shadow DOM and constructable stylesheets (Chrome 73+, Firefox 101+, Safari 16.4+). Elsewhere `init()` throws an `Error` and changes nothing on the page.
 
 ```sh
 npm install @fixthisplz/widget
@@ -12,8 +14,9 @@ npm install @fixthisplz/widget
 
 ```js
 import { FixThisPlz } from "@fixthisplz/widget";
-import "@fixthisplz/widget/front.css"; // or a <link> to it
 ```
+
+There is no stylesheet to load: the widget brings its own styles inside its shadow root (see [Theming](#theming)).
 
 Importing the package does nothing by itself and never touches `window` or `document`, so it is safe in server-side rendering. Everything starts with `FixThisPlz.init()`, in the browser.
 
@@ -61,7 +64,7 @@ document.querySelector("#report").addEventListener("click", () => FixThisPlz.ope
 ### Remove it
 
 ```js
-FixThisPlz.destroy(); // removes the button and any open dialog, restores console, fetch and XMLHttpRequest
+FixThisPlz.destroy(); // removes the widget and any open dialog, restores console, fetch and XMLHttpRequest
 ```
 
 `init()` may run again after `destroy()`. A second `init()` without `destroy()` throws.
@@ -70,7 +73,7 @@ FixThisPlz.destroy(); // removes the button and any open dialog, restores consol
 
 | Method | What it does |
 |---|---|
-| `FixThisPlz.init(options)` | Validates the options (a wrong one throws a `TypeError` naming it), records console errors and failed requests from now on, and adds the button |
+| `FixThisPlz.init(options)` | Validates the options (a wrong one throws a `TypeError` naming it), records console errors and failed requests from now on, and adds the button. Throws an `Error` in a browser without Shadow DOM or constructable stylesheets |
 | `FixThisPlz.open()` | Starts a report, as a click on the button does. Throws before `init()` |
 | `FixThisPlz.destroy()` | Undoes `init()` |
 
@@ -88,7 +91,7 @@ Exactly one of `endpoint` or `onSubmit` is required.
 | `credentials` | `'omit' \| 'same-origin' \| 'include'` | `'same-origin'` | `fetch` credentials (endpoint only) |
 | `locale` | `string` | `<html lang>`, then `navigator.language` | Language of the UI. English and French ship; any other language gets English |
 | `messages` | `{ [key]: string }` | | Overrides any label, in every language. Keys are typed (`MessageKey`); a label missing in a language falls back to English |
-| `button` | `{ position?, label?, icon? } \| false` | | `false`: no button. `position`: `bottom-right` (default), `bottom-left`, `top-right`, `top-left`, `middle-right`, `middle-left`. `label`: accessible name and tooltip (default "Report a bug", translated). `icon`: SVG markup, inserted as is (pass trusted markup only), or an image URL (default: the FixThisPlz icon) |
+| `button` | `{ position?, label?, icon? } \| false` | | `false`: no button (the `<fixthisplz-widget>` element is still added: the picker and the dialog open in it). `position`: `bottom-right` (default), `bottom-left`, `top-right`, `top-left`, `middle-right`, `middle-left`. `label`: accessible name and tooltip (default "Report a bug", translated). `icon`: SVG markup, inserted as is (pass trusted markup only), or an image URL (default: the FixThisPlz icon); see [Icon](#icon) for an element of your own |
 | `dialog.title` | `string` | "Bug report", translated | Dialog title |
 | `dialog.instructions` | `string` | | Text above the form |
 | `dialog.privacyText`, `dialog.privacyUrl` | `string` | | Privacy notice and link |
@@ -105,10 +108,85 @@ Exactly one of `endpoint` or `onSubmit` is required.
 
 Every text collected from the page is redacted in the browser before it is shown or sent (tokens, e-mail addresses, URL query values). The context is the [report context v1](../schema/README.md#report-context-v1) of `@fixthisplz/schema`.
 
+## Theming
+
+`init()` adds one element at the end of `<body>`: `<fixthisplz-widget>`. The button, the element picker, the dialog and the annotation editor all live in its **open shadow root**, so the page's CSS cannot break them and theirs cannot leak into the page. The element carries `data-fixthisplz-ui`: the picker never offers it and screenshots never show it. `destroy()` removes it.
+
+### Custom properties
+
+Set them on `fixthisplz-widget` (or on any ancestor, such as `:root`): custom properties cross the shadow boundary.
+
+```css
+fixthisplz-widget {
+	--ftp-accent: #0a7d33;
+	--ftp-button-size: 64px;
+}
+```
+
+| Property | Default (light / dark) | What it styles |
+|---|---|---|
+| `--ftp-accent` | `#6825D5` / `#B696FF` | Primary buttons, links, focus rings, the picker's highlight, the editor's selected tool. Also the button's default background (always `#6825D5`, whatever the scheme) |
+| `--ftp-accent-fg` | `#fff` / `#1B1530` | Text on the accent |
+| `--ftp-button-bg` | `--ftp-accent`, else `#6825D5` | Background of the floating button (hover darkens it by 15%) |
+| `--ftp-button-fg` | `#fff` | Icon colour of the floating button (the default icon follows it) |
+| `--ftp-button-size` | `52px` | Width and height of the floating button; the icon is 46% of it |
+| `--ftp-z-index` | `99999` | Stacking level of the floating button. The picker, the dialog and the editor are modal and always sit on top of the page |
+| `--ftp-bg` | `#fff` / `#1B1530` | Background of the dialog, the picker bar and the editor |
+| `--ftp-fg` | `#21153E` / `#F2EEFF` | Their text |
+| `--ftp-muted` | `#5B5270` / `#C4BCD9` | Secondary text (hints, counter, status) |
+| `--ftp-border` | `#8A82A0` | Borders of fields, buttons and separators |
+| `--ftp-surface` | `#F2EEFF` / `#2A2245` | Soft panels: selected element, technical details, alerts, hover |
+| `--ftp-danger` | `#C8282B` / `#FF6565` | Errors and the required mark |
+| `--ftp-radius` | `8px` | Corner radius of the dialog and the picker bar |
+| `--ftp-font` | `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif` | Font of the whole UI |
+
+The defaults come from the FixThisPlz brand kit and meet WCAG AA: text on its background is at least 4.5:1 (button icon 7.5:1, dialog text 16.9:1, muted text 6.4:1, links 6.6:1, errors 4.9:1; in dark mode 15.4:1, 8.2:1, 6.2:1 and 5.2:1), borders 3.6:1. The dialog follows `prefers-color-scheme`; a property you set applies to both schemes, so set the background and text colours together, or inside your own `@media (prefers-color-scheme: dark)` rule.
+
+### Parts
+
+For anything the properties do not cover, two parts can be styled from the page with `::part()`. Your rules win over the widget's.
+
+| Part | Element |
+|---|---|
+| `button` | The floating button (`#fixthisplz-button`; its `data-position` attribute holds `button.position`) |
+| `dialog` | The report dialog's panel (`role="dialog"`) |
+
+```css
+fixthisplz-widget::part(button) {
+	border-radius: 12px;
+	box-shadow: none;
+}
+fixthisplz-widget::part(button):hover {
+	background: #4c1a9e;
+}
+@media (max-width: 600px) {
+	fixthisplz-widget::part(button) {
+		display: none;
+	}
+}
+```
+
+### Icon
+
+`button.icon` takes SVG markup (inlined, so it follows `--ftp-button-fg`) or an image URL. The default is the FixThisPlz icon. To use any other element, an icon font for example, put it in the button's **`icon` slot** after `init()`: it keeps the page's styles, so the icon font's stylesheet does not have to reach the shadow root.
+
+```js
+FixThisPlz.init({ onSubmit });
+const icon = document.createElement("span");
+icon.slot = "icon";
+icon.className = "dashicons dashicons-flag";
+document.querySelector("fixthisplz-widget").append(icon);
+```
+
+The widget exists as soon as `init()` returns when the DOM is ready, as it is for a module script; otherwise on `DOMContentLoaded`.
+
+### Content-Security-Policy
+
+The styles are constructed stylesheets, which a `style-src` without `'unsafe-inline'` does not block. The page reconstruction used for screenshots when the real tab capture is not available or not chosen (`dialog.captureMethod`) still needs `style-src 'unsafe-inline'`; without it the dialog says that the screenshot could not be taken and the report goes without it.
+
 ## What is inside
 
-- **ESM, not minified**, split into chunks loaded on demand: the entry (`init()`, the buffers and the button), the reporter (picker and dialog), the annotation editor, and the page reconstruction (which imports [`modern-screenshot`](https://github.com/qq15725/modern-screenshot)).
-- `front.css`, the widget's stylesheet (`@fixthisplz/widget/front.css`).
+- **ESM, not minified**, split into chunks loaded on demand: the entry (`init()`, the buffers, the host and the button), the reporter (picker and dialog), the annotation editor, and the page reconstruction (which imports [`modern-screenshot`](https://github.com/qq15725/modern-screenshot)). Each chunk carries its own CSS.
 
 See [`CATALOGUE.md`](CATALOGUE.md) for the modules.
 

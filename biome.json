@@ -6,16 +6,7 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": [
-			"**",
-			"!adapters",
-			"!brand",
-			"!.claude",
-			"!**/dist",
-			"!**/coverage",
-			"!**/*.md",
-			"!packages/widget/front.css"
-		]
+		"includes": ["**", "!adapters", "!brand", "!.claude", "!**/dist", "!**/coverage", "!**/*.md"]
 	},
 	"formatter": {
 		"indentStyle": "tab",

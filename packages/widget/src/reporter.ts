@@ -1,11 +1,14 @@
-/* Reporter entry point, loaded on demand by the loader: inspect, then dialog. One flow at a time. */
+/* Reporter entry point, loaded on demand by the loader: inspect, then dialog, both in the widget's shadow root.
+ * One flow at a time. */
 
 import { openDialog, type ReportDialog } from "./lib/dialog.js";
 import { translator } from "./lib/i18n.js";
 import { cancelInspect, focusInspect, inspect } from "./lib/inspector.js";
 import { catalogs } from "./lib/messages.js";
+import { adoptStyles } from "./lib/styles.js";
 import type { Diagnostics } from "./loader.js";
 import type { WidgetConfig } from "./options.js";
+import css from "./styles/reporter.css";
 
 /** What the loader hands to the reporter. */
 export interface ReporterInput {
@@ -13,34 +16,38 @@ export interface ReporterInput {
 	/** Catalog language resolved by the loader. */
 	language: string;
 	diagnostics: Diagnostics;
+	/** The widget's shadow root. */
+	ui: ShadowRoot;
 }
 
 let session: { dialog: ReportDialog | null } | null = null;
 
-function end(): void {
+/** Ends the flow; the focus goes back to the button (in the shadow root: document.getElementById cannot see it). */
+function end(ui: ShadowRoot): void {
 	session = null;
-	document.getElementById("fixthisplz-button")?.focus();
+	ui.getElementById("fixthisplz-button")?.focus();
 }
 
-async function run({ config, language, diagnostics }: ReporterInput): Promise<void> {
+async function run({ config, language, diagnostics, ui }: ReporterInput): Promise<void> {
 	const t = translator(catalogs, language, config.messages);
-	const options = { t, sensitiveSelectors: config.sensitiveSelectors };
+	const options = { t, ui, sensitiveSelectors: config.sensitiveSelectors };
 	try {
 		const target = await inspect(options);
 		if (target === null || !session) {
-			end();
+			end(ui);
 			return;
 		}
 		session.dialog = openDialog({
 			config,
 			t,
+			ui,
 			diagnostics,
 			element: target === "page" ? null : target,
 			onRetakeElement: () => inspect(options),
-			onClose: end,
+			onClose: () => end(ui),
 		});
 	} catch (error) {
-		end();
+		end(ui);
 		throw error;
 	}
 }
@@ -56,6 +63,7 @@ export function open(input: ReporterInput): void {
 		return;
 	}
 	session = { dialog: null };
+	adoptStyles(input.ui, css);
 	run(input).catch((error: unknown) => console.warn("[fixthisplz]", error));
 }
 

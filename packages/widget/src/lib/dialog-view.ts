@@ -165,7 +165,13 @@ export function buildDialog({ t, dlg }: DialogViewOptions) {
 
 	const panel = make(
 		"div",
-		{ class: "fixthisplz-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": id("title") },
+		{
+			class: "fixthisplz-dialog",
+			part: "dialog",
+			role: "dialog",
+			"aria-modal": "true",
+			"aria-labelledby": id("title"),
+		},
 		[
 			make("div", { class: "fixthisplz-header" }, [title, closeButton]),
 			make("div", { class: "fixthisplz-body" }, [form, success]),

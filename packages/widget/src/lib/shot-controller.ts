@@ -4,7 +4,7 @@
  * (the original, or the original with the shapes burnt in). */
 
 import type { Shape } from "./annotate-shapes.js";
-import type { Translate } from "./dom.js";
+import { activeElementOf, type Translate } from "./dom.js";
 import { CaptureTooLargeError } from "./jpeg.js";
 // Static import (small): getDisplayMedia must be reached synchronously from the visitor's click.
 import { CaptureDeniedError, type ScreenshotOptions, type ScreenshotResult, takeScreenshot } from "./tab-capture.js";
@@ -20,6 +20,7 @@ function captureMessage(error: unknown, t: Translate): string {
 export interface EditorModule {
 	editScreenshot(options: {
 		t: Translate;
+		ui: ShadowRoot;
 		original: Blob;
 		shapes: readonly Shape[];
 		signal?: AbortSignal;
@@ -45,6 +46,8 @@ export interface ShotView {
 export interface ShotControllerOptions {
 	view: ShotView;
 	t: Translate;
+	/** The widget's shadow root, where the editor opens. */
+	ui: ShadowRoot;
 	/** The takeScreenshot options, without signal. */
 	capture: Omit<ScreenshotOptions, "signal">;
 	isClosed: () => boolean;
@@ -66,6 +69,7 @@ export interface ShotController {
 export function createShotController({
 	view,
 	t,
+	ui,
 	capture,
 	isClosed,
 	onChange,
@@ -138,7 +142,7 @@ export function createShotController({
 			if (run === captureRun) {
 				capturing = false;
 			}
-			if (!isClosed() && !panel.contains(document.activeElement)) {
+			if (!isClosed() && !panel.contains(activeElementOf(root))) {
 				shotBox.focus(); // the UI was hidden during the grab, or Retake disappeared with the old preview
 			}
 		}
@@ -153,7 +157,7 @@ export function createShotController({
 		try {
 			const { editScreenshot } = await editor();
 			// Annotate is only shown with a shot, so original is set here.
-			const result = await editScreenshot({ t, original: original as Blob, shapes, signal });
+			const result = await editScreenshot({ t, ui, original: original as Blob, shapes, signal });
 			if (result) {
 				shapes = result.shapes;
 				show(result.blob);

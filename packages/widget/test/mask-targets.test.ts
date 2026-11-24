@@ -160,6 +160,13 @@ test("listMaskTargets walks open shadow roots and same-origin frames, and covers
 	assert.deepEqual(targets.find((t) => fake<FakeNode>(t.el).attrs?.id === "cross")?.frames, []);
 });
 
+test("listMaskTargets does not walk into the widget's shadow root", () => {
+	const widget = node("fixthisplz-widget", { "data-fixthisplz-ui": "" });
+	widget.shadowRoot = { nodeType: 11, childNodes: [node("textarea", { id: "desc" })] };
+	const root = node("body", {}, [widget, node("input", { id: "page" })]);
+	assert.deepEqual(names(listMaskTargets(root)), ["page"]);
+});
+
 test("listMaskTargets ignores the plugin UI", () => {
 	const root = node("body", {}, [
 		node("div", { id: "ui", "data-fixthisplz-ui": "" }, [node("textarea", { id: "desc" })]),

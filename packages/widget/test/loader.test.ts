@@ -191,12 +191,12 @@ test("restore() leaves a patch made over its own in place", () => {
 });
 
 test("entry modules stay within the 10 kB gzip budget of the entry chunk", () => {
-	// The plugin measured its plain JavaScript loader.js against 6 kB. The entry is now init(), the buffers, the button
-	// and its icon: spec 6.6 gives the entry chunk 10 kB gzipped. Here, its sources without types, whitespace
-	// collapsed; step 6 replaces this with budgets on the built chunks.
-	const files = ["index.ts", "fixthisplz.ts", "options.ts", "loader.ts", "lib/i18n.ts"];
-	const code = files
-		.map((f) => stripTypeScriptTypes(readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")))
+	// The plugin measured its plain JavaScript loader.js against 6 kB. The entry is now init(), the buffers, the host,
+	// the button, its stylesheet and its icon: spec 6.6 gives the entry chunk 10 kB gzipped. Here, its sources without
+	// types, whitespace collapsed; step 6 replaces this with budgets on the built chunks.
+	const files = ["index.ts", "fixthisplz.ts", "options.ts", "loader.ts", "lib/i18n.ts", "lib/styles.ts"];
+	const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+	const code = [...files.map((f) => stripTypeScriptTypes(read(f))), read("styles/host.css")]
 		.join("\n")
 		.replace(/\s+/g, " ");
 	const icon = readFileSync(new URL("../../../brand/svg/icons/icon-widget-currentcolor.svg", import.meta.url));

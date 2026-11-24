@@ -3,6 +3,7 @@
  * coloured, sized, selected, moved and resized with any pointer (mouse, touch, pen). Drawing is pointer-only; every
  * button works from the keyboard, Delete or Backspace removes the selected shape and Escape cancels. */
 
+import css from "../styles/annotate.css";
 import { ANNOTATION_COLOR, colorOf, DEFAULT_SIZE, type Point, type Size } from "./annotate-common.js";
 import { drawSelection, drawShapes, fitSize, toNative } from "./annotate-draw.js";
 import {
@@ -29,10 +30,11 @@ import {
 import { fontSizeFor, makeText, type TextShape } from "./annotate-text.js";
 import { openTextField, type TextField } from "./annotate-text-field.js";
 import { buildEditorView, pressOnly, type Tool } from "./annotate-view.js";
-import type { Translate } from "./dom.js";
+import { activeElementOf, type Translate } from "./dom.js";
 import { trapFocus } from "./focus-trap.js";
 import { encodeJpeg } from "./jpeg.js";
 import { FIELD_TAGS, isEditable } from "./sensitive.js";
+import { adoptStyles } from "./styles.js";
 
 // CSS pixels, converted to native pixels at the current display size.
 const MIN_SHAPE = 8; // anything smaller is an accidental tap
@@ -48,11 +50,14 @@ const DOUBLE_PRESS_MS = 400; // two presses on a text within this delay edit it 
  */
 export async function editScreenshot({
 	t,
+	ui,
 	original,
 	shapes,
 	signal,
 }: {
 	t: Translate;
+	/** The widget's shadow root, where the editor opens. */
+	ui: ShadowRoot;
 	original: Blob;
 	shapes: readonly Shape[];
 	signal?: AbortSignal;
@@ -117,7 +122,7 @@ export async function editScreenshot({
 		if (selected !== null && !applying) {
 			drawSelection(ctx, shown[selected] as Shape, scale()); // selected is a shown shape
 		}
-		const focused = document.activeElement as HTMLButtonElement | null; // disabled is read on buttons only
+		const focused = activeElementOf(panel) as HTMLButtonElement | null; // disabled is read on buttons only
 		deleteButton.disabled = selected === null;
 		undoButton.disabled = history.past.length === 0;
 		clearButton.disabled = history.shapes.length === 0;
@@ -358,7 +363,8 @@ export async function editScreenshot({
 		pickColor(ANNOTATION_COLOR);
 		pickSize(DEFAULT_SIZE);
 		redraw();
-		document.body.appendChild(root);
+		adoptStyles(ui, css);
+		ui.appendChild(root);
 		resizes.observe(fitBox);
 		toolButton("rect").focus();
 		if (signal?.aborted) close(resolve, null);
