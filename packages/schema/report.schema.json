@@ -1,0 +1,249 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://fixthisplz.dev/schema/report/v1.json",
+	"title": "ReportContext",
+	"description": "Context of a FixThisPlz report, version 1: what the widget knows about the page when the reporter sends it. Sent as the JSON `context` field of a submission (protocol v1). The wire format is snake_case. Every text is redacted in the browser before sending (Bearer tokens, JWTs, e-mail addresses and long token-like runs are masked, URL query values become \"…\") and the server redacts again. Keys are a closed list.",
+	"type": "object",
+	"properties": {
+		"schema_version": {
+			"description": "Version of this context format. Lets a backend support several versions.",
+			"const": 1
+		},
+		"widget_version": {
+			"description": "Version of the widget that produced the report (replaces the 1.2.0 `plugin_version`).",
+			"type": "string",
+			"maxLength": 32
+		},
+		"url": {
+			"description": "Redacted page URL: no credentials, no fragment, every query value replaced by \"…\".",
+			"type": "string",
+			"pattern": "^https?://",
+			"maxLength": 2048
+		},
+		"title": {
+			"description": "Document title.",
+			"type": "string",
+			"maxLength": 255
+		},
+		"locale": {
+			"description": "Browser language (`navigator.language`), for example `fr-FR`.",
+			"type": "string",
+			"maxLength": 16
+		},
+		"timezone": {
+			"description": "IANA time zone of the browser, for example `Europe/Paris`; empty when unknown.",
+			"type": "string",
+			"maxLength": 64
+		},
+		"user_agent": {
+			"description": "Browser user agent string.",
+			"type": "string",
+			"maxLength": 512
+		},
+		"viewport": {
+			"description": "Viewport size as `<width>x<height>` in CSS pixels, for example `1280x720`.",
+			"type": "string",
+			"maxLength": 32
+		},
+		"element": {
+			"description": "The element the reporter picked, or null for the whole page.",
+			"anyOf": [{ "$ref": "#/$defs/ReportElement" }, { "type": "null" }]
+		},
+		"console": {
+			"description": "Last console errors and warnings, oldest first.",
+			"type": "array",
+			"maxItems": 20,
+			"items": { "$ref": "#/$defs/ConsoleEntry" }
+		},
+		"network": {
+			"description": "Last failed network requests (status 400 or more, or 0 for a network failure), oldest first.",
+			"type": "array",
+			"maxItems": 20,
+			"items": { "$ref": "#/$defs/NetworkEntry" }
+		},
+		"capture": { "$ref": "#/$defs/ReportCapture" },
+		"metadata": { "$ref": "#/$defs/ReportMetadata" }
+	},
+	"required": [
+		"schema_version",
+		"widget_version",
+		"url",
+		"title",
+		"locale",
+		"timezone",
+		"user_agent",
+		"viewport",
+		"element",
+		"console",
+		"network"
+	],
+	"additionalProperties": false,
+	"$defs": {
+		"ReportElement": {
+			"title": "ReportElement",
+			"description": "The picked element, described without any field value.",
+			"type": "object",
+			"properties": {
+				"selector": {
+					"description": "CSS selector: a stable id or test attribute when there is one, else a `tag:nth-of-type` path of at most 5 segments.",
+					"type": "string",
+					"maxLength": 512
+				},
+				"tag": { "description": "Lowercase tag name.", "type": "string", "maxLength": 32 },
+				"role": {
+					"description": "ARIA role, explicit or implicit; empty when none.",
+					"type": "string",
+					"maxLength": 64
+				},
+				"name": { "description": "Accessible name; empty when none.", "type": "string", "maxLength": 200 },
+				"text": {
+					"description": "Visible text. Always empty for form fields: a field value is never sent.",
+					"type": "string",
+					"maxLength": 300
+				},
+				"rect": { "$ref": "#/$defs/ElementRect" }
+			},
+			"required": ["selector", "tag", "role", "name", "text", "rect"],
+			"additionalProperties": false
+		},
+		"ElementRect": {
+			"title": "ElementRect",
+			"description": "Bounding box of the element in viewport CSS pixels, truncated to integers.",
+			"type": "object",
+			"properties": {
+				"x": { "$ref": "#/$defs/ElementRect/$defs/coordinate" },
+				"y": { "$ref": "#/$defs/ElementRect/$defs/coordinate" },
+				"width": { "$ref": "#/$defs/ElementRect/$defs/coordinate" },
+				"height": { "$ref": "#/$defs/ElementRect/$defs/coordinate" }
+			},
+			"required": ["x", "y", "width", "height"],
+			"additionalProperties": false,
+			"$defs": {
+				"coordinate": { "type": "integer", "minimum": -1000000, "maximum": 1000000 }
+			}
+		},
+		"ConsoleEntry": {
+			"title": "ConsoleEntry",
+			"type": "object",
+			"properties": {
+				"level": { "enum": ["error", "warn"] },
+				"message": { "description": "Redacted message.", "type": "string", "maxLength": 500 },
+				"at": { "$ref": "#/$defs/Timestamp" }
+			},
+			"required": ["level", "message", "at"],
+			"additionalProperties": false
+		},
+		"NetworkEntry": {
+			"title": "NetworkEntry",
+			"type": "object",
+			"properties": {
+				"method": {
+					"description": "HTTP method, uppercase letters only.",
+					"type": "string",
+					"pattern": "^[A-Z]*$",
+					"maxLength": 10
+				},
+				"url": { "description": "Redacted request URL, like `url`.", "type": "string", "maxLength": 512 },
+				"status": {
+					"description": "HTTP status; 0 for a network failure.",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 599
+				},
+				"at": { "$ref": "#/$defs/Timestamp" }
+			},
+			"required": ["method", "url", "status", "at"],
+			"additionalProperties": false
+		},
+		"Timestamp": {
+			"description": "When the entry was recorded, as an ISO 8601 UTC string from `Date.prototype.toISOString()`; empty when unknown.",
+			"type": "string",
+			"maxLength": 32
+		},
+		"ReportCapture": {
+			"title": "ReportCapture",
+			"description": "How the attached screenshot was made. Present only when a screenshot is sent.",
+			"type": "object",
+			"properties": {
+				"method": {
+					"description": "`tab`: real capture of the tab; `dom`: reconstruction of the page from the DOM.",
+					"enum": ["tab", "dom"]
+				},
+				"masked": { "description": "Whether sensitive areas were masked.", "type": "boolean" }
+			},
+			"required": ["method", "masked"],
+			"additionalProperties": false
+		},
+		"ReportMetadata": {
+			"title": "ReportMetadata",
+			"description": "Flat map of host-supplied strings, such as an app version or a tenant. The WordPress plugin sends its page reference as `wp_page`.",
+			"type": "object",
+			"maxProperties": 20,
+			"propertyNames": { "type": "string", "minLength": 1, "maxLength": 64 },
+			"additionalProperties": { "type": "string", "maxLength": 500 }
+		},
+		"SubmissionFields": {
+			"title": "SubmissionFields",
+			"description": "Text fields of a submission: `POST <endpoint>` as `multipart/form-data`. An optional `screenshot` file part goes with them: a JPEG of at most 5,242,880 bytes (5 MiB) and 40,000,000 pixels.",
+			"type": "object",
+			"properties": {
+				"description": {
+					"description": "What the reporter wrote, as typed. Required: blank text is refused.",
+					"type": "string",
+					"pattern": "\\S",
+					"maxLength": 5000
+				},
+				"context": {
+					"description": "JSON of the report context, at most 65,536 bytes.",
+					"type": "string",
+					"contentMediaType": "application/json",
+					"contentSchema": { "$ref": "#" }
+				},
+				"reporter_email": {
+					"description": "Contact e-mail of an anonymous reporter. Ignored for a signed-in reporter.",
+					"type": "string",
+					"format": "email",
+					"maxLength": 254
+				},
+				"website": {
+					"description": "Honeypot: must be empty. A backend answers a filled one with a fake success and drops the report.",
+					"type": "string",
+					"maxLength": 0
+				},
+				"captcha_token": { "description": "Captcha token, when a captcha is configured.", "type": "string" }
+			},
+			"required": ["description", "context"],
+			"additionalProperties": false
+		},
+		"SubmissionSuccess": {
+			"title": "SubmissionSuccess",
+			"description": "Body of the `201` answer to a submission.",
+			"type": "object",
+			"properties": {
+				"id": { "description": "Report id. 0 for a dropped (honeypot) submission.", "type": "integer", "minimum": 0 },
+				"number": {
+					"description": "What the reporter sees, for example `#42`. Empty for a dropped (honeypot) submission.",
+					"type": "string"
+				}
+			},
+			"required": ["id", "number"]
+		},
+		"SubmissionError": {
+			"title": "SubmissionError",
+			"description": "Body of a refused submission, sent with an HTTP error status. Backends may add keys (WordPress adds `data.status`).",
+			"type": "object",
+			"properties": {
+				"code": {
+					"description": "Machine-readable code, for example `fixthisplz_rate_limited`.",
+					"type": "string",
+					"minLength": 1
+				},
+				"message": {
+					"description": "Human-readable, translated message. Shown to the reporter for a 422.",
+					"type": "string"
+				}
+			},
+			"required": ["code", "message"]
+		}
+	}
+}

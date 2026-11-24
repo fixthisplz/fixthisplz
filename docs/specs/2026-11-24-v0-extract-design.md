@@ -115,7 +115,7 @@ The protocol is the one the plugin already implements, written down so any backe
   - `website` (honeypot, must be empty);
   - `captcha_token` (optional);
   - `screenshot` (optional JPEG, at most 5 MiB).
-- **Success:** `201` with `{ "id": "…", "number": "…" }`. `number` is what the reporter sees, for example `#42`.
+- **Success:** `201` with `{ "id": 42, "number": "#42" }`: `id` is an integer, `number` is what the reporter sees. A request caught by the honeypot also gets `201`, with `{ "id": 0, "number": "" }`, so bots learn nothing.
 - **Failure:** an HTTP status plus `{ "code": "…", "message": "…" }`.
 
 | Status | Code | Meaning |
@@ -123,10 +123,13 @@ The protocol is the one the plugin already implements, written down so any backe
 | 403 | `fixthisplz_not_allowed` | The reporter may not report |
 | 403 | `fixthisplz_captcha_failed` | The captcha check failed |
 | 404 | `fixthisplz_disabled` | Reporting is switched off |
-| 413 | (any) | The payload is too large |
-| 422 | (any) | Invalid field. **`message` is shown to the reporter**, so it must be human-readable and translated. |
-| 429 | (any) | Rate limited |
-| 503 | (any) | The captcha provider is unavailable |
+| 413 | `fixthisplz_too_large` | The screenshot is too large |
+| 422 | `fixthisplz_invalid`, `fixthisplz_invalid_context`, `fixthisplz_bad_type`, `fixthisplz_upload_failed` | Invalid field. **`message` is shown to the reporter**, so it must be human-readable and translated. |
+| 429 | `fixthisplz_rate_limited` | Rate limited |
+| 500 | `fixthisplz_store_failed`, `fixthisplz_save_failed` | The server could not store the report |
+| 503 | `fixthisplz_captcha_unavailable` | The captcha provider is unavailable |
+
+The list matches the plugin 1.2.0 and is exported as `errorCodes` by `@fixthisplz/schema`. Error bodies may carry extra keys (WordPress adds `data.status`); clients read `code` and `message` only.
 
 The codes keep their `fixthisplz_` prefix. It is already namespaced, and keeping it means the plugin does not have to change.
 
