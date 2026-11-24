@@ -40,17 +40,20 @@
 	"scripts": {
 		"build": "tsup && tsc --project tsconfig.build.json",
 		"typecheck": "tsc",
-		"test": "vitest run"
+		"test": "vitest run",
+		"size": "size-limit"
 	},
 	"dependencies": {
 		"@fixthisplz/schema": "workspace:*",
 		"modern-screenshot": "4.7.0"
 	},
 	"devDependencies": {
+		"@size-limit/file": "14.3.0",
 		"@types/node": "22.20.5",
 		"ajv": "8.20.0",
 		"ajv-formats": "3.0.1",
 		"happy-dom": "21.0.4",
+		"size-limit": "14.3.0",
 		"tsup": "9.0.0"
 	}
 }

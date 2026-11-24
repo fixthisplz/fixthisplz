@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>FixThisPlz: basic example</title>
+		<link rel="stylesheet" href="./hostile.css" />
+		<script type="module" src="./main.js"></script>
+	</head>
+	<body>
+		<header>
+			<h1>FixThisPlz basic example</h1>
+			<p>
+				This page uses <code>@fixthisplz/widget</code> with a deliberately hostile stylesheet. Click the button in the
+				bottom-right corner, pick something on the page, describe it, attach a screenshot and send.
+			</p>
+			<nav aria-label="Modes">
+				<a href="/">onSubmit, real tab capture</a>
+				<a href="/?capture=dom">onSubmit, page reconstruction</a>
+				<a href="/?mode=endpoint">endpoint (protocol v1, local server)</a>
+			</nav>
+		</header>
+
+		<main>
+			<section id="pricing">
+				<h2>Pricing</h2>
+				<p class="price">Pro plan: <strong>€12</strong> per month</p>
+				<button type="button" id="buy">Buy now</button>
+			</section>
+
+			<section>
+				<h2>Newsletter</h2>
+				<form id="newsletter" onsubmit="return false">
+					<label for="email">E-mail</label>
+					<input id="email" type="email" value="jane@example.test" />
+					<p data-ftp-mask>Account number: 0042-1337 (masked on screenshots when masking is on)</p>
+				</form>
+			</section>
+
+			<section id="received" aria-live="polite" hidden>
+				<h2>Received by onSubmit</h2>
+				<p>Number: <output id="received-number"></output></p>
+				<h3>Description</h3>
+				<p id="received-description"></p>
+				<h3>Screenshot</h3>
+				<p id="received-screenshot">none</p>
+				<img id="received-image" alt="Screenshot received" hidden />
+				<h3>Context</h3>
+				<pre id="received-context"></pre>
+			</section>
+		</main>
+	</body>
+</html>

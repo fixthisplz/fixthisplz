@@ -2,7 +2,7 @@
 
 See the [root catalogue](../../CATALOGUE.md) for the format and the rules.
 
-The package started as the TypeScript port of the WordPress plugin's visitor-side code (plugin 1.2.0, step 3 of the V0 spec); step 4 replaced its WordPress assumptions with the public API below; step 5 moved the whole UI into the shadow root of a `<fixthisplz-widget>` element, with theming.
+The package started as the TypeScript port of the WordPress plugin's visitor-side code (plugin 1.2.0, step 3 of the V0 spec); step 4 replaced its WordPress assumptions with the public API below; step 5 moved the whole UI into the shadow root of a `<fixthisplz-widget>` element, with theming; step 6 added the CDN build and the size budgets.
 
 ## Public entry (`src/index.ts`)
 
@@ -24,6 +24,14 @@ Importing the package has no side effects and does not touch `window` or `docume
 | `open({config, language, diagnostics, ui})`, `close()` | `src/reporter.ts` → chunk `reporter-*.js` | Starts the inspect → dialog flow in the shadow root `ui` (one flow at a time); ends it at once, focus back on the button | Called by the loader |
 | `editScreenshot({t, ui, original, shapes, signal})` | `src/lib/annotate-editor.ts` → chunk `annotate-editor-*.js` | Opens the editor; resolves to the shapes and the annotated JPEG, or `null` (cancelled or aborted) | Loaded by `shot-controller.ts` on the first click on Annotate |
 | `captureVisible({mask, sensitiveSelectors})` | `src/lib/capture.ts` → chunk `capture-*.js` | Page reconstruction with `modern-screenshot` (dependency, imported lazily) | Loaded by `takeScreenshot()` when the real capture is not used |
+
+## Builds and budgets
+
+| Name | Location | What it does | When to use (or not) |
+|---|---|---|---|
+| `dist/` | `tsup.config.ts` (first config) | Readable ESM for npm; `modern-screenshot` and `@fixthisplz/schema` stay imports | What bundlers and the WordPress plugin use |
+| `dist/cdn/` | `tsup.config.ts` (second config) | The same chunks minified, dependencies bundled (`modern-screenshot` gets a chunk of its own) | `<script type="module">` from a CDN (README "From a CDN") |
+| `.size-limit.js` | package root | Gzip budget per loading layer: the layer's chunk plus the shared chunks it adds; entry ≤ 10 kB | `pnpm size`. A new layer (dynamic `import()`) gets a budget here |
 
 ## Options and translations
 
@@ -117,4 +125,4 @@ Each file is imported as text and adopted by its chunk with `adoptStyles()`; hos
 |---|---|---|---|
 | `fake<T>(value)` | `test/fake-dom.ts` | Hands a hand-made fake to code typed for the real DOM (the one cast of the tests) | Every fake passed to typed code |
 | `doc`, `el(tag, attrs, children)`, `serialize(node)` | `test/fake-dom.ts` | Minimal fake DOM (no jsdom) for clone and mask tests | Tests that need a cloned tree |
-| `// @vitest-environment happy-dom` | first line of `test/shadow.test.ts`, `test/fixthisplz.test.ts` | A real DOM (`happy-dom`, dev dependency) for shadow roots, slots, adopted stylesheets and composed paths | Only where a fake cannot stand for the shadow DOM. happy-dom does not retarget `event.target` and dispatches along `composedPath()`: a faked path must end with `document` and `window` |
+| `// @vitest-environment happy-dom` | first line of `test/shadow.test.ts`, `test/fixthisplz.test.ts`, `test/dialog.test.ts`, `test/inspector.test.ts`, `test/captcha.test.ts` | A real DOM (`happy-dom`, dev dependency) for shadow roots, slots, adopted stylesheets, composed paths, forms and events | Only where a hand-made fake cannot stand for the DOM (the dialog, the picker, the captcha loader, the shadow DOM). happy-dom does not retarget `event.target` and dispatches along `composedPath()`: a faked path must end with `document` and `window` |

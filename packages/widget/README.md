@@ -6,8 +6,6 @@ The [FixThisPlz](https://github.com/fixthisplz/fixthisplz) reporting widget: a b
 
 ## Install
 
-Browser support: any browser with Shadow DOM and constructable stylesheets (Chrome 73+, Firefox 101+, Safari 16.4+). Elsewhere `init()` throws an `Error` and changes nothing on the page.
-
 ```sh
 npm install @fixthisplz/widget
 ```
@@ -20,7 +18,27 @@ There is no stylesheet to load: the widget brings its own styles inside its shad
 
 Importing the package does nothing by itself and never touches `window` or `document`, so it is safe in server-side rendering. Everything starts with `FixThisPlz.init()`, in the browser.
 
+### From a CDN, without a bundler
+
+The package also ships a minified build in `dist/cdn/`, with its dependencies included, for a plain `<script type="module">`. Pin an exact version: the chunks loaded on demand come from the same folder.
+
+```html
+<script type="module">
+	import { FixThisPlz } from "https://cdn.jsdelivr.net/npm/@fixthisplz/widget@0.1.0/dist/cdn/index.js";
+	// or https://unpkg.com/@fixthisplz/widget@0.1.0/dist/cdn/index.js
+	FixThisPlz.init({ endpoint: "/api/reports" });
+</script>
+```
+
+With a Content-Security-Policy, `script-src` must allow the CDN. To serve it yourself, copy `dist/cdn/` as is to your server and import its `index.js`.
+
+### Browser support
+
+Any browser with Shadow DOM and constructable stylesheets (Chrome 73+, Firefox 101+, Safari 16.4+). Elsewhere `init()` throws an `Error` and changes nothing on the page. The end-to-end tests run on Chromium and Firefox; Safari is not tested automatically yet. The real tab capture needs `getDisplayMedia()` on a device with a mouse or trackpad; elsewhere the screenshot is a reconstruction of the page.
+
 ## Usage
+
+[`examples/basic`](../../examples/basic) in the repository is a runnable page that uses the `onSubmit` and the endpoint modes.
 
 ### Receive reports in your own code (`onSubmit`)
 
@@ -186,7 +204,19 @@ The styles are constructed stylesheets, which a `style-src` without `'unsafe-inl
 
 ## What is inside
 
-- **ESM, not minified**, split into chunks loaded on demand: the entry (`init()`, the buffers, the host and the button), the reporter (picker and dialog), the annotation editor, and the page reconstruction (which imports [`modern-screenshot`](https://github.com/qq15725/modern-screenshot)). Each chunk carries its own CSS.
+- **`dist/`: ESM, not minified**, for bundlers. It is split into chunks loaded on demand: the entry (`init()`, the buffers, the host and the button), the reporter (picker and dialog), the annotation editor, and the page reconstruction (which imports [`modern-screenshot`](https://github.com/qq15725/modern-screenshot)). Each chunk carries its own CSS. `modern-screenshot` and `@fixthisplz/schema` are dependencies, resolved by your bundler.
+- **`dist/cdn/`: the same chunks, minified**, with `modern-screenshot` and `@fixthisplz/schema` bundled in (see [From a CDN](#from-a-cdn-without-a-bundler)).
+
+### Size
+
+What a page pays up front is the entry, **under 10 kB gzipped**; the rest loads when it is first needed. Measured with gzip, each layer counting only what the previous ones have not loaded yet; the npm build's figures leave out its dependencies, which your bundler adds. CI fails when a layer outgrows its budget (`pnpm size`).
+
+| Layer | Loaded | npm build | CDN build |
+|---|---|---|---|
+| Entry | On page load | 9.0 kB | 7.9 kB |
+| Reporter (picker, dialog, context, captcha) | First open | 25.2 kB | 19.4 kB |
+| Annotation editor | First click on Annotate | 9.8 kB | 7.0 kB |
+| Page reconstruction | First screenshot without the real tab capture | 5.5 kB | 4.0 kB, plus 10.2 kB of `modern-screenshot` |
 
 See [`CATALOGUE.md`](CATALOGUE.md) for the modules.
 

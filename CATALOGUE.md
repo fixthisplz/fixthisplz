@@ -18,6 +18,14 @@ The index of everything reusable in FixThisPlz: functions and helpers, services,
 |---|---|---|---|
 | `check-catalogue` | [`scripts/check-catalogue.mjs`](scripts/check-catalogue.mjs) | Checks that each package has a `CATALOGUE.md`, linked from this file, listing every name exported from `src/index.ts` | Run with `pnpm check:catalogue`; runs in CI. Follows `export * from` one level only |
 
+## Examples and end-to-end tests
+
+| Name | Location | What it does | When to use (or not) |
+|---|---|---|---|
+| `reportEndpoint`, `validateContext`, `MIN_DESCRIPTION` | [`examples/basic/endpoint.js`](examples/basic/endpoint.js) | Minimal submission protocol v1 endpoint (Connect middleware, mounted at `/api/reports` by the example's Vite config; summaries at `GET /api/reports/<id>`); Ajv validator of a context against `report.schema.json` | End-to-end tests and demos. Not a production server |
+| `startReport(page, target?)`, `reportButton`, `pickerBar`, `reportDialog`, `focusInDialog` | [`examples/basic/e2e/widget.ts`](examples/basic/e2e/widget.ts) | Playwright helpers: open the widget and pick an element or the whole page; the widget's parts; whether the focus is in the dialog | Every end-to-end test that drives the widget |
+| `.size-limit.js` | [`packages/widget/.size-limit.js`](packages/widget/.size-limit.js) | Size budgets of the widget's loading layers, computed from the built chunk graph (npm and CDN builds) | Run with `pnpm size` after `pnpm build`; runs in CI |
+
 ## Format
 
 Each package has its own `CATALOGUE.md`, one table per category. One row per entry:

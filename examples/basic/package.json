@@ -1,0 +1,23 @@
+{
+	"name": "examples-basic",
+	"private": true,
+	"description": "A plain HTML page with a hostile stylesheet that uses @fixthisplz/widget; the end-to-end tests run on it.",
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"typecheck": "tsc",
+		"e2e": "playwright test"
+	},
+	"dependencies": {
+		"@fixthisplz/widget": "workspace:*"
+	},
+	"devDependencies": {
+		"@fixthisplz/schema": "workspace:*",
+		"@playwright/test": "1.65.1",
+		"@types/node": "22.20.5",
+		"ajv": "8.20.0",
+		"ajv-formats": "3.0.1",
+		"vite": "8.3.8"
+	}
+}

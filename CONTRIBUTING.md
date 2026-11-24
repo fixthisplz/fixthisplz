@@ -1,13 +1,14 @@
 # Contributing to FixThisPlz
 
-Thanks for your interest! FixThisPlz is at the very beginning: there is no code here yet, only a [vision](README.md).
-That makes this the best moment to shape it.
+Thanks for your interest! FixThisPlz is at an early stage: the first packages, `@fixthisplz/schema` and
+`@fixthisplz/widget`, are taking shape, and the rest of the [vision](README.md) is still open. That makes this the best
+moment to shape it.
 
 By taking part, you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Right now: discuss the vision
+## Discuss the vision
 
-The most useful contributions today are opinions:
+Opinions are among the most useful contributions today:
 
 - **Does the problem resonate with you?** Tell us how you collect bug reports from clients or users today.
 - **Is something missing, or out of scope?** Challenge the [non-goals](README.md#non-goals) and the [roadmap](README.md#roadmap).
@@ -33,9 +34,17 @@ pnpm install
 | `pnpm typecheck` | Type-checks every package |
 | `pnpm test` | Runs every test with [Vitest](https://vitest.dev) |
 | `pnpm build` | Builds every package |
+| `pnpm size` | Checks the widget's built chunks against their size budgets (after `pnpm build`) |
+| `pnpm e2e` | Builds, then runs the end-to-end tests in Chromium and Firefox |
 | `pnpm check:catalogue` | Checks that every public export is listed in its package's catalogue |
 
-CI runs all of them on Node 22 and 24.
+CI runs them on Node 22 and 24, and the end-to-end tests in a job of their own (its Playwright report is kept when they fail).
+
+**Try the widget.** [`examples/basic`](examples/basic) is a plain page that uses it, under a deliberately hostile stylesheet. After `pnpm build`, run `pnpm --filter examples-basic dev` and open the URL it prints.
+
+**End-to-end tests.** They run with [Playwright](https://playwright.dev) on that page; see [`examples/basic/README.md`](examples/basic/README.md). Install the browsers once with `pnpm --filter examples-basic exec playwright install chromium firefox` (on Linux, add `--with-deps` for their system libraries), then run `pnpm e2e`. A visible change to the widget comes with an end-to-end test when a unit test cannot show it.
+
+**Size budgets.** The widget's entry chunk must stay under 10 kB gzipped; each other chunk has a budget in [`packages/widget/.size-limit.js`](packages/widget/.size-limit.js). Raising one is a decision: say why in the pull request.
 
 **Changesets.** If your pull request changes a published package, run `pnpm changeset`, pick the packages and the bump (patch, minor, major), and describe the change for the changelog. Commit the generated file in `.changeset/` with your pull request.
 

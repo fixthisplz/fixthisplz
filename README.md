@@ -70,6 +70,8 @@ And because many freelancers and small agencies have **no tracker at all** (bugs
 
 ## Quick start *(target experience)*
 
+> Today (V0) the widget runs on its own: clone this repository, then `pnpm install`, `pnpm build` and `pnpm --filter examples-basic dev` to try it on [`examples/basic`](examples/basic). The hub below comes in V1.
+
 **1. Run the hub**
 
 ```bash
@@ -104,7 +106,7 @@ On WordPress, install the plugin instead: it embeds the widget and can talk to a
 ## Features
 
 ### Widget
-- Framework-free **web component**, small (target < 30 kB gzipped), isolated with Shadow DOM so it never clashes with the host site's CSS
+- Framework-free **web component**, small (under 10 kB gzipped on page load, the rest loads on demand), isolated with Shadow DOM so it never clashes with the host site's CSS
 - **Annotated screenshot**: arrow, rectangle, highlight, blur
 - Automatic context: URL, viewport, device, browser, OS, locale, recent console errors, failed requests
 - Optional `identify()` and custom metadata (`plan`, `tenant`, app version…)

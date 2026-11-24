@@ -1,0 +1,76 @@
+/* A deliberately hostile stylesheet: the kind of global rules a theme or a reset ships. None of it may reach the
+ * widget (its UI lives in a shadow root); the end-to-end tests check its computed styles against the defaults. */
+
+html {
+	font-size: 22px;
+}
+*,
+*::before,
+*::after {
+	box-sizing: content-box !important;
+	font-family: "Comic Sans MS", "Comic Neue", cursive !important;
+	color: #c0f !important;
+	letter-spacing: 2px !important;
+	line-height: 2.2 !important;
+	text-transform: uppercase !important;
+	text-align: center !important;
+	cursor: crosshair !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+}
+body {
+	margin: 0;
+	padding: 2rem;
+	background: repeating-linear-gradient(45deg, #ffe, #ffe 20px, #eef 20px, #eef 40px);
+	font-size: 1.1rem;
+}
+div,
+p,
+section,
+form {
+	background: #ff0 !important;
+	border: 3px dotted #0a0 !important;
+	padding: 12px !important;
+	margin: 8px 0 !important;
+}
+button,
+input,
+textarea,
+select {
+	all: unset;
+	display: inline-block !important;
+	width: 280px !important;
+	min-height: 60px !important;
+	padding: 20px !important;
+	border: 6px double red !important;
+	border-radius: 0 !important;
+	background: #000 !important;
+	color: #0f0 !important;
+	font-size: 26px !important;
+}
+button:focus,
+input:focus {
+	outline: 8px solid orange !important;
+}
+h2,
+h3 {
+	font-size: 2rem !important;
+	text-decoration: underline wavy;
+}
+svg,
+img {
+	display: none !important;
+}
+#received-image {
+	display: block !important;
+	max-width: 100%;
+}
+[role="dialog"],
+.fixthisplz-dialog,
+#fixthisplz-button {
+	display: none !important;
+	background: red !important;
+}
+:focus-visible {
+	outline: 6px dashed #f0f !important;
+}

@@ -14,6 +14,8 @@
 		"typecheck": "tsc && pnpm -r --if-present typecheck",
 		"test": "vitest run",
 		"build": "pnpm -r --if-present build",
+		"size": "pnpm --filter @fixthisplz/widget size",
+		"e2e": "pnpm build && pnpm --filter examples-basic e2e",
 		"check:catalogue": "node scripts/check-catalogue.mjs",
 		"changeset": "changeset"
 	},
