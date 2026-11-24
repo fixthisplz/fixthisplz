@@ -1,5 +1,7 @@
 /* The optional screenshot of the report dialog (spec 5.2): checkbox, preview, Annotate, Retake and Remove. Only the
  * latest capture run counts; an abandoned one (box unchecked, Retake, dialog closed) is stopped at once.
+ * A new capture starts with a rectangle around the picked element, an ordinary annotation the visitor can move or
+ * delete in the editor.
  * Owns the shot state: the original capture, the shapes drawn on it, and the image previewed, sent and downloaded
  * (the original, or the original with the shapes burnt in). */
 
@@ -27,8 +29,14 @@ export interface EditorModule {
 	}): Promise<{ shapes: readonly Shape[]; blob: Blob } | null>;
 }
 
+/** Draws shapes on a screenshot (annotate-render.js, or a stand-in in the tests). */
+export type RenderShapes = (original: Blob, shapes: readonly Shape[]) => Promise<Blob>;
+
 // The editor is not needed until the first click on Annotate: kept out of the dialog's initial load.
 const loadEditor = (): Promise<EditorModule> => import("./annotate-editor.js");
+// Same for the drawing code, until a capture has a marker.
+const renderMarked: RenderShapes = (original, shapes) =>
+	import("./annotate-render.js").then(({ renderShapes }) => renderShapes(original, shapes));
 
 /** The dialog elements the controller uses. */
 export interface ShotView {
@@ -48,8 +56,10 @@ export interface ShotControllerOptions {
 	t: Translate;
 	/** The widget's shadow root, where the editor opens. */
 	ui: ShadowRoot;
-	/** The takeScreenshot options, without signal. */
-	capture: Omit<ScreenshotOptions, "signal">;
+	/** The takeScreenshot options, without signal and highlight. */
+	capture: Omit<ScreenshotOptions, "signal" | "highlight">;
+	/** The element the report is about at the time of the capture (null for the whole page). */
+	highlight?: () => Element | null;
 	isClosed: () => boolean;
 	/** The shot changed. */
 	onChange: () => void;
@@ -57,6 +67,8 @@ export interface ShotControllerOptions {
 	take?: (options: ScreenshotOptions) => Promise<ScreenshotResult>;
 	/** The editor module (replaced in the tests). */
 	editor?: () => Promise<EditorModule>;
+	/** The marker drawing (replaced in the tests). */
+	render?: RenderShapes;
 }
 
 export interface ShotController {
@@ -71,10 +83,12 @@ export function createShotController({
 	t,
 	ui,
 	capture,
+	highlight = () => null,
 	isClosed,
 	onChange,
 	take = takeScreenshot,
 	editor = loadEditor,
+	render = renderMarked,
 }: ShotControllerOptions): ShotController {
 	const { root, panel, shotBox, shotStatus, shotImage, shotPreview, annotateButton, retakeButton, removeButton } = view;
 	let original: Blob | null = null; // the capture as taken, never modified
@@ -123,13 +137,23 @@ export function createShotController({
 		capturing = true;
 		shotStatus.textContent = t("capturing");
 		try {
-			const { blob, method, masked } = await take({ ...capture, signal: captureAbort.signal });
+			const { blob, method, masked, marker } = await take({
+				...capture,
+				highlight: highlight(),
+				signal: captureAbort.signal,
+			});
+			const marked: readonly Shape[] = marker
+				? [{ type: "rect", x1: marker.x, y1: marker.y, x2: marker.x + marker.width, y2: marker.y + marker.height }]
+				: [];
+			// Without the drawing, the plain capture is still worth sending.
+			const shown = marked.length > 0 ? await render(blob, marked).catch(() => null) : null;
 			if (isClosed() || run !== captureRun) {
 				return;
 			}
 			original = blob;
+			shapes = shown ? marked : [];
 			shotInfo = { method, masked };
-			show(blob);
+			show(shown ?? blob);
 			shotStatus.textContent = "";
 			onChange();
 		} catch (error) {

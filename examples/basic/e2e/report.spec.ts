@@ -53,6 +53,63 @@ test("pick an element, take a DOM capture, annotate it and send: onSubmit gets a
 	expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
 
+test("the screenshot comes with a red rectangle around the picked element", async ({ page }) => {
+	await page.goto("/?capture=dom");
+	const buy = page.locator("#buy");
+	const dialog = await startReport(page, buy); // scrolls the button into view to click it
+	const box = await buy.boundingBox(); // where it is now, as the capture sees it
+	if (!box) throw new Error("the button has no box");
+	await dialog.getByLabel("Description").fill("The Buy now button does nothing.");
+	await dialog.getByLabel("Attach a screenshot").check();
+	await expect(dialog.locator(".fixthisplz-shot-image")).toBeVisible({ timeout: 20_000 });
+	await dialog.getByRole("button", { name: "Submit" }).click();
+	await expect(dialog.getByText("Report #1 sent.")).toBeVisible();
+	await received(page);
+
+	// The page reconstruction draws at scale 1: the image pixels are the page's CSS pixels. The rectangle runs 4 px
+	// outside the button, on a yellow page: sample its left edge and a point of the page well away from it.
+	const y = Math.round(box.y + box.height / 2);
+	const [edge, elsewhere] = await page.locator("#received-image").evaluate(
+		async (img: HTMLImageElement, points) => {
+			await img.decode();
+			const canvas = document.createElement("canvas");
+			canvas.width = img.naturalWidth;
+			canvas.height = img.naturalHeight;
+			const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+			ctx.drawImage(img, 0, 0);
+			return points.map((p) => Array.from(ctx.getImageData(p.x, p.y, 1, 1).data.slice(0, 3)));
+		},
+		[
+			{ x: Math.round(box.x - 4), y },
+			{ x: Math.round(box.x - 60), y },
+		],
+	);
+	const [r = 0, g = 255, b = 255] = edge ?? [];
+	expect(r, `left edge ${edge}`).toBeGreaterThan(170);
+	expect(g, `left edge ${edge}`).toBeLessThan(90);
+	expect(b, `left edge ${edge}`).toBeLessThan(90);
+	expect(elsewhere?.[1], `away from it ${elsewhere}`).toBeGreaterThan(170); // still the yellow page
+});
+
+test("closing the dialog keeps what was typed for the next report", async ({ page }) => {
+	await page.goto("/");
+	let dialog = await startReport(page);
+	await dialog.getByLabel("Description").fill("The menu overlaps the logo.");
+	await dialog.getByLabel("Your e-mail (optional)").fill("jane@example.com");
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
+
+	dialog = await startReport(page);
+	await expect(dialog.getByLabel("Description")).toHaveValue("The menu overlaps the logo.");
+	await expect(dialog.getByLabel("Your e-mail (optional)")).toHaveValue("jane@example.com");
+	await dialog.getByRole("button", { name: "Submit" }).click();
+	await expect(dialog.getByText("Report #1 sent.")).toBeVisible();
+	await dialog.getByRole("button", { name: "Done" }).click();
+
+	dialog = await startReport(page);
+	await expect(dialog.getByLabel("Description"), "a sent report is not typed again").toHaveValue("");
+});
+
 // Chromium shares this tab through the flags of playwright.config.ts; Firefox shares the screen of the display server
 // (on Linux CI, Xvfb's, where the headless browser is not drawn): the same code path, on other pixels.
 test("real capture: getDisplayMedia() without the browser's prompt", async ({ page, browserName }) => {

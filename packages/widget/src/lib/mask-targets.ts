@@ -146,3 +146,18 @@ export function scaleRects(
 	}
 	return out;
 }
+
+const MARKER_MARGIN = 4; // CSS pixels between the picked element and the rectangle drawn around it
+
+/** The picked element's box on screen (CSS pixels), measured with the masks; [] when it has none. */
+export const measureMarker = (el: Element | null | undefined): MaskRect[] =>
+	el ? measureTarget({ el, frames: [] }) : [];
+
+/** That box in image pixels, with a margin so the rectangle does not cover the element; null when off the image. */
+export function scaleMarker(
+	rects: readonly MaskRect[],
+	image: { width: number; height: number },
+	viewport: { width: number; height: number },
+): ImageRect | null {
+	return scaleRects(rects, image, viewport, MARKER_MARGIN)[0] ?? null;
+}

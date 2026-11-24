@@ -1,8 +1,9 @@
 /* Sends a report (spec 5.3, 6.1): to the endpoint as protocol v1 multipart, or to the host's onSubmit callback.
- * Resolves with the report number to show ('' when there is none); rejects with a LocalError to show. */
+ * Resolves with the report number to show ('' when there is none); rejects with a LocalError to show, which offers the
+ * downloads unless the visitor can fix the refusal in the form. */
 
 import type { Submission, SubmitTarget } from "../options.js";
-import { LocalError, serverMessage } from "./dialog-errors.js";
+import { isFixable, LocalError, serverMessage } from "./dialog-errors.js";
 import type { Translate } from "./dom.js";
 
 const numberOf = (data: unknown): string =>
@@ -25,7 +26,7 @@ export async function sendReport(
 		try {
 			return numberOf(await target.onSubmit(submission));
 		} catch {
-			throw new LocalError(t("errorGeneric"), null);
+			throw new LocalError(t("errorGeneric"), null, { offerDownloads: true });
 		}
 	}
 
@@ -46,12 +47,17 @@ export async function sendReport(
 			credentials: target.credentials,
 		});
 	} catch {
-		throw new LocalError(t("errorGeneric"), null);
+		throw new LocalError(t("errorGeneric"), null, { offerDownloads: true });
 	}
 	const data: unknown = await response.json().catch(() => null); // no body, or not JSON
 	if (response.status === 201 && data && typeof data === "object") {
 		return numberOf(data);
 	}
 	// Any other answer, even a 2xx (a login page after a redirect), did not store the report.
-	throw new LocalError(response.ok ? t("errorGeneric") : serverMessage(response.status, data, t), null);
+	if (response.ok) {
+		throw new LocalError(t("errorGeneric"), null, { offerDownloads: true });
+	}
+	throw new LocalError(serverMessage(response.status, data, t), null, {
+		offerDownloads: !isFixable(response.status, data),
+	});
 }

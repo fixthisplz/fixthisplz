@@ -3,6 +3,7 @@ import { beforeEach, test } from "vitest";
 import type { Shape } from "../src/lib/annotate-shapes.js";
 import { CaptureTooLargeError } from "../src/lib/jpeg.js";
 import { createShotController, type EditorModule, type ShotView } from "../src/lib/shot-controller.js";
+import type { ScreenshotOptions, ScreenshotResult } from "../src/lib/tab-capture.js";
 import { fake } from "./fake-dom.js";
 
 interface FakeNode {
@@ -61,6 +62,7 @@ beforeEach(() => {
 const t = (key: string) => `[${key}]`;
 const original = new Blob(["original"], { type: "image/jpeg" });
 const annotated = new Blob(["annotated"], { type: "image/jpeg" });
+const marked = new Blob(["marked"], { type: "image/jpeg" });
 const arrow: Shape = { type: "arrow", x1: 0, y1: 0, x2: 50, y2: 50 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const ui = fake<ShadowRoot>({ name: "widget shadow root" });
@@ -69,7 +71,18 @@ type EditOptions = Parameters<EditorModule["editScreenshot"]>[0];
 type EditResult = Awaited<ReturnType<EditorModule["editScreenshot"]>>;
 
 /** Controller on fake elements; editResult() answers each editor session (it receives the session's options). */
-function setup(editResult: (options: EditOptions) => EditResult) {
+function setup(
+	editResult: (options: EditOptions) => EditResult,
+	{
+		marker = null,
+		render = async () => marked,
+		highlight = () => null,
+	}: {
+		marker?: ScreenshotResult["marker"];
+		render?: (original: Blob, shapes: readonly Shape[]) => Promise<Blob>;
+		highlight?: () => Element | null;
+	} = {},
+) {
 	const nodes = Object.fromEntries(
 		["root", "shotBox", "shotStatus", "shotImage", "shotPreview", "annotateButton", "retakeButton", "removeButton"].map(
 			(k) => [k, node()],
@@ -86,16 +99,26 @@ function setup(editResult: (options: EditOptions) => EditResult) {
 			return editResult(options);
 		},
 	});
-	const take = async () => ({ blob: original, method: "tab" as const, masked: false });
+	const takes: ScreenshotOptions[] = [];
+	const renders: Array<readonly Shape[]> = [];
+	const take = async (options: ScreenshotOptions) => {
+		takes.push(options);
+		return { blob: original, method: "tab" as const, masked: false, marker };
+	};
 	const shots = createShotController({
 		view: fake<ShotView>(view),
 		t,
 		ui,
 		capture: {},
+		highlight,
 		isClosed: () => false,
 		onChange() {},
 		take,
 		editor,
+		render: (blob, shapes) => {
+			renders.push(shapes);
+			return render(blob, shapes);
+		},
 	});
 	return {
 		view: fake<
@@ -113,6 +136,8 @@ function setup(editResult: (options: EditOptions) => EditResult) {
 		>(view),
 		shots,
 		sessions,
+		takes,
+		renders,
 	};
 }
 
@@ -238,4 +263,40 @@ test("dropping the shot while the editor is open aborts the editor (destroy() cl
 	assert.equal(signal.aborted, false);
 	shots.drop();
 	assert.equal(signal.aborted, true);
+});
+
+test("a capture with a marker starts with a rectangle around the picked element, editable like any shape", async () => {
+	const button = fake<Element>({ name: "Buy now" });
+	const ctx = setup(() => null, { marker: { x: 10, y: 20, width: 100, height: 40 }, highlight: () => button });
+	ctx.view.shotBox.checked = true;
+	ctx.view.shotBox.fire("change");
+	await tick();
+	assert.equal(ctx.takes[0]?.highlight, button, "the capture measures the element the report is about");
+	const rect: Shape = { type: "rect", x1: 10, y1: 20, x2: 110, y2: 60 };
+	assert.deepEqual(ctx.renders, [[rect]]);
+	assert.equal(ctx.shots.blob, marked, "the rectangle is in the previewed and sent image");
+
+	ctx.view.annotateButton.fire("click");
+	await tick();
+	assert.equal(ctx.sessions[0]?.original, original, "the editor starts from the plain capture");
+	assert.deepEqual(ctx.sessions[0]?.shapes, [rect], "with the rectangle as a shape it can move or delete");
+});
+
+test("a capture without a marker, or whose marker cannot be drawn, keeps the plain capture", async () => {
+	const plain = await withShot(() => null);
+	assert.deepEqual(plain.renders, [], "nothing to draw");
+
+	const failed = setup(() => null, {
+		marker: { x: 0, y: 0, width: 5, height: 5 },
+		render: async () => {
+			throw new Error("no canvas");
+		},
+	});
+	failed.view.shotBox.checked = true;
+	failed.view.shotBox.fire("change");
+	await tick();
+	assert.equal(failed.shots.blob, original);
+	failed.view.annotateButton.fire("click");
+	await tick();
+	assert.deepEqual(failed.sessions[0]?.shapes, [], "no rectangle the image does not show");
 });

@@ -29,14 +29,16 @@ function answer(status: number, body: unknown): Array<[string, RequestInit]> {
 	return calls;
 }
 
-async function refusal(promise: Promise<unknown>): Promise<string> {
+async function refused(promise: Promise<unknown>): Promise<LocalError> {
 	const error = await promise.then(
 		() => assert.fail("expected a refusal"),
 		(e: unknown) => e,
 	);
 	assert.ok(error instanceof LocalError);
-	return error.message;
+	return error;
 }
+
+const refusal = async (promise: Promise<unknown>): Promise<string> => (await refused(promise)).message;
 
 test("endpoint mode posts the protocol v1 multipart fields with the headers and credentials", async () => {
 	const calls = answer(201, { id: 42, number: "#42" });
@@ -81,6 +83,26 @@ test("endpoint mode leaves out the optional fields it does not have, but always 
 test("a 422 shows the server's message to the reporter", async () => {
 	answer(422, { code: errorCodes.invalid.code, message: "La description est vide.", data: { status: 422 } });
 	assert.equal(await refusal(sendReport(target, { description: "x", context }, "", t)), "La description est vide.");
+});
+
+test("only the refusals the form can fix (422, failed captcha) leave out the downloads", async () => {
+	const cases: Array<[number, unknown, boolean]> = [
+		[422, { code: errorCodes.invalid.code, message: "Empty" }, false],
+		[403, { code: errorCodes.captchaFailed.code, message: "No" }, false],
+		[403, { code: errorCodes.notAllowed.code, message: "No" }, true],
+		[429, { code: errorCodes.rateLimited.code, message: "Slow" }, true],
+		[500, { code: errorCodes.storeFailed.code, message: "Disk" }, true],
+		[200, { ok: true }, true],
+	];
+	for (const [status, body, offered] of cases) {
+		answer(status, body);
+		const error = await refused(sendReport(target, { description: "x", context }, "", t));
+		assert.equal(error.offerDownloads, offered, String(status));
+	}
+	vi.stubGlobal("fetch", async () => {
+		throw new TypeError("Failed to fetch");
+	});
+	assert.equal((await refused(sendReport(target, { description: "x", context }, "", t))).offerDownloads, true);
 });
 
 test("other refusals show the translated message of their status and code", async () => {

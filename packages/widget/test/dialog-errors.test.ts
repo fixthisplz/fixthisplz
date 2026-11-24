@@ -40,4 +40,6 @@ test("LocalError carries the message, the element to focus and whether to keep t
 	assert.ok(plain instanceof Error);
 	assert.deepEqual([plain.message, plain.focusTarget, plain.keepCaptcha], ["", field, false]);
 	assert.equal(new LocalError("Solve it", null, { keepCaptcha: true }).keepCaptcha, true);
+	assert.equal(plain.offerDownloads, false);
+	assert.equal(new LocalError("Offline", null, { offerDownloads: true }).offerDownloads, true);
 });

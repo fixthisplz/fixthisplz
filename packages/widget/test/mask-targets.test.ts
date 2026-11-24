@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { type MaskTarget, measureTarget, listMaskTargets as realList, scaleRects } from "../src/lib/mask-targets.js";
+import {
+	type MaskTarget,
+	measureMarker,
+	measureTarget,
+	listMaskTargets as realList,
+	scaleMarker,
+	scaleRects,
+} from "../src/lib/mask-targets.js";
 import { fake } from "./fake-dom.js";
 
 type Rect = { left: number; top: number; width: number; height: number; right: number; bottom: number };
@@ -173,4 +180,13 @@ test("listMaskTargets ignores the plugin UI", () => {
 		node("input", { id: "page" }),
 	]);
 	assert.deepEqual(names(listMaskTargets(root)), ["page"]);
+});
+
+test("the marker is the picked element's box with a 4 px margin, null when it is off the image or absent", () => {
+	const viewport = { width: 100, height: 50 };
+	const button = fake<Element>(el([rect(10, 10, 20, 10)]));
+	assert.deepEqual(scaleMarker(measureMarker(button), viewport, viewport), { x: 6, y: 6, width: 28, height: 18 });
+	const below = fake<Element>(el([rect(10, 80, 20, 10)]));
+	assert.equal(scaleMarker(measureMarker(below), viewport, viewport), null, "scrolled out of view");
+	assert.deepEqual(measureMarker(null), [], "whole page");
 });

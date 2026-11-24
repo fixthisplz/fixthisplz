@@ -24,6 +24,7 @@ Importing the package has no side effects and does not touch `window` or `docume
 | `open({config, language, diagnostics, ui})`, `close()` | `src/reporter.ts` → chunk `reporter-*.js` | Starts the inspect → dialog flow in the shadow root `ui` (one flow at a time); ends it at once, focus back on the button | Called by the loader |
 | `editScreenshot({t, ui, original, shapes, signal})` | `src/lib/annotate-editor.ts` → chunk `annotate-editor-*.js` | Opens the editor; resolves to the shapes and the annotated JPEG, or `null` (cancelled or aborted) | Loaded by `shot-controller.ts` on the first click on Annotate |
 | `captureVisible({mask, sensitiveSelectors})` | `src/lib/capture.ts` → chunk `capture-*.js` | Page reconstruction with `modern-screenshot` (dependency, imported lazily) | Loaded by `takeScreenshot()` when the real capture is not used |
+| `renderShapes(original, shapes)` | `src/lib/annotate-render.ts` → chunk `annotate-render-*.js` | The screenshot with shapes burnt in, drawn as the editor draws them (`drawShapes()`), as a JPEG | Loaded by `shot-controller.ts` when a capture has a marker. Shapes on an image outside the editor go through it |
 
 ## Builds and budgets
 
@@ -63,7 +64,7 @@ Importing the package has no side effects and does not touch `window` or `docume
 | `truncate`, `redactText`, `redactUrl` | `src/lib/redact.ts` | Truncation that never splits a code point; redaction that fails closed. Mirrors the plugin's `Redactor.php` | Every text collected from the page. The loader keeps its own copy of the text rules (tested equal) |
 | `isEditable`, `sensitiveList`, `matchesAny`, `closestAny`, `FIELD_TAGS`, `KEEP_VALUE_TYPES`, `MASK_FILL` | `src/lib/sensitive.ts` | Rules for typed fields and sensitive areas | Masking and element description |
 | `trapFocus`, `focusables`, `wrapTarget`, `isProviderFocus` | `src/lib/focus-trap.ts` | Modal focus trap that tolerates captcha iframes; works inside the shadow root | Any modal |
-| `LocalError`, `serverMessage(status, body, t)` | `src/lib/dialog-errors.ts` | Dialog refusal; maps a protocol v1 error (`errorCodes`) to a message, a 422 shows the server's | Handling server errors in the UI |
+| `LocalError`, `serverMessage(status, body, t)`, `isFixable(status, body)` | `src/lib/dialog-errors.ts` | Dialog refusal (message, focus target, `offerDownloads`: the report may not get through, so the dialog offers it as files); maps a protocol v1 error (`errorCodes`) to a message, a 422 shows the server's; whether the form can fix a refusal (422, failed captcha) | Handling server errors in the UI. A refusal the visitor fixes in the form never offers downloads |
 | `sendReport(target, submission, honeypot, t)` | `src/lib/submit.ts` | Posts protocol v1 multipart to the endpoint (success = `201` with JSON), or calls `onSubmit` (skipped when the honeypot is filled); resolves to the report number | The only place a report leaves the widget |
 | `cssPath`, `describeElement`, `summarizeElement`, `ElementDescription` | `src/lib/element.ts` | Stable CSS path, redacted element description, one-line summary | Element context |
 | `buildDraft`, `readEnvironment`, `toMarkdown`, `toText`, `toJson`, `reportFileName`, `download`, `DESCRIPTION_MAX`, `Draft` | `src/lib/report.ts` | Report draft with the context v1 (`ReportContext`, bounded by the schema's `limits`); translated Markdown, text and JSON exports; file download | Building or exporting a report |
@@ -73,19 +74,19 @@ Importing the package has no side effects and does not touch `window` or `docume
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
 | `inspect({t, ui, sensitiveSelectors})`, `focusInspect()`, `cancelInspect()`, `InspectResult` | `src/lib/inspector.ts` | Element picker for mouse, touch and keyboard, its bar in the shadow root `ui`; refocus or cancel the active one | |
-| `openDialog({config, t, ui, diagnostics, element, onRetakeElement, onClose})` | `src/lib/dialog.ts` | Report dialog in the shadow root `ui`; returns `{focus, close}`. Markup from `buildDialog()` (`src/lib/dialog-view.ts`), panel exposed as `part="dialog"` | |
+| `openDialog({config, t, ui, diagnostics, element, onRetakeElement, unsent, onClose})`, `UnsentText` | `src/lib/dialog.ts` | Report dialog in the shadow root `ui`; returns `{focus, close}`. Markup from `buildDialog()` (`src/lib/dialog-view.ts`), panel exposed as `part="dialog"`. Puts back `unsent` text; `onClose(unsent)` gets the text typed and not sent (null once sent) | The reporter keeps that text in memory for the next dialog, never in storage |
 | `mountCaptcha(container, options)`, `CaptchaUnavailableError` | `src/lib/captcha.ts` | Mounts the provider widget (official script unless `scriptUrl`); returns `{getToken, reset, destroy}` | |
 
 ## Screenshot capture
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
-| `takeScreenshot({method, mask, sensitiveSelectors, signal})` | `src/lib/tab-capture.ts` | Single entry point: real tab capture, or page reconstruction as fallback | Call this, not the two methods below |
+| `takeScreenshot({method, mask, sensitiveSelectors, signal, highlight})`, `ScreenshotResult` | `src/lib/tab-capture.ts` | Single entry point: real tab capture, or page reconstruction as fallback; the result has `marker`, the `highlight` element's box in image pixels (null off screen, or when a window or screen was shared) | Call this, not the two methods below |
 | `captureTab`, `selectMethod`, `shouldMask`, `withStream`, `CaptureDeniedError` | `src/lib/tab-capture.ts` | Real capture with `getDisplayMedia` | |
 | `captureVisible`, `createCutFilter`, `rootShift`, `viewportTree` | `src/lib/capture.ts` | Page reconstruction with `modern-screenshot`; `viewportTree` walks open shadow roots except the widget's | |
 | `encodeJpeg(canvas)`, `CaptureTooLargeError` | `src/lib/jpeg.ts` | JPEG of 5 MB or less | Every image sent |
-| `createShotController(...)` | `src/lib/shot-controller.ts` | Screenshot state in the dialog (take, retake, annotate, drop) | |
-| `listMaskTargets`, `measureTarget`, `scaleRects` | `src/lib/mask-targets.ts` | Areas to mask on a real capture | |
+| `createShotController(...)` | `src/lib/shot-controller.ts` | Screenshot state in the dialog (take, retake, annotate, drop); a capture with a marker starts with a rectangle around the picked element, an ordinary shape | |
+| `listMaskTargets`, `measureTarget`, `scaleRects`, `measureMarker`, `scaleMarker` | `src/lib/mask-targets.ts` | Areas to mask on a real capture; the picked element's box (CSS pixels, then image pixels with a 4 px margin) | |
 | `cloneMasker`, `important` | `src/lib/clone-mask.ts` | Masking on the reconstructed clone; inline `!important` style | |
 | `createPseudoRepair` | `src/lib/pseudo-repair.ts` | Fixes `::before`/`::after` in the clone | |
 | `addFamilies`, `crossOriginSheets`, `embedCrossOriginFonts` | `src/lib/capture-fonts.ts` | Embeds cross-origin web fonts in the reconstruction | |

@@ -1,7 +1,7 @@
 /* Reporter entry point, loaded on demand by the loader: inspect, then dialog, both in the widget's shadow root.
  * One flow at a time. */
 
-import { openDialog, type ReportDialog } from "./lib/dialog.js";
+import { openDialog, type ReportDialog, type UnsentText } from "./lib/dialog.js";
 import { translator } from "./lib/i18n.js";
 import { cancelInspect, focusInspect, inspect } from "./lib/inspector.js";
 import { catalogs } from "./lib/messages.js";
@@ -21,6 +21,8 @@ export interface ReporterInput {
 }
 
 let session: { dialog: ReportDialog | null } | null = null;
+// Text of a dialog closed without sending, put back in the next one. In memory only: it never outlives the page.
+let unsent: UnsentText | null = null;
 
 /** Ends the flow; the focus goes back to the button (in the shadow root: document.getElementById cannot see it). */
 function end(ui: ShadowRoot): void {
@@ -44,7 +46,11 @@ async function run({ config, language, diagnostics, ui }: ReporterInput): Promis
 			diagnostics,
 			element: target === "page" ? null : target,
 			onRetakeElement: () => inspect(options),
-			onClose: () => end(ui),
+			unsent,
+			onClose: (text) => {
+				unsent = text;
+				end(ui);
+			},
 		});
 	} catch (error) {
 		end(ui);
@@ -67,10 +73,11 @@ export function open(input: ReporterInput): void {
 	run(input).catch((error: unknown) => console.warn("[fixthisplz]", error));
 }
 
-/** Ends the flow at once (destroy()): closes the dialog or cancels the picker. */
+/** Ends the flow at once (destroy()): closes the dialog or cancels the picker, and forgets the unsent text. */
 export function close(): void {
 	const current = session;
 	session = null;
 	current?.dialog?.close();
 	cancelInspect();
+	unsent = null;
 }

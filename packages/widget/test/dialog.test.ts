@@ -23,7 +23,11 @@ afterEach(() => {
 });
 
 /** Opens the dialog in a fresh shadow root with these options; returns its parts and what onClose saw. */
-function dialog(options: Partial<FixThisPlzOptions> = {}, element: Element | null = null) {
+function dialog(
+	options: Partial<FixThisPlzOptions> = {},
+	element: Element | null = null,
+	unsent: { description: string; email: string } | null = null,
+) {
 	const onSubmit = vi.fn(async () => ({ number: "#42" }));
 	const host = document.createElement("fixthisplz-widget");
 	document.body.append(host);
@@ -31,7 +35,7 @@ function dialog(options: Partial<FixThisPlzOptions> = {}, element: Element | nul
 	const config = resolveOptions({ onSubmit, ...options } as FixThisPlzOptions, "https://site.test/");
 	const onClose = vi.fn();
 	const diagnostics = { console: [{ level: "error", message: "Boom", at: "2026-11-24T10:00:00.000Z" }], network: [] };
-	const handle = openDialog({ config, t, ui, diagnostics, element, onClose });
+	const handle = openDialog({ config, t, ui, diagnostics, element, unsent, onClose });
 	const $ = <T extends Element | null>(selector: string) => ui.querySelector(selector) as T;
 	const form = {
 		description: $<HTMLTextAreaElement>(".fixthisplz-textarea"),
@@ -139,10 +143,26 @@ test("endpoint refusals are mapped to messages: a 422 shows the server's text, a
 	form.description.value = "Broken";
 	send();
 	await vi.waitFor(() => assert.equal(form.alert.textContent, "Say more, please."));
+	assert.equal(form.errorDownloads.hidden, true, "a refusal the visitor can fix offers no downloads");
 
 	respond(429, { code: "fixthisplz_rate_limited", message: "Slow down" });
 	send();
 	await vi.waitFor(() => assert.equal(form.alert.textContent, en.errorRateLimit));
+	assert.equal(form.errorDownloads.hidden, false, "a refusal the form cannot fix offers the downloads");
+});
+
+test("editing the form after a refusal hides the refusal and its downloads", async () => {
+	respond(500, { code: "fixthisplz_store_failed", message: "Disk" });
+	const { form, send } = dialog({ onSubmit: undefined, endpoint: "/api/reports" });
+	form.description.value = "Broken";
+	send();
+	await vi.waitFor(() => assert.equal(form.alert.hidden, false));
+	assert.equal(form.errorDownloads.hidden, false);
+
+	form.description.value = "Broken: the Buy now button does nothing.";
+	form.description.dispatchEvent(new Event("input", { bubbles: true }));
+	assert.equal(form.alert.hidden, true);
+	assert.equal(form.errorDownloads.hidden, true);
 });
 
 test("a filled honeypot is posted to the endpoint, which answers a silent success", async () => {
@@ -234,4 +254,27 @@ test("Escape and Cancel close the dialog and call onClose once", () => {
 	assert.equal(second.ui.querySelector('[role="dialog"]'), null);
 	second.handle.close(); // already closed: nothing happens
 	assert.equal(second.onClose.mock.calls.length, 1);
+});
+
+test("closing keeps the typed text for the next dialog; a sent report or an empty form keeps nothing", async () => {
+	const first = dialog({ dialog: { askEmail: true } });
+	first.form.description.value = "The menu overlaps the logo";
+	(first.form.email as HTMLInputElement).value = "jane@example.com";
+	first.handle.close();
+	const kept = { description: "The menu overlaps the logo", email: "jane@example.com" };
+	assert.deepEqual(first.onClose.mock.calls[0], [kept]);
+
+	const second = dialog({ dialog: { askEmail: true } }, null, kept);
+	assert.equal(second.form.description.value, kept.description);
+	assert.equal((second.form.email as HTMLInputElement).value, kept.email);
+	assert.equal(second.ui.activeElement, second.form.description);
+	second.send();
+	await vi.waitFor(() => assert.equal(second.form.success.textContent, "Report #42 sent."));
+	second.handle.close();
+	assert.deepEqual(second.onClose.mock.calls[0], [null], "sent: nothing to keep");
+
+	const empty = dialog();
+	empty.form.description.value = "  ";
+	empty.handle.close();
+	assert.deepEqual(empty.onClose.mock.calls[0], [null], "nothing typed");
 });

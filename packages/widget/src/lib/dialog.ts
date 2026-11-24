@@ -35,6 +35,12 @@ function snapshotDiagnostics(diagnostics: Diagnostics): Diagnostics {
 	return { console: diagnostics.console.map((e) => ({ ...e })), network: diagnostics.network.map((e) => ({ ...e })) };
 }
 
+/** What the visitor typed and did not send: given back to the next dialog. */
+export interface UnsentText {
+	description: string;
+	email: string;
+}
+
 export interface OpenDialogOptions {
 	config: WidgetConfig;
 	t: Translate;
@@ -43,7 +49,10 @@ export interface OpenDialogOptions {
 	diagnostics: Diagnostics;
 	element: Element | null;
 	onRetakeElement?: () => Promise<InspectResult>;
-	onClose?: () => void;
+	/** Text a previous dialog was closed with, put back in the fields. */
+	unsent?: UnsentText | null;
+	/** Called once on close with the text not sent (null once the report is sent, or when nothing was typed). */
+	onClose?: (unsent: UnsentText | null) => void;
 }
 
 /** The open dialog. */
@@ -61,6 +70,7 @@ export function openDialog({
 	diagnostics: liveDiagnostics,
 	element,
 	onRetakeElement,
+	unsent = null,
 	onClose,
 }: OpenDialogOptions): ReportDialog {
 	const dlg = config.dialog;
@@ -68,6 +78,7 @@ export function openDialog({
 
 	const env = readEnvironment();
 	const diagnostics = snapshotDiagnostics(liveDiagnostics);
+	let target = element; // the element the report is about, null for the whole page
 	let described = element ? describeElement(element, { sensitiveSelectors }) : null;
 	let inFlight = false;
 	let closed = false;
@@ -98,7 +109,15 @@ export function openDialog({
 		successDownloads,
 	} = view;
 	const capture = { method: dlg.captureMethod, mask: dlg.maskCapture, sensitiveSelectors };
-	const shots = createShotController({ view, t, ui, capture, isClosed: () => closed, onChange: refreshElement });
+	const shots = createShotController({
+		view,
+		t,
+		ui,
+		capture,
+		highlight: () => target,
+		isClosed: () => closed,
+		onChange: refreshElement,
+	});
 
 	// ---- Draft --------------------------------------------------------------------------------------
 	function currentDraft(): Draft {
@@ -152,13 +171,14 @@ export function openDialog({
 		field?.setAttribute("aria-invalid", message === "" ? "false" : "true");
 	}
 
-	function showFormError(message: string): void {
+	/** Shows a refusal of the last attempt ('' hides it), with the downloads when the report could be lost. */
+	function showFormError(message: string, offerDownloads = false): void {
 		formError.textContent = message;
 		formError.hidden = message === "";
-		if (message === "") {
-			errorDownloads.hidden = true;
-		} else {
+		if (offerDownloads) {
 			fillDownloads(errorDownloads, currentDraft()); // never lose the report
+		} else {
+			errorDownloads.hidden = true;
 		}
 	}
 
@@ -261,9 +281,10 @@ export function openDialog({
 			}
 			inFlight = false;
 			submitButton.disabled = false;
-			const message = error instanceof LocalError ? error.message : t("errorGeneric");
-			if (message !== "") {
-				showFormError(message);
+			const refusal =
+				error instanceof LocalError ? error : new LocalError(t("errorGeneric"), null, { offerDownloads: true });
+			if (refusal.message !== "") {
+				showFormError(refusal.message, refusal.offerDownloads);
 			}
 			if (tokenRequested && !(error instanceof LocalError && error.keepCaptcha)) {
 				(await captchaReady)?.reset(); // a token is single-use: ask for a fresh one
@@ -288,7 +309,8 @@ export function openDialog({
 			if (!closed) {
 				root.hidden = false;
 				if (picked !== null && picked !== undefined) {
-					described = picked === "page" ? null : describeElement(picked, { sensitiveSelectors });
+					target = picked === "page" ? null : picked;
+					described = target ? describeElement(target, { sensitiveSelectors }) : null;
 					refreshElement();
 				}
 				changeButton.focus();
@@ -296,21 +318,33 @@ export function openDialog({
 		}
 	}
 
+	/** The typed text, unless the report was sent or nothing was typed. */
+	function unsentText(): UnsentText | null {
+		const text = { description: description.value, email: email ? email.value : "" };
+		return form.hidden || (text.description.trim() === "" && text.email.trim() === "") ? null : text;
+	}
+
 	function close(): void {
 		if (closed) {
 			return;
 		}
+		const kept = unsentText();
 		closed = true;
 		shots.drop();
 		captchaReady.then((c) => c?.destroy()).catch(() => {});
 		releaseFocus();
 		root.remove();
 		if (typeof onClose === "function") {
-			onClose();
+			onClose(kept);
 		}
 	}
 
 	form.addEventListener("submit", submit);
+	form.addEventListener("input", () => {
+		if (!inFlight) {
+			showFormError(""); // it was about the last attempt, which the visitor is now changing
+		}
+	});
 	description.addEventListener("input", () => {
 		refreshCounter();
 		if (description.value.trim() !== "") {
@@ -323,6 +357,12 @@ export function openDialog({
 	}
 	const releaseFocus = trapFocus({ root, panel, isActive: () => !root.hidden && !closed, onEscape: close });
 
+	if (unsent) {
+		description.value = unsent.description;
+		if (email) {
+			email.value = unsent.email;
+		}
+	}
 	refreshElement();
 	refreshCounter();
 	ui.appendChild(root);

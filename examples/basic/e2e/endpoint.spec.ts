@@ -34,19 +34,22 @@ test("endpoint mode posts the protocol v1 multipart fields and shows the number 
 	expect(stored.context.element).toMatchObject({ tag: "button" });
 });
 
-test("endpoint mode shows the message of a 422 and keeps the text", async ({ page }) => {
+test("endpoint mode shows the message of a 422, keeps the text, and drops the message once the text changes", async ({
+	page,
+}) => {
 	await page.goto("/?mode=endpoint");
 	const dialog = await startReport(page);
 	const description = dialog.getByLabel("Description");
 	await description.fill("x".repeat(MIN_DESCRIPTION - 1));
 	await dialog.getByRole("button", { name: "Submit" }).click();
-	await expect(dialog.getByRole("alert")).toHaveText(
-		`Please describe the problem in at least ${MIN_DESCRIPTION} characters.`,
-	);
+	const alert = dialog.getByRole("alert");
+	await expect(alert).toHaveText(`Please describe the problem in at least ${MIN_DESCRIPTION} characters.`);
 	await expect(description).toHaveValue("x".repeat(MIN_DESCRIPTION - 1));
-	await expect(dialog.getByRole("button", { name: "Download .md" })).toBeVisible();
+	// The visitor fixes this refusal in the form: no files to download.
+	await expect(dialog.getByRole("button", { name: "Download .md" })).toBeHidden();
 
 	await description.fill("Now it is long enough.");
+	await expect(alert).toBeHidden();
 	await dialog.getByRole("button", { name: "Submit" }).click();
 	await expect(dialog.getByText(/^Report #\d+ sent\.$/)).toBeVisible();
 });

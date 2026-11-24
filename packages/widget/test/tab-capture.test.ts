@@ -381,6 +381,31 @@ test("with masking on, a shared tab gets the field covered (scaled 2x, 2 px marg
 		assert.deepEqual(painted, [[16, 16, 48, 28]]); // x 8..32 and y 8..22 CSS px, times 2
 	}));
 
+/** A page element whose box on screen is left 10, top 10, 20 x 10 CSS pixels. */
+const buyButton = () => {
+	const box = { left: 10, top: 10, width: 20, height: 10, right: 30, bottom: 20 };
+	return fake<Element>({ getClientRects: () => [box], getBoundingClientRect: () => box });
+};
+
+test("a shared tab returns the picked element's box on the image (scaled 2x, 4 px margin)", () =>
+	withFakeBrowser(async ({ settle }) => {
+		const result = takeScreenshot({ highlight: buyButton() });
+		settle().resolve(streamOf("browser"));
+		assert.deepEqual((await result).marker, { x: 12, y: 12, width: 56, height: 36 });
+	}));
+
+test("a window, a screen or an unreported surface returns no marker: page coordinates do not map onto it", () =>
+	withFakeBrowser(async ({ settle }) => {
+		for (const surface of ["window", "monitor", undefined] as const) {
+			const result = takeScreenshot({ highlight: buyButton() });
+			settle().resolve(streamOf(surface));
+			assert.equal((await result).marker, null, String(surface));
+		}
+		const whole = takeScreenshot({ highlight: null });
+		settle().resolve(streamOf("browser"));
+		assert.equal((await whole).marker, null, "whole page: nothing to mark");
+	}));
+
 test("with masking on, a window, a screen or an unreported surface is not masked", () =>
 	withFakeBrowser(async ({ settle, painted }) => {
 		for (const surface of ["window", "monitor", undefined] as const) {

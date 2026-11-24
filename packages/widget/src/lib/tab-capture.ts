@@ -13,7 +13,15 @@
 import { withTimeout } from "./async.js";
 import { UI_ATTR } from "./dom.js";
 import { encodeJpeg } from "./jpeg.js";
-import { listMaskTargets, type MaskRect, measureTarget, scaleRects } from "./mask-targets.js";
+import {
+	type ImageRect,
+	listMaskTargets,
+	type MaskRect,
+	measureMarker,
+	measureTarget,
+	scaleMarker,
+	scaleRects,
+} from "./mask-targets.js";
 import { MASK_FILL } from "./sensitive.js";
 
 const HIDE_CLASS = "fixthisplz-capture-hide";
@@ -45,12 +53,17 @@ export interface ScreenshotOptions {
 	mask?: boolean;
 	sensitiveSelectors?: unknown;
 	signal?: AbortSignal | null;
+	/** The element the report is about: its box on the image is returned as marker. */
+	highlight?: Element | null;
 }
 
 export interface ScreenshotResult {
 	blob: Blob;
 	method: CaptureMethod;
 	masked: boolean;
+	/** The highlight element's box in image pixels; null without one, off screen, or when a whole screen or window
+	 * was shared (page coordinates do not map onto it). */
+	marker: ImageRect | null;
 }
 
 export class CaptureDeniedError extends Error {
@@ -272,15 +285,17 @@ async function grabFreshFrame(
 interface ShootOptions {
 	mask: boolean;
 	sensitiveSelectors: unknown;
+	/** Measure the highlight element (only when this tab was shared). */
+	highlight: Element | null;
 }
 
-/** Grabs a frame with the plugin UI hidden; the mask rectangles (if any) are measured while it is hidden. */
+/** Grabs a frame with the plugin UI hidden; the mask rectangles and the marker are measured while it is hidden. */
 async function grabFrameWithoutUi(
 	track: MediaStreamTrack,
-	{ mask, sensitiveSelectors }: ShootOptions,
+	{ mask, sensitiveSelectors, highlight }: ShootOptions,
 	assertLive: AssertLive,
 	onStop: OnStop,
-): Promise<{ frame: Frame; boxes: ReturnType<typeof scaleRects> }> {
+): Promise<{ frame: Frame; boxes: ImageRect[]; marker: ImageRect | null }> {
 	assertLive();
 	const hidden = Array.from(document.querySelectorAll(`[${UI_ATTR}]`));
 	const restore = (): void => {
@@ -306,8 +321,9 @@ async function grabFrameWithoutUi(
 		const rects: MaskRect[] = mask
 			? listMaskTargets(document.documentElement, sensitiveSelectors).flatMap((t) => measureTarget(t))
 			: [];
+		const markerRects = measureMarker(highlight);
 		const frame = await grabFreshFrame(track, notBefore, assertLive, until);
-		return { frame, boxes: scaleRects(rects, frame, viewport) };
+		return { frame, boxes: scaleRects(rects, frame, viewport), marker: scaleMarker(markerRects, frame, viewport) };
 	} finally {
 		restore();
 	}
@@ -320,7 +336,13 @@ async function shoot(
 	onStop: OnStop,
 ): Promise<ScreenshotResult> {
 	const masked = shouldMask(options.mask, track);
-	const { frame, boxes } = await grabFrameWithoutUi(track, { ...options, mask: masked }, assertLive, onStop);
+	const tabShared = shouldMask(true, track); // page coordinates only map onto a shared tab
+	const { frame, boxes, marker } = await grabFrameWithoutUi(
+		track,
+		{ ...options, mask: masked, highlight: tabShared ? options.highlight : null },
+		assertLive,
+		onStop,
+	);
 	const canvas = document.createElement("canvas");
 	canvas.width = frame.width;
 	canvas.height = frame.height;
@@ -333,7 +355,7 @@ async function shoot(
 	} finally {
 		frame.release();
 	}
-	return { blob: await encodeJpeg(canvas), method: "tab", masked };
+	return { blob: await encodeJpeg(canvas), method: "tab", masked, marker };
 }
 
 // One browser prompt at a time: a run started while it is open (uncheck/recheck) takes it over.
@@ -347,6 +369,7 @@ export function captureTab({
 	mask = false,
 	sensitiveSelectors = [],
 	signal = null,
+	highlight = null,
 }: Omit<ScreenshotOptions, "method"> = {}): Promise<ScreenshotResult> {
 	const run = {};
 	if (prompt) {
@@ -397,7 +420,11 @@ export function captureTab({
 					};
 					// A display stream always has its video track.
 					const video = track as MediaStreamTrack;
-					return withTimeout(shoot(video, { mask, sensitiveSelectors }, live, onStop), DEADLINE_MS, timedOut);
+					return withTimeout(
+						shoot(video, { mask, sensitiveSelectors, highlight }, live, onStop),
+						DEADLINE_MS,
+						timedOut,
+					);
 				},
 				signal,
 			);
@@ -418,12 +445,21 @@ export function takeScreenshot({
 	mask = false,
 	sensitiveSelectors = [],
 	signal = null,
+	highlight = null,
 }: ScreenshotOptions): Promise<ScreenshotResult> {
 	if (selectMethod(globalThis, method) === "tab") {
-		return captureTab({ mask, sensitiveSelectors, signal });
+		return captureTab({ mask, sensitiveSelectors, signal, highlight });
 	}
+	// The reconstruction draws the viewport at scale 1: image pixels are CSS pixels.
+	const viewport = { width: window.innerWidth, height: window.innerHeight };
+	const markerRects = measureMarker(highlight);
 	// Loaded on first use only: the reconstruction needs no gesture, unlike getDisplayMedia above.
 	return import("./capture.js")
 		.then(({ captureVisible }) => captureVisible({ mask, sensitiveSelectors }))
-		.then((blob) => ({ blob, method: "dom" as const, masked: mask === true }));
+		.then((blob) => ({
+			blob,
+			method: "dom" as const,
+			masked: mask === true,
+			marker: scaleMarker(markerRects, viewport, viewport),
+		}));
 }

@@ -1,7 +1,8 @@
 // Size budgets on the built chunks (spec 6.6), gzipped, run by `pnpm size` after `pnpm build`. Chunk names carry a
 // content hash, so each budget is computed from the chunk graph: a loading layer (spec 6.3) costs its chunk plus the
 // shared chunks it imports statically that the previous layers have not loaded yet. The entry is what every page
-// pays: 10 kB at most (spec). The other layers: the size measured when the budgets were set (step 6), plus 10%.
+// pays: 10 kB at most (spec). The other layers: the size measured when the budgets were set (step 6), plus 10%; the
+// element marker (and the editor, which now shares its drawing code) were measured when the marker was added.
 
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -35,16 +36,19 @@ export default [
 	...budgets("npm", "dist", [
 		["index", "entry (page load)", "10 kB"],
 		["reporter", "reporter (first open)", "27.7 kB"],
-		["annotate-editor", "annotation editor", "10.8 kB"],
 		// modern-screenshot is a dependency here, resolved and counted by the user's bundler.
 		["capture", "page reconstruction", "6.1 kB"],
+		// After a capture: the rectangle around the picked element, drawn with the editor's own drawing code.
+		["annotate-render", "element marker", "5.4 kB"],
+		["annotate-editor", "annotation editor", "6.7 kB"],
 	]),
 	...budgets("cdn", "dist/cdn", [
 		["index", "entry (page load)", "10 kB"],
 		["reporter", "reporter (first open)", "21.4 kB"],
-		["annotate-editor", "annotation editor", "7.7 kB"],
 		["capture", "page reconstruction", "4.4 kB"],
 		// modern-screenshot, bundled: its own chunk, imported by the capture chunk on first use.
 		["dist", "modern-screenshot", "11.2 kB"],
+		["annotate-render", "element marker", "3.4 kB"],
+		["annotate-editor", "annotation editor", "5.1 kB"],
 	]),
 ];

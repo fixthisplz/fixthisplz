@@ -2,16 +2,28 @@
 import { errorCodes } from "@fixthisplz/schema";
 import type { Translate } from "./dom.js";
 
-/** A refusal shown in the dialog: message ('' when a field error is already shown) and the element to focus. */
+/**
+ * A refusal shown in the dialog: message ('' when a field error is already shown) and the element to focus.
+ * offerDownloads: the report may not get through by editing the form and sending again (network, server, closed
+ * endpoint), so the dialog offers it as files; a refusal the visitor can fix (a 422, a field error) does not.
+ */
 export class LocalError extends Error {
 	readonly focusTarget: HTMLElement | null;
 	readonly keepCaptcha: boolean;
+	readonly offerDownloads: boolean;
 
-	constructor(message: string, focusTarget: HTMLElement | null, { keepCaptcha = false } = {}) {
+	constructor(message: string, focusTarget: HTMLElement | null, { keepCaptcha = false, offerDownloads = false } = {}) {
 		super(message);
 		this.focusTarget = focusTarget;
 		this.keepCaptcha = keepCaptcha; // the visitor may be solving the challenge: do not reset it
+		this.offerDownloads = offerDownloads;
 	}
+}
+
+/** Whether the visitor can fix a refusal with this status and protocol code from the form (no downloads then). */
+export function isFixable(status: number, body: unknown): boolean {
+	const code = body && typeof body === "object" && "code" in body ? body.code : "";
+	return status === 422 || (status === 403 && code === errorCodes.captchaFailed.code);
 }
 
 /**
