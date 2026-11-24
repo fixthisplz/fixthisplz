@@ -121,7 +121,7 @@ On WordPress, install the plugin instead: it embeds the widget and can talk to a
 - Works on its own: the tracker is the source of truth unless you choose to sync with another one
 
 ### Hub
-- Single container, **SQLite by default**, Postgres optional
+- Single container, **SQLite** (one file, no database server); Postgres later, if needed
 - Multiple projects (one per client or site), each with a public key and an **allowed-origins list**
 - Team members with simple roles (admin / member)
 - Rate limiting and spam protection out of the box

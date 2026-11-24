@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FixThisPlz hub, V1 mockup</title>
+<link rel="icon" href="../../brand/web/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens ---------- */
+:root {
+  --purple: #6825D5; --red: #F74445; --orange: #FF7B22; --green: #0BC75B;
+  --ink: #21153E; --muted: #746D8B; --lav: #F2EEFF;
+  --paper: #FBFAFE; --surface: #FFFFFF; --line: #E6E1F3; --rail: #21153E; --rail-ink: #CFC6EA;
+  --focus: #6825D5; --shot-bg: #FFFFFF;
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+  --text: "Inter", system-ui, sans-serif;
+  --r-s: 4px; --r-m: 8px;
+}
+:root[data-theme="dark"] {
+  --purple: #B696FF; --red: #FF6565; --orange: #FF9B4B; --green: #23D46D;
+  --ink: #EDE9FA; --muted: #A49CBF; --lav: #2C2450;
+  --paper: #1B1530; --surface: #231C3D; --line: #362D57; --rail: #130F24; --rail-ink: #A49CBF;
+  --focus: #B696FF; --shot-bg: #F7F6FB;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --purple: #B696FF; --red: #FF6565; --orange: #FF9B4B; --green: #23D46D;
+    --ink: #EDE9FA; --muted: #A49CBF; --lav: #2C2450;
+    --paper: #1B1530; --surface: #231C3D; --line: #362D57; --rail: #130F24; --rail-ink: #A49CBF;
+    --focus: #B696FF; --shot-bg: #F7F6FB;
+  }
+}
+
+/* ---------- Base ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--paper); color: var(--ink); font: 400 14px/1.5 var(--text); -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-s); }
+h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -0.01em; }
+a { color: var(--purple); }
+.muted { color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---------- App shell ---------- */
+.app { display: grid; grid-template-columns: 232px 1fr; height: 100vh; }
+.rail { background: var(--rail); color: var(--rail-ink); display: flex; flex-direction: column; padding: 18px 12px; gap: 22px; overflow-y: auto; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; color: #fff; font: 800 17px/1 var(--display); text-decoration: none; }
+.brand img { width: 30px; height: 30px; }
+.rail h2 { font: 500 12px/1 var(--text); color: var(--rail-ink); opacity: .7; padding: 0 8px 8px; }
+.rail nav button, .rail .proj { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; background: none; color: inherit; border-radius: var(--r-m); text-align: left; }
+.rail nav button:hover, .rail .proj:hover { background: rgba(255,255,255,.06); }
+.rail nav button[aria-current="page"] { background: rgba(182,150,255,.16); color: #fff; }
+.count { margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 99px; background: #F74445; color: #fff; font: 600 12px/18px var(--text); text-align: center; }
+.count.quiet { background: rgba(255,255,255,.1); color: var(--rail-ink); }
+.dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.rail .me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px; border-top: 1px solid rgba(255,255,255,.08); padding-top: 16px; }
+.avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 600 12px/1 var(--text); color: #fff; flex: none; }
+.theme { margin-left: auto; background: none; border: 1px solid rgba(255,255,255,.15); color: var(--rail-ink); border-radius: var(--r-m); padding: 4px 8px; font-size: 12px; }
+
+.main { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.bar { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.bar h1 { font-size: 22px; font-weight: 700; }
+.bar .grow { flex: 1; }
+.search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-m); padding: 6px 10px; min-width: 240px; }
+.search input { border: 0; background: none; outline: none; width: 100%; }
+.seg[hidden] { display: none; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-m); overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: none; padding: 6px 12px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--lav); color: var(--ink); font-weight: 600; }
+.btn { border: 1px solid var(--line); background: var(--surface); padding: 7px 12px; border-radius: var(--r-m); }
+.btn.primary { background: var(--purple); border-color: var(--purple); color: #fff; font-weight: 600; }
+:root[data-theme="dark"] .btn.primary { color: #1B1530; }
+.btn.danger { color: var(--red); }
+
+.screen { display: none; flex: 1; min-height: 0; }
+.screen.on { display: flex; }
+
+/* ---------- Status vocabulary ---------- */
+.st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.st::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.st.new { color: var(--purple); }
+.st.seen { color: var(--muted); }
+.st.confirmed { color: var(--orange); }
+.st.progress { color: var(--purple); }
+.st.progress::before { background: conic-gradient(currentColor 0 50%, transparent 50%); border: 1.5px solid currentColor; }
+.st.fixed { color: var(--green); }
+.st.wont { color: var(--muted); }
+.st.wont::before { background: none; border: 1.5px solid currentColor; }
+.pri { font-size: 12px; font-weight: 600; }
+.pri.critical { color: var(--red); }
+.pri.high { color: var(--orange); }
+.pri.low, .pri.normal { color: var(--muted); font-weight: 400; }
+
+/* ---------- Inbox: list + detail ---------- */
+.inbox { display: grid; grid-template-columns: minmax(340px, 42%) 1fr; width: 100%; min-height: 0; }
+.list { border-right: 1px solid var(--line); overflow-y: auto; }
+.filters { display: flex; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; position: sticky; top: 0; background: var(--paper); z-index: 1; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 99px; padding: 3px 10px; font-size: 12px; color: var(--muted); }
+.chip[aria-pressed="true"] { border-color: var(--purple); color: var(--purple); font-weight: 600; }
+.row { display: grid; grid-template-columns: 18px 1fr auto; gap: 4px 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); cursor: pointer; position: relative; }
+.row:hover { background: var(--surface); }
+.row[aria-selected="true"] { background: var(--surface); }
+/* Selected row gets the brand's capture corners instead of a filled highlight */
+.row[aria-selected="true"]::before, .row[aria-selected="true"]::after { content: ""; position: absolute; width: 10px; height: 10px; border: 2.5px solid var(--purple); }
+.row[aria-selected="true"]::before { top: 5px; left: 5px; border-right: 0; border-bottom: 0; }
+.row[aria-selected="true"]::after { bottom: 5px; right: 5px; border-left: 0; border-top: 0; }
+.row .unread { width: 8px; height: 8px; border-radius: 50%; background: var(--purple); margin-top: 6px; }
+.row .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.is-new .title { font-weight: 700; }
+.row .meta { grid-column: 2 / 4; display: flex; gap: 12px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.row .num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+
+.detail { overflow-y: auto; padding: 24px 28px 48px; }
+.detail header { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 18px; }
+.detail header h2 { font-size: 26px; line-height: 1.15; font-weight: 700; max-width: 26ch; }
+.detail header .actions { margin-left: auto; display: flex; gap: 8px; flex: none; }
+.quote { font-size: 15px; max-width: 62ch; margin: 0 0 6px; }
+.byline { font-size: 13px; color: var(--muted); margin-bottom: 22px; }
+
+/* Workflow track: where the report is in the triage flow */
+.track { display: flex; align-items: center; gap: 0; margin: 0 0 26px; flex-wrap: wrap; row-gap: 8px; }
+.track button { border: 0; background: none; padding: 4px 0; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.track button .pip { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); }
+.track button.done .pip { background: var(--purple); border-color: var(--purple); }
+.track button.here { color: var(--ink); font-weight: 600; }
+.track button.here .pip { border-color: var(--orange); background: var(--orange); box-shadow: 0 0 0 4px color-mix(in srgb, var(--orange) 22%, transparent); }
+.track .link { width: 28px; height: 2px; background: var(--line); margin: 0 6px; }
+.track .link.done { background: var(--purple); }
+.track .ends { margin-left: 14px; padding-left: 14px; border-left: 1px solid var(--line); display: flex; gap: 12px; }
+
+/* The annotated screenshot, framed by capture corners */
+.shot { position: relative; padding: 14px; margin-bottom: 26px; max-width: 760px; }
+.shot .c { position: absolute; width: 26px; height: 26px; border: 4px solid var(--purple); }
+.shot .c.tl { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 6px; }
+.shot .c.tr { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 6px; }
+.shot .c.bl { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 6px; }
+.shot .c.br { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 6px; }
+.page { position: relative; background: var(--shot-bg); color: #2A2340; border-radius: 3px; overflow: hidden; aspect-ratio: 16 / 9; border: 1px solid #E4E0EE; font-size: 12px; }
+.page .nav { display: flex; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid #ECE9F2; font-weight: 700; }
+.page .body { display: grid; grid-template-columns: 1.3fr 1fr; gap: 18px; padding: 18px; }
+.page .ph { height: 9px; background: #E9E6F0; border-radius: 3px; margin-bottom: 8px; }
+.page .card { border: 1px solid #ECE9F2; border-radius: 6px; padding: 14px; }
+.page .total { display: flex; justify-content: space-between; font-weight: 700; font-size: 14px; margin: 10px 0 14px; }
+.page .pay { display: block; width: 100%; padding: 10px; border: 0; border-radius: 6px; background: #1F6FEB; color: #fff; font-weight: 700; font-size: 13px; }
+.page .blur { filter: blur(4px); }
+.annot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.annot path { fill: none; stroke: #F74445; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.annot .draw { stroke-dasharray: 900; stroke-dashoffset: 900; animation: draw 900ms 250ms ease-out forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .annot .draw { animation: none; stroke-dashoffset: 0; } }
+.shot figcaption { font-size: 12px; color: var(--muted); margin-top: 10px; display: flex; gap: 14px; flex-wrap: wrap; }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0; border-top: 1px solid var(--line); margin-bottom: 26px; }
+.facts div { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); }
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
+
+.cols { display: grid; grid-template-columns: 1fr 280px; gap: 32px; align-items: start; }
+.cols h3 { font-size: 16px; margin-bottom: 10px; }
+.log { list-style: none; padding: 0; margin: 0 0 24px; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); }
+.log li { padding: 7px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
+.log li:last-child { border-bottom: 0; }
+.log .lvl { color: var(--red); font-weight: 700; }
+.log .lvl.net { color: var(--orange); }
+.timeline { list-style: none; padding: 0; margin: 0; border-left: 2px solid var(--line); }
+.timeline li { padding: 0 0 18px 16px; position: relative; }
+.timeline li::before { content: ""; position: absolute; left: -6px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--line); }
+.timeline li.note::before { border-color: var(--purple); background: var(--purple); }
+.timeline .when { font-size: 12px; color: var(--muted); }
+.timeline .note-body { background: var(--lav); padding: 8px 12px; border-radius: var(--r-m); margin-top: 4px; }
+.composer textarea { width: 100%; min-height: 70px; border: 1px solid var(--line); border-radius: var(--r-m); padding: 10px; background: var(--surface); resize: vertical; }
+.composer .hint { font-size: 12px; color: var(--muted); margin: 6px 0 8px; }
+.side dl { margin: 0; }
+.side .field { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.side dt { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.side dd { margin: 0; }
+.side select { width: 100%; border: 1px solid var(--line); border-radius: var(--r-s); padding: 5px 8px; background: var(--surface); }
+.tip { margin-top: 16px; padding: 12px 14px; border-left: 3px solid var(--green); background: color-mix(in srgb, var(--green) 9%, transparent); font-size: 13px; }
+
+/* ---------- Kanban ---------- */
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); gap: 14px; padding: 18px 24px; overflow-x: auto; width: 100%; align-items: start; }
+.col { background: color-mix(in srgb, var(--lav) 55%, transparent); border-radius: var(--r-m); padding: 10px; min-height: 60vh; }
+.col h3 { font: 600 13px/1 var(--text); display: flex; align-items: center; gap: 8px; padding: 4px 4px 12px; }
+.col h3 .n { color: var(--muted); font-weight: 400; }
+.ticket { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-m); padding: 10px 12px; margin-bottom: 8px; cursor: grab; }
+.ticket.critical { border-left: 3px solid var(--red); }
+.ticket.high { border-left: 3px solid var(--orange); }
+.ticket p { margin: 0 0 8px; font-weight: 500; }
+.ticket .meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+.ticket .avatar { width: 22px; height: 22px; font-size: 10px; }
+.ticket.dragging { transform: rotate(-1.5deg); box-shadow: 0 8px 20px rgba(33,21,62,.18); }
+.drop { border: 2px dashed var(--purple); border-radius: var(--r-m); height: 54px; margin-bottom: 8px; opacity: .6; }
+.more { width: 100%; border: 0; background: none; color: var(--muted); padding: 6px; font-size: 12px; }
+
+/* ---------- Settings ---------- */
+.settings { display: grid; grid-template-columns: 200px 1fr; width: 100%; min-height: 0; }
+.settings nav { border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; }
+.settings nav button { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: var(--r-m); color: var(--muted); }
+.settings nav button[aria-current="true"] { background: var(--lav); color: var(--ink); font-weight: 600; }
+.pane { padding: 24px 32px 48px; overflow-y: auto; max-width: 900px; }
+.pane h2 { font-size: 20px; margin-bottom: 4px; }
+.pane > p { margin: 0 0 20px; max-width: 64ch; color: var(--muted); }
+.pane section { margin-bottom: 34px; }
+.pane h3 { font-size: 15px; margin-bottom: 10px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.key { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-m); padding: 8px 10px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; max-width: 520px; }
+.key span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.origins { display: flex; gap: 6px; flex-wrap: wrap; }
+.origin { border: 1px solid var(--line); border-radius: var(--r-s); padding: 3px 8px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface); }
+.role { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--lav); }
+.role.admin { color: var(--purple); }
+.snippet { background: #21153E; color: #EDE9FA; border-radius: var(--r-m); padding: 14px 16px; font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; max-width: 640px; }
+.snippet .a { color: #B696FF; } .snippet .s { color: #23D46D; }
+
+/* ---------- Login ---------- */
+.login { position: fixed; inset: 0; display: none; grid-template-columns: 1fr 1fr; background: var(--paper); z-index: 10; }
+.login.on { display: grid; }
+.login .art { background: var(--rail); display: grid; place-items: center; padding: 40px; position: relative; overflow: hidden; }
+.login .art p { color: #fff; font: 800 clamp(34px, 4.4vw, 60px)/1.02 var(--display); max-width: 9ch; margin: 0; position: relative; letter-spacing: -0.02em; }
+.login .art svg { position: absolute; width: 74%; max-width: 520px; }
+.login form { align-self: center; justify-self: center; width: min(360px, 100% - 32px); display: flex; flex-direction: column; gap: 14px; }
+.login form h1 { font-size: 26px; }
+.login label { font-size: 13px; font-weight: 500; display: flex; flex-direction: column; gap: 6px; }
+.login input { border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-m); padding: 10px 12px; }
+.login .alt { font-size: 13px; color: var(--muted); }
+.login .back { position: absolute; top: 16px; right: 16px; }
+
+/* ---------- Review notes overlay (for the design discussion, not product UI) ---------- */
+.notes { position: fixed; right: 16px; bottom: 16px; width: 300px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-m); padding: 12px 14px; font-size: 12.5px; box-shadow: 0 10px 30px rgba(33,21,62,.15); z-index: 20; }
+.notes summary { font-weight: 600; cursor: pointer; }
+.notes ul { padding-left: 18px; margin: 8px 0 0; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1100px) {
+  .cols { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; min-height: 100vh; }
+  .rail { flex-direction: row; align-items: center; padding: 10px 16px; gap: 10px; overflow-x: auto; }
+  .rail .group-projects, .rail .me span, .rail h2 { display: none; }
+  .rail nav { display: flex; gap: 4px; }
+  .rail nav button { width: auto; white-space: nowrap; }
+  .rail .me { margin: 0 0 0 auto; border: 0; padding: 0; }
+  .bar { padding: 12px 16px; }
+  .search { min-width: 0; flex: 1 1 100%; order: 5; }
+  .inbox { grid-template-columns: 1fr; }
+  .list { border-right: 0; max-height: 46vh; }
+  .detail { padding: 20px 16px 40px; }
+  .detail header { flex-direction: column; }
+  .detail header .actions { margin-left: 0; }
+  .board { padding: 16px; }
+  .settings { grid-template-columns: 1fr; }
+  .settings nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .pane { padding: 20px 16px 40px; }
+  .login { grid-template-columns: 1fr; grid-template-rows: 200px 1fr; }
+  .notes { display: none; }
+  .table-wrap { overflow-x: auto; }
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ============ Rail ============ -->
+  <aside class="rail">
+    <a class="brand" href="#"><img src="../../brand/svg/icons/icon-primary-dark.svg" alt="">FixThisPlz</a>
+
+    <div>
+      <h2>Triage</h2>
+      <nav aria-label="Main">
+        <button data-go="inbox" aria-current="page">Inbox <span class="count">4</span></button>
+        <button data-go="board">Board</button>
+        <button data-go="settings">Settings</button>
+      </nav>
+    </div>
+
+    <div class="group-projects">
+      <h2>Projects</h2>
+      <button class="proj"><span class="dot" style="background:#FF7B22"></span>Boulangerie Martin <span class="count">3</span></button>
+      <button class="proj"><span class="dot" style="background:#0BC75B"></span>Atelier Nord shop <span class="count">1</span></button>
+      <button class="proj"><span class="dot" style="background:#B696FF"></span>Docs site <span class="count quiet">0</span></button>
+    </div>
+
+    <div class="me">
+      <span class="avatar" style="background:#6825D5">DL</span>
+      <span>David</span>
+      <button class="theme" id="theme" aria-label="Switch theme">Dark</button>
+    </div>
+  </aside>
+
+  <!-- ============ Main ============ -->
+  <main class="main">
+    <div class="bar">
+      <h1 id="title">Inbox</h1>
+      <div class="seg" role="group" aria-label="Scope" id="scope">
+        <button aria-pressed="true">All projects</button>
+        <button aria-pressed="false">Assigned to me</button>
+      </div>
+      <span class="grow"></span>
+      <label class="search"><span class="sr">Search reports</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input placeholder="Search descriptions, pages, e-mails">
+      </label>
+      <button class="btn" data-login>Log out</button>
+    </div>
+
+    <!-- ===== Inbox ===== -->
+    <section class="screen on" data-screen="inbox" aria-label="Inbox">
+      <div class="inbox">
+        <div class="list" role="listbox" aria-label="Reports">
+          <div class="filters">
+            <button class="chip" aria-pressed="true">To triage · 4</button>
+            <button class="chip" aria-pressed="false">Open · 9</button>
+            <button class="chip" aria-pressed="false">Done</button>
+            <button class="chip" aria-pressed="false">Critical</button>
+          </div>
+
+          <div class="row is-new" role="option" aria-selected="true" tabindex="0">
+            <span class="unread" aria-label="New"></span>
+            <span class="title">The Pay button does nothing on my phone</span>
+            <span class="num">#128</span>
+            <span class="meta"><span class="st new">New</span><span>Boulangerie Martin</span><span>/checkout</span><span>12 min ago</span></span>
+          </div>
+          <div class="row is-new" role="option" aria-selected="false" tabindex="-1">
+            <span class="unread" aria-label="New"></span>
+            <span class="title">Price on the croissant box shows €0,00</span>
+            <span class="num">#127</span>
+            <span class="meta"><span class="st new">New</span><span>Boulangerie Martin</span><span>/shop/box-6</span><span>1 h ago</span></span>
+          </div>
+          <div class="row is-new" role="option" aria-selected="false" tabindex="-1">
+            <span class="unread" aria-label="New"></span>
+            <span class="title">I can't find where to change my delivery address</span>
+            <span class="num">#126</span>
+            <span class="meta"><span class="st new">New</span><span>Atelier Nord shop</span><span>/account</span><span>3 h ago</span></span>
+          </div>
+          <div class="row" role="option" aria-selected="false" tabindex="-1">
+            <span></span>
+            <span class="title">The opening hours are wrong for Sunday</span>
+            <span class="num">#125</span>
+            <span class="meta"><span class="st seen">Seen</span><span>Boulangerie Martin</span><span>/contact</span><span>yesterday</span></span>
+          </div>
+          <div class="row" role="option" aria-selected="false" tabindex="-1">
+            <span></span>
+            <span class="title">Menu overlaps the logo on iPad</span>
+            <span class="num">#121</span>
+            <span class="meta"><span class="st confirmed">Confirmed</span><span class="pri high">High</span><span>Atelier Nord shop</span><span>2 days ago</span></span>
+          </div>
+          <div class="row" role="option" aria-selected="false" tabindex="-1">
+            <span></span>
+            <span class="title">Search returns nothing for "pain au chocolat"</span>
+            <span class="num">#118</span>
+            <span class="meta"><span class="st progress">In progress</span><span>Boulangerie Martin</span><span>Inès</span><span>4 days ago</span></span>
+          </div>
+          <div class="row" role="option" aria-selected="false" tabindex="-1">
+            <span></span>
+            <span class="title">Broken link in the install guide</span>
+            <span class="num">#112</span>
+            <span class="meta"><span class="st fixed">Fixed</span><span>Docs site</span><span>last week</span></span>
+          </div>
+        </div>
+
+        <!-- Report detail -->
+        <article class="detail" aria-labelledby="r-title">
+          <header>
+            <div>
+              <div class="byline"><span class="dot" style="background:#FF7B22;display:inline-block;margin-right:6px"></span>Boulangerie Martin · #128</div>
+              <h2 id="r-title">The Pay button does nothing on my phone</h2>
+            </div>
+            <div class="actions">
+              <button class="btn">Mark duplicate</button>
+              <button class="btn primary">Confirm</button>
+            </div>
+          </header>
+
+          <p class="quote">“I tap Pay and nothing happens, tried three times. On my laptop it works.”</p>
+          <p class="byline">From claire.d@…fr, 12 minutes ago. Seen by you just now.</p>
+
+          <div class="track" aria-label="Triage progress">
+            <button class="done"><span class="pip"></span>New</button><span class="link done"></span>
+            <button class="here" aria-current="step"><span class="pip"></span>Seen</button><span class="link"></span>
+            <button><span class="pip"></span>Confirmed</button><span class="link"></span>
+            <button><span class="pip"></span>In progress</button><span class="link"></span>
+            <button><span class="pip"></span>Fixed</button>
+            <span class="ends"><button>Won't fix</button><button>Duplicate</button></span>
+          </div>
+
+          <figure class="shot" style="margin-left:0;margin-right:0">
+            <span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>
+            <div class="page" role="img" aria-label="Screenshot of the checkout page with the Pay button circled in red">
+              <div class="nav"><span>Boulangerie Martin</span><span style="font-weight:400;color:#8A83A0">Cart (2)</span></div>
+              <div class="body">
+                <div>
+                  <div class="ph" style="width:40%;height:13px;background:#D9D4E6"></div>
+                  <div class="ph" style="width:90%"></div><div class="ph" style="width:75%"></div>
+                  <div class="ph" style="width:82%;margin-top:18px"></div>
+                  <div class="blur" style="border:1px solid #ECE9F2;border-radius:6px;padding:10px;margin-top:10px">4970 1012 3456 7890 · 09/28</div>
+                </div>
+                <div class="card">
+                  <div class="ph" style="width:55%"></div><div class="ph" style="width:70%"></div>
+                  <div class="total"><span>Total</span><span>€14,60</span></div>
+                  <button class="pay" tabindex="-1">Pay</button>
+                </div>
+              </div>
+              <svg class="annot" viewBox="0 0 640 360" preserveAspectRatio="none" aria-hidden="true">
+                <path class="draw" d="M400 160 C 380 140, 430 128, 520 130 C 620 133, 645 160, 615 188 C 585 212, 440 214, 392 196 C 362 184, 370 160, 420 150 L 432 146"/>
+                <path d="M318 262 L 378 212"/><path d="M362 210 L 380 210 L 378 228"/>
+              </svg>
+            </div>
+            <figcaption><span>Annotated by the reporter</span><span>Card field masked before upload</span><a href="#">Open full size</a></figcaption>
+          </figure>
+
+          <dl class="facts">
+            <div><dt>Page</dt><dd><a href="#">boulangerie-martin.fr/checkout</a></dd></div>
+            <div><dt>Element</dt><dd>button “Pay” · <code>form.checkout &gt; button</code></dd></div>
+            <div><dt>Browser</dt><dd>Safari 18 on iOS 18</dd></div>
+            <div><dt>Viewport</dt><dd>390 × 844, touch</dd></div>
+            <div><dt>Language, time zone</dt><dd>fr-FR, Europe/Paris</dd></div>
+            <div><dt>Site data</dt><dd>plan: guest · cart: 2 items</dd></div>
+          </dl>
+
+          <div class="cols">
+            <div>
+              <h3>What the browser saw</h3>
+              <ul class="log">
+                <li><span class="lvl">error</span><span>TypeError: undefined is not an object (evaluating 'window.PaymentRequest.prototype')</span></li>
+                <li><span class="lvl net">POST 502</span><span>/api/checkout/intent · 1.8 s</span></li>
+              </ul>
+
+              <h3>Activity</h3>
+              <ol class="timeline">
+                <li><span class="when">12 min ago</span><br>Reported from the checkout page</li>
+                <li><span class="when">Just now</span><br>You opened it: New → Seen</li>
+                <li class="note"><span class="when">Internal note, not sent to the reporter</span><div class="note-body">Same 502 as #104 last month? Check the payment provider's Safari fallback.</div></li>
+              </ol>
+              <div class="composer">
+                <label class="sr" for="note">Add an internal note</label>
+                <textarea id="note" placeholder="Add an internal note for the team"></textarea>
+                <p class="hint">Only your team sees notes.</p>
+                <button class="btn">Add note</button>
+              </div>
+            </div>
+
+            <aside class="side" aria-label="Report properties">
+              <dl>
+                <div class="field"><dt>Status</dt><dd><span class="st seen">Seen</span></dd></div>
+                <div class="field"><dt>Priority</dt><dd><select aria-label="Priority"><option>Normal</option><option selected>High</option><option>Critical</option><option>Low</option></select></dd></div>
+                <div class="field"><dt>Assignee</dt><dd><select aria-label="Assignee"><option>Nobody yet</option><option>David</option><option>Inès</option></select></dd></div>
+                <div class="field"><dt>Received</dt><dd>24 Nov 2026, 14:02</dd></div>
+              </dl>
+              <p class="tip"><strong>Triage first.</strong> Decide confirmed, won't fix or duplicate before you start fixing, so nothing waits silently in the inbox.</p>
+              <button class="btn danger" style="margin-top:14px">Delete report</button>
+            </aside>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ===== Board ===== -->
+    <section class="screen" data-screen="board" aria-label="Board">
+      <div class="board">
+        <div class="col"><h3><span class="st new">New</span><span class="n">3</span></h3>
+          <div class="ticket high"><p>The Pay button does nothing on my phone</p><div class="meta"><span>#128 · Martin</span></div></div>
+          <div class="ticket"><p>Price on the croissant box shows €0,00</p><div class="meta"><span>#127 · Martin</span></div></div>
+          <div class="ticket"><p>I can't find where to change my delivery address</p><div class="meta"><span>#126 · Atelier Nord</span></div></div>
+        </div>
+        <div class="col"><h3><span class="st seen">Seen</span><span class="n">1</span></h3>
+          <div class="ticket"><p>The opening hours are wrong for Sunday</p><div class="meta"><span>#125 · Martin</span></div></div>
+          <div class="drop" aria-hidden="true"></div>
+        </div>
+        <div class="col"><h3><span class="st confirmed">Confirmed</span><span class="n">2</span></h3>
+          <div class="ticket high dragging"><p>Menu overlaps the logo on iPad</p><div class="meta"><span>#121 · Atelier Nord</span><span class="avatar" style="background:#0BC75B">IN</span></div></div>
+          <div class="ticket critical"><p>Order confirmation e-mail never arrives</p><div class="meta"><span>#119 · Martin</span><span class="avatar" style="background:#6825D5">DL</span></div></div>
+        </div>
+        <div class="col"><h3><span class="st progress">In progress</span><span class="n">1</span></h3>
+          <div class="ticket"><p>Search returns nothing for "pain au chocolat"</p><div class="meta"><span>#118 · Martin</span><span class="avatar" style="background:#0BC75B">IN</span></div></div>
+        </div>
+        <div class="col"><h3><span class="st fixed">Fixed</span><span class="n">23</span></h3>
+          <div class="ticket"><p>Broken link in the install guide</p><div class="meta"><span>#112 · Docs</span><span class="avatar" style="background:#6825D5">DL</span></div></div>
+          <div class="ticket"><p>Footer phone number is the old one</p><div class="meta"><span>#109 · Martin</span><span class="avatar" style="background:#0BC75B">IN</span></div></div>
+          <button class="more">Show 21 more</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Settings ===== -->
+    <section class="screen" data-screen="settings" aria-label="Settings">
+      <div class="settings">
+        <nav aria-label="Settings sections">
+          <button aria-current="true">Projects</button>
+          <button>Team</button>
+          <button>Statuses and priorities</button>
+          <button>Notifications</button>
+          <button>Retention</button>
+          <button>E-mail delivery</button>
+        </nav>
+        <div class="pane">
+          <h2>Boulangerie Martin</h2>
+          <p>One project per site. Reports from this site land here, and only the addresses below can send them.</p>
+
+          <section>
+            <h3>Add the widget to the site</h3>
+            <div class="key"><span>pk_live_8fK2mQ9vX4tR7wLz</span><button class="btn">Copy</button><button class="btn">Replace key</button></div>
+            <p class="muted" style="font-size:12px;margin:6px 0 12px">This key is public: it sits in the page source. The address list and the rate limit are what protect it.</p>
+            <pre class="snippet"><span class="a">&lt;script</span> src=<span class="s">"https://bugs.example.com/widget.js"</span>
+        data-project=<span class="s">"pk_live_8fK2mQ9vX4tR7wLz"</span> defer<span class="a">&gt;&lt;/script&gt;</span></pre>
+          </section>
+
+          <section>
+            <h3>Sites allowed to send reports</h3>
+            <div class="origins"><span class="origin">https://boulangerie-martin.fr</span><span class="origin">https://www.boulangerie-martin.fr</span><span class="origin">https://staging.boulangerie-martin.fr</span><button class="btn">Add address</button></div>
+          </section>
+
+          <section>
+            <h3>Who works on this project</h3>
+            <div class="table-wrap">
+            <table>
+              <thead><tr><th>Person</th><th>Role</th><th>Gets e-mails for</th><th></th></tr></thead>
+              <tbody>
+                <tr><td><span style="display:flex;align-items:center;gap:10px"><span class="avatar" style="background:#6825D5">DL</span>David</span></td><td><span class="role admin">Admin</span></td><td>New reports, assigned to me</td><td><button class="btn">Edit</button></td></tr>
+                <tr><td><span style="display:flex;align-items:center;gap:10px"><span class="avatar" style="background:#0BC75B">IN</span>Inès</span></td><td><span class="role">Member</span></td><td>Assigned to me</td><td><button class="btn">Edit</button></td></tr>
+                <tr><td><span class="muted">marc@atelier-nord.fr</span></td><td><span class="role">Member</span></td><td class="muted">Invitation sent, expires in 6 days</td><td><button class="btn">Resend</button></td></tr>
+              </tbody>
+            </table>
+            </div>
+            <button class="btn primary" style="margin-top:12px">Invite someone</button>
+          </section>
+
+          <section>
+            <h3>Delete this project</h3>
+            <p class="muted" style="margin:0 0 10px">Deletes its 41 reports and screenshots. This can't be undone.</p>
+            <button class="btn danger">Delete project</button>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ Login ============ -->
+<div class="login" id="login" role="dialog" aria-label="Log in">
+  <div class="art">
+    <svg viewBox="0 0 400 300" aria-hidden="true">
+      <path d="M10 60 V10 H60 M340 10 H390 V60 M390 240 V290 H340 M60 290 H10 V240" fill="none" stroke="#B696FF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <p>Fix this, plz.</p>
+  </div>
+  <form onsubmit="event.preventDefault();document.getElementById('login').classList.remove('on')">
+    <h1>Log in to your hub</h1>
+    <label>E-mail<input type="email" autocomplete="username" value="david@example.com"></label>
+    <label>Password<input type="password" autocomplete="current-password" value="••••••••••••"></label>
+    <button class="btn primary" type="submit">Log in</button>
+    <p class="alt"><a href="#">Send me a sign-in link instead</a> · <a href="#">Forgot password</a></p>
+  </form>
+  <button class="btn back" onclick="document.getElementById('login').classList.remove('on')">Back to the mockup</button>
+</div>
+
+<details class="notes">
+  <summary>Design notes (for our review)</summary>
+  <ul>
+    <li>The brand's four capture corners are the one recurring motif: the selected report, the screenshot frame, the login art.</li>
+    <li>The screenshot is the hero of a report; the red annotation draws itself once when it opens.</li>
+    <li>Status reads as a track, so you see where a report is in the flow, not just a coloured label.</li>
+    <li>Dense rows, not cards, in the list; cards only on the board, where they are moved.</li>
+    <li>Click Board, Settings, Log out, and the theme button.</li>
+  </ul>
+</details>
+
+<script>
+  const titles = { inbox: "Inbox", board: "Board", settings: "Settings" };
+  document.querySelectorAll("[data-go]").forEach((button) => button.addEventListener("click", () => {
+    const target = button.dataset.go;
+    document.querySelectorAll("[data-go]").forEach((b) => b.removeAttribute("aria-current"));
+    button.setAttribute("aria-current", "page");
+    document.querySelectorAll("[data-screen]").forEach((s) => s.classList.toggle("on", s.dataset.screen === target));
+    document.getElementById("title").textContent = titles[target];
+    document.getElementById("scope").hidden = target === "settings";
+  }));
+  document.querySelectorAll(".row").forEach((row) => row.addEventListener("click", () => {
+    document.querySelectorAll(".row").forEach((r) => r.setAttribute("aria-selected", "false"));
+    row.setAttribute("aria-selected", "true");
+  }));
+  document.querySelectorAll("[data-login]").forEach((b) => b.addEventListener("click", () => document.getElementById("login").classList.add("on")));
+  const root = document.documentElement;
+  const themeButton = document.getElementById("theme");
+  const isDark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const label = () => { themeButton.textContent = isDark() ? "Light" : "Dark"; };
+  themeButton.addEventListener("click", () => { root.dataset.theme = isDark() ? "light" : "dark"; label(); });
+  label();
+</script>
+</body>
+</html>
