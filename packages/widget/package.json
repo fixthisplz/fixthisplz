@@ -44,7 +44,7 @@
 		"size": "size-limit"
 	},
 	"dependencies": {
-		"@fixthisplz/schema": "workspace:*",
+		"@fixthisplz/schema": "workspace:^",
 		"modern-screenshot": "4.7.0"
 	},
 	"devDependencies": {

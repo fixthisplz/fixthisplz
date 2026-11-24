@@ -46,7 +46,7 @@ CI runs them on Node 22 and 24, and the end-to-end tests in a job of their own (
 
 **Size budgets.** The widget's entry chunk must stay under 10 kB gzipped; each other chunk has a budget in [`packages/widget/.size-limit.js`](packages/widget/.size-limit.js). Raising one is a decision: say why in the pull request.
 
-**Changesets.** If your pull request changes a published package, run `pnpm changeset`, pick the packages and the bump (patch, minor, major), and describe the change for the changelog. Commit the generated file in `.changeset/` with your pull request.
+**Changesets.** If your pull request changes a published package, run `pnpm changeset`, pick the packages and the bump (patch, minor, major), and describe the change for the changelog. Commit the generated file in `.changeset/` with your pull request. How the maintainers turn changesets into npm releases is in [RELEASING.md](RELEASING.md).
 
 **Catalogue first.** Before adding a helper, constant, component or token, read [`CATALOGUE.md`](CATALOGUE.md) and the catalogue of the package you work in, then grep. Reuse what exists; when you add something reusable, add its catalogue entry in the same pull request. `pnpm check:catalogue` fails when a public export is missing.
 

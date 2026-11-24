@@ -3,7 +3,7 @@
 	"baseBranch": "main",
 	"access": "public",
 	"format": "auto",
-	"changelog": "@changesets/cli/changelog",
+	"changelog": ["@changesets/changelog-github", { "repo": "fixthisplz/fixthisplz" }],
 	"commit": false,
 	"ignore": [],
 	"fixed": [],
