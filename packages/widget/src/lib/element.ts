@@ -1,7 +1,7 @@
 /* Describes the element a visitor designated (spec 5.1 / 5.2). Never reads a field value: only tag, role,
  * accessible name and visible text outside fields, editable regions and sensitive subtrees. */
 
-import { truncate } from "./redact.js";
+import { truncate } from "@fixthisplz/schema";
 import { closestAny, FIELD_TAGS, isEditable, matchesAny, sensitiveList } from "./sensitive.js";
 
 export interface ElementRect {

@@ -1,10 +1,11 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_MASKED_PARAMS } from "@fixthisplz/schema";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { DATABASE_FILE, isDatabaseReady, openDatabase } from "../src/server/db/database.js";
-import { settings } from "../src/server/db/schema/index.js";
-import { migrationsFolder, tempDataDir, testDatabase } from "./helpers.js";
+import { projects, settings } from "../src/server/db/schema/index.js";
+import { migrationsFolder, migrationsUpTo, tempDataDir, testDatabase } from "./helpers.js";
 
 const tablesOf = (sqlite: Database.Database) =>
 	sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").pluck().all() as string[];
@@ -84,6 +85,22 @@ describe("openDatabase", () => {
 		openDatabase(dataDir, migrationsFolder).$client.close();
 
 		expect(backupsOf(dataDir)).toEqual([]);
+	});
+});
+
+describe("migration 0004_masking", () => {
+	it("gives the projects of a Hub 3 database masking on, with the suggested words", () => {
+		const dataDir = tempDataDir();
+		const before = openDatabase(dataDir, migrationsUpTo("0003_reports"));
+		before.$client.prepare("INSERT INTO projects (name, color, public_key) VALUES ('Shop', 'purple', 'pk_shop')").run();
+		before.$client.close();
+
+		const db = openDatabase(dataDir, migrationsFolder);
+
+		expect(db.select({ enabled: projects.maskingEnabled, keys: projects.maskedParams }).from(projects).all()).toEqual([
+			{ enabled: true, keys: [...DEFAULT_MASKED_PARAMS] },
+		]);
+		db.$client.close();
 	});
 });
 

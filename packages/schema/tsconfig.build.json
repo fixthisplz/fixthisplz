@@ -1,6 +1,8 @@
 {
 	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
+		// DOM for TextDecoder only (masking.ts): a global of browsers, Node and the other runtimes alike.
+		"lib": ["ES2024", "DOM"],
 		"rootDir": "src",
 		"outDir": "dist",
 		"emitDeclarationOnly": true,

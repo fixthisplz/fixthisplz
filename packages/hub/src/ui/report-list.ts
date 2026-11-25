@@ -1,0 +1,103 @@
+import { type ReportSort, reportSorts } from "../shared/inbox.js";
+
+/**
+ * The reports list's filters, kept in the address: one project, any of several statuses, one priority, the days
+ * of creation (`YYYY-MM-DD`, both included), and the order. Null or empty means not filtered.
+ */
+export interface ListFilters {
+	project: number | null;
+	statuses: string[];
+	priority: string | null;
+	sort: ReportSort;
+	from: string | null;
+	to: string | null;
+}
+
+export const NO_LIST_FILTERS: ListFilters = {
+	project: null,
+	statuses: [],
+	priority: null,
+	sort: "newest",
+	from: null,
+	to: null,
+};
+
+// The longest status or priority key the API accepts.
+const MAX_KEY_LENGTH = 100;
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Local midnight of a `YYYY-MM-DD` day, `days` later; undefined when it is no such day (`2026-02-30`). */
+function localMidnight(day: string, days = 0): Date | undefined {
+	const [, year, month, date] = DAY.exec(day)?.map(Number) ?? [];
+	if (year === undefined || month === undefined || date === undefined) return undefined;
+	const midnight = localDay(year, month - 1, date);
+	if (midnight.getMonth() !== month - 1 || midnight.getDate() !== date) return undefined;
+	return localDay(year, month - 1, date + days);
+}
+
+// `new Date(year, …)` reads the years 0 to 99 as 1900 to 1999; `setFullYear()` does not.
+function localDay(year: number, monthIndex: number, date: number): Date {
+	const day = new Date(2000, 0, 1);
+	day.setFullYear(year, monthIndex, date);
+	return day;
+}
+
+const keyOrNull = (value: string | null) =>
+	value !== null && value !== "" && value.length <= MAX_KEY_LENGTH ? value : null;
+const dayOrNull = (value: string | null) => (value !== null && localMidnight(value) ? value : null);
+
+/** The filters an address asks for; a value the list cannot use counts as not set. */
+export function parseListFilters(search: URLSearchParams): ListFilters {
+	const project = Number(search.get("project"));
+	const sort = search.get("sort");
+	const statuses = search.getAll("status").flatMap((value) => keyOrNull(value) ?? []);
+	return {
+		project: Number.isSafeInteger(project) && project > 0 ? project : null,
+		statuses: [...new Set(statuses)],
+		priority: keyOrNull(search.get("priority")),
+		sort: reportSorts.find((key) => key === sort) ?? "newest",
+		from: dayOrNull(search.get("from")),
+		to: dayOrNull(search.get("to")),
+	};
+}
+
+/** The address query of a set of filters, `""` when none is set and the order is the default one. */
+export function listSearch(filters: ListFilters): string {
+	const search = new URLSearchParams();
+	if (filters.project !== null) search.set("project", String(filters.project));
+	for (const status of filters.statuses) search.append("status", status);
+	if (filters.priority !== null) search.set("priority", filters.priority);
+	if (filters.from !== null) search.set("from", filters.from);
+	if (filters.to !== null) search.set("to", filters.to);
+	if (filters.sort !== NO_LIST_FILTERS.sort) search.set("sort", filters.sort);
+	const query = search.toString();
+	return query ? `?${query}` : "";
+}
+
+/**
+ * The API path of a page of the list, after `cursor` when given. The days become date-times at the browser's local
+ * midnight, the last day included (`to` is the next day's midnight, which the API excludes).
+ */
+export function listReportsPath(filters: ListFilters, cursor: string | null): string {
+	const search = new URLSearchParams({ sort: filters.sort });
+	if (filters.project !== null) search.set("project", String(filters.project));
+	for (const status of filters.statuses) search.append("status", status);
+	if (filters.priority !== null) search.set("priority", filters.priority);
+	const from = filters.from === null ? undefined : localMidnight(filters.from);
+	const to = filters.to === null ? undefined : localMidnight(filters.to, 1);
+	if (from) search.set("from", from.toISOString());
+	if (to) search.set("to", to.toISOString());
+	if (cursor !== null) search.set("cursor", cursor);
+	return `/reports?${search}`;
+}
+
+/** Whether any filter narrows the list (the order does not). */
+export function isListFiltered(filters: ListFilters): boolean {
+	const { project, statuses, priority, from, to } = filters;
+	return project !== null || statuses.length > 0 || priority !== null || from !== null || to !== null;
+}
+
+/** The chosen statuses with this one added, or removed when it was chosen. */
+export function toggleStatus(statuses: string[], status: string): string[] {
+	return statuses.includes(status) ? statuses.filter((key) => key !== status) : [...statuses, status];
+}

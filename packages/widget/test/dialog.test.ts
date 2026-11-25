@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The report dialog (spec 6.7): validation, submit and error mapping, in a real DOM (a shadow root, a form).
 import assert from "node:assert/strict";
+import type { MaskingSettings } from "@fixthisplz/schema";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import type { CaptchaOptions } from "../src/index.js";
 import { openDialog } from "../src/lib/dialog.js";
@@ -27,6 +28,7 @@ function dialog(
 	options: Partial<FixThisPlzOptions> = {},
 	element: Element | null = null,
 	unsent: { description: string; email: string } | null = null,
+	masking?: MaskingSettings,
 ) {
 	const onSubmit = vi.fn(async () => ({ number: "#42" }));
 	const host = document.createElement("fixthisplz-widget");
@@ -35,7 +37,16 @@ function dialog(
 	const config = resolveOptions({ onSubmit, ...options } as FixThisPlzOptions, "https://site.test/");
 	const onClose = vi.fn();
 	const diagnostics = { console: [{ level: "error", message: "Boom", at: "2026-11-24T10:00:00.000Z" }], network: [] };
-	const handle = openDialog({ config, t, ui, diagnostics, element, unsent, onClose });
+	const handle = openDialog({
+		config,
+		t,
+		ui,
+		diagnostics,
+		masking: masking ?? config.masking,
+		element,
+		unsent,
+		onClose,
+	});
 	const $ = <T extends Element | null>(selector: string) => ui.querySelector(selector) as T;
 	const form = {
 		description: $<HTMLTextAreaElement>(".fixthisplz-textarea"),
@@ -103,7 +114,7 @@ test("submit hands the typed submission to onSubmit once, then shows the number"
 	assert.equal(submission.reporterEmail, "jane@example.test");
 	assert.equal(submission.screenshot, undefined, "no screenshot was taken");
 	const context = submission.context as Record<string, unknown>;
-	assert.equal(context.url, "https://site.test/shop?order=…", "the URL is redacted");
+	assert.equal(context.url, "https://site.test/shop?order=42", "an unlisted parameter stays readable");
 	assert.deepEqual(context.metadata, { app: "2.3.1" });
 	assert.equal((context.element as { tag: string }).tag, "button");
 	assert.equal((context.console as unknown[]).length, 1);
@@ -125,6 +136,21 @@ test("a callback that throws shows the generic error with the downloads, and the
 	send();
 	await vi.waitFor(() => assert.equal(form.success.textContent, "Report #42 sent."));
 	assert.equal(onSubmit.mock.calls.length, 2);
+});
+
+test("the preview and the submission use the masking setting the dialog was given", async () => {
+	setUrl("https://site.test/shop?token=abc&order=42");
+	const masked = dialog();
+	assert.match(masked.ui.querySelector(".fixthisplz-context-json")?.textContent ?? "", /token=…&order=42/);
+	document.body.replaceChildren();
+
+	const { ui, onSubmit, form, send } = dialog({}, null, null, { enabled: false, keys: [] });
+	assert.match(ui.querySelector(".fixthisplz-context-json")?.textContent ?? "", /token=abc&order=42/);
+	form.description.value = "Broken";
+	send();
+	await vi.waitFor(() => assert.equal(onSubmit.mock.calls.length, 1));
+	const [submission] = onSubmit.mock.calls[0] as unknown as [{ context: { url: string } }];
+	assert.equal(submission.context.url, "https://site.test/shop?token=abc&order=42");
 });
 
 /** A fetch answering with status and body; records the requests. */

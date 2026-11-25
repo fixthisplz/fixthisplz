@@ -1,3 +1,4 @@
+import { DEFAULT_MASKED_PARAMS } from "@fixthisplz/schema";
 import { sql } from "drizzle-orm";
 import { check, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { projectColors } from "../../../shared/project-colors.js";
@@ -5,6 +6,8 @@ import { projectColors } from "../../../shared/project-colors.js";
 /**
  * One site or app (spec §8). The previous public key keeps working until its expiry after a replacement; both are
  * set or both are empty. Ids are never reused (AUTOINCREMENT), so an id kept elsewhere never points at a newer project.
+ * The masking setting (on by default, with the suggested words) is what the widget applies before sending and the hub
+ * again on reception; no CHECK on it (SQLite cannot add one without rebuilding the table): `maskingSchema` validates.
  */
 export const projects = sqliteTable(
 	"projects",
@@ -19,6 +22,11 @@ export const projects = sqliteTable(
 			.default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
 			.notNull(),
 		archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+		maskingEnabled: integer("masking_enabled", { mode: "boolean" }).default(true).notNull(),
+		maskedParams: text("masked_params", { mode: "json" })
+			.$type<string[]>()
+			.default([...DEFAULT_MASKED_PARAMS])
+			.notNull(),
 	},
 	(table) => [
 		check(

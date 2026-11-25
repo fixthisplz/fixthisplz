@@ -1,6 +1,35 @@
+import { limits, normalizeMaskedParam } from "@fixthisplz/schema";
 import { z } from "zod";
 import { rightsSchema } from "./access.js";
 import { projectColors } from "./project-colors.js";
+
+/** A word of a masking setting, as `normalizeMaskedParam()` keeps it (trimmed, lowercased). */
+const maskedParamSchema = z
+	.string()
+	.describe("A word: a query parameter whose name contains it is masked")
+	.transform((name, context) => {
+		const normalized = normalizeMaskedParam(name);
+		if (normalized === null) {
+			context.addIssue({
+				code: "custom",
+				message: `1 to ${limits.maskedParamLength} characters, without spaces or & = # ?`,
+			});
+			return z.NEVER;
+		}
+		return normalized;
+	});
+
+/**
+ * A project's masking setting as a PATCH sends it: on or off, and at most `limits.maskedParams` words, each
+ * normalised, the repeated ones dropped (first order kept).
+ */
+export const maskingSchema = z.object({
+	enabled: z.boolean().describe("Off: nothing is masked, by the widget or the hub"),
+	keys: z
+		.array(maskedParamSchema)
+		.max(limits.maskedParams)
+		.transform((keys) => [...new Set(keys)]),
+});
 
 /** A project as the management API answers it, with the caller's own rights on it. */
 export const projectSchema = z.object({
@@ -18,10 +47,14 @@ export const projectSchema = z.object({
 			publicKey: z.string(),
 			/** The URL the widget's `endpoint` option takes. */
 			endpoint: z.string(),
+			/** The URL the widget's `settingsUrl` option takes: where it reads the masking setting. */
+			settingsUrl: z.string(),
 			/** Until when the replaced key still works, or null when no replaced key does. */
 			previousKeyExpiresAt: z.string().nullable(),
 		})
 		.nullable(),
+	/** What the widget and the hub mask in the project's reports; null unless the caller can read its settings. */
+	masking: z.object({ enabled: z.boolean(), keys: z.array(z.string()) }).nullable(),
 });
 
 export type Project = z.infer<typeof projectSchema>;

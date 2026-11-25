@@ -6,6 +6,8 @@
 		<meta name="color-scheme" content="light dark" />
 		<link rel="icon" href="../../../../brand/web/favicon.svg" type="image/svg+xml" />
 		<title>FixThisPlz</title>
+		<!-- react-aria skips the <style> it would inject for its pressables, which the CSP blocks; styles.css has its rule. -->
+		<template id="react-aria-pressable-style"></template>
 	</head>
 	<body>
 		<div id="root"></div>

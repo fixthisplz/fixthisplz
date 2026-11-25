@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DEFAULT_MASKED_PARAMS, limits } from "@fixthisplz/schema";
 import { test } from "vitest";
 import { resolveOptions } from "../src/options.js";
 
@@ -108,4 +109,33 @@ test("defaults mirror the plugin's", () => {
 	assert.deepEqual(config.sensitiveSelectors, []);
 	assert.equal(config.captcha, undefined);
 	assert.equal(config.metadata, undefined);
+	assert.deepEqual(config.masking, { enabled: true, keys: DEFAULT_MASKED_PARAMS });
+	assert.equal(config.settingsUrl, undefined);
+});
+
+test("masking is false or an object of parameter names, normalized and checked", () => {
+	assert.deepEqual(resolve({ onSubmit, masking: false }).masking, { enabled: false, keys: [] });
+	assert.deepEqual(resolve({ onSubmit, masking: {} }).masking, { enabled: true, keys: DEFAULT_MASKED_PARAMS });
+	assert.deepEqual(resolve({ onSubmit, masking: { keys: [" Order ", "token", "order"] } }).masking, {
+		enabled: true,
+		keys: ["order", "token"],
+	});
+	assert.deepEqual(resolve({ onSubmit, masking: { keys: [] } }).masking, { enabled: true, keys: [] });
+	rejects({ onSubmit, masking: true }, /`masking` must be an object/);
+	rejects({ onSubmit, masking: { words: [] } }, /unknown option `masking.words`/);
+	rejects({ onSubmit, masking: { keys: "token" } }, /`masking.keys` must be an array of parameter names/);
+	rejects({ onSubmit, masking: { keys: ["a b"] } }, /`masking.keys` must be an array of parameter names/);
+	const many = Array.from({ length: limits.maskedParams + 1 }, (_, i) => `k${i}`);
+	rejects({ onSubmit, masking: { keys: many } }, /`masking.keys` has more than 50 names/);
+});
+
+test("settingsUrl is resolved once against the page's base URL, like endpoint", () => {
+	const settingsUrl = (url: string) => resolve({ endpoint, settingsUrl: url }).settingsUrl;
+	assert.equal(
+		settingsUrl("/api/v1/projects/k/widget-settings"),
+		"https://example.test/api/v1/projects/k/widget-settings",
+	);
+	assert.equal(resolve({ onSubmit, settingsUrl: "settings" }).settingsUrl, "https://example.test/app/settings");
+	rejects({ endpoint, settingsUrl: 1 }, /`settingsUrl` must be a valid URL/);
+	rejects({ endpoint, settingsUrl: "http://[::1" }, /`settingsUrl` must be a valid URL/);
 });

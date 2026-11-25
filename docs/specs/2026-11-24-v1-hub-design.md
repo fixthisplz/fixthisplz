@@ -26,7 +26,7 @@
 - Projects: public key, allowed addresses, members (§8).
 - Tracker: inbox, list, board, report page, statuses and priorities, assignee, notes, history, bulk actions, CSV export (§9).
 - Notifications: e-mail and webhooks (generic signed JSON, Slack, Discord, Teams) through a retried job queue (§10).
-- Privacy: masking stays in the widget; reporter e-mail encrypted at rest; retention and purge; export and erasure of one reporter's data (§11).
+- Privacy: a per-project masking rule (on by default: the values of URL parameters whose names contain a listed word, e-mail addresses and tokens), applied by the widget before sending and again by the hub on reception; reporter e-mail encrypted at rest; retention and purge; export and erasure of one reporter's data (§11).
 - Management API v1 with OpenAPI documentation, used by the dashboard itself (§7.2).
 - Docker image, health checks, backups (§12).
 
@@ -100,7 +100,9 @@ Better Auth owns `user`, `session`, `account`, `verification`, `apikey` and `two
 
 ```sql
 user            -- Better Auth's, plus: role TEXT NOT NULL ('admin' | 'member')
-projects        (id, name, color, public_key UNIQUE, created_at, archived_at)
+projects        (id, name, color, public_key UNIQUE, created_at, archived_at,
+                 masking_enabled INTEGER NOT NULL DEFAULT 1,        -- 0: nothing masked, by the widget or the hub
+                 masked_params TEXT NOT NULL DEFAULT '[...]')        -- JSON words, the suggested list by default
 project_origins (project_id, origin)                       -- e.g. https://www.example.com
 member_access   (user_id, project_id NULL,                 -- NULL means every project
                  reports, settings, notifications)          -- 'none' | 'read' | 'write'
@@ -200,6 +202,10 @@ A personal key never copies rights: if its owner loses a project, the key follow
 - Success: `201 {"id": 4512, "number": "#128"}`; the `created` events are queued (§10).
 - Captcha codes are not used in V1 (rate limit and honeypot only); the protocol keeps them for a later stage.
 
+- The context is masked again with the project's masking setting (`maskContext()` of `@fixthisplz/schema`) before it is stored, as V0 §5.2 asks of a server: a request made by hand cannot skip it.
+
+`GET /api/v1/projects/{publicKey}/widget-settings`: the project's masking setting, `{ "masking": { "enabled", "keys" } }` (`WidgetSettings` of `report.schema.json`), for the widget's `settingsUrl` option. Same key and `Origin` checks and CORS as the `POST` (no preflight: a simple `GET`; a same-origin page sends no `Origin`, so one with `Sec-Fetch-Site: same-origin` counts as the hub's own origin), `Cache-Control: public, max-age=60` (refusals `no-store`), 60 requests a minute per client address. The widget reads it when a report starts and falls back to its own `masking` option when it cannot (error, refusal, 3 seconds).
+
 Every code comes from `errorCodes`; none is invented.
 
 ### 7.2 Management API
@@ -220,7 +226,7 @@ Errors: `{ "code": "…", "message": "…" }` with codes of the form `hub_*`, li
 
 ## 8. Projects
 
-A project is one site or app: name, colour, public key, allowed addresses, members. The settings page shows the widget snippet with the endpoint already filled. Replacing the key keeps the old one working for 24 hours by default, so the site can be updated without losing reports; the confirmation also offers to stop it at once (a leaked key), and `POST /projects/{id}/key` takes `{ "grace": false }` for that. Only one previous key is kept: replacing again ends the grace of the one before. A project can be archived (stops receiving, stays readable) before deletion.
+A project is one site or app: name, colour, public key, allowed addresses, members. The settings page shows the widget snippet with the endpoint and the settings URL already filled. Its Widget topic also holds the masking setting: a *Mask sensitive data* checkbox (on by default) and the URL parameter names to mask (the suggested `token`, `key`, `secret`, `password`, `session`, `auth`, `code`, `email`; a name matches every parameter that contains it), which can be added, removed or restored; each change is saved at once and reaches the sites within a minute, without redeploying them. Replacing the key keeps the old one working for 24 hours by default, so the site can be updated without losing reports; the confirmation also offers to stop it at once (a leaked key), and `POST /projects/{id}/key` takes `{ "grace": false }` for that. Only one previous key is kept: replacing again ends the grace of the one before. A project can be archived (stops receiving, stays readable) before deletion.
 
 ## 9. Dashboard
 
@@ -278,6 +284,7 @@ E-mails and webhooks are jobs in the `jobs` table, run by a worker inside the se
 ## 11. Privacy and security
 
 - **Reporter e-mail**: encrypted with AES-256-GCM (key derived from `FIXTHISPLZ_SECRET`), with a keyed hash for lookups, as in the plugin. Without the secret, a copy of the database does not reveal e-mails.
+- **Masking**: per project (§8). Enabled, the values of query parameters whose names contain a listed word become `…` in every URL of the context (credentials and fragments dropped, URLs inside texts included; a readable value that carries its own query, such as a return URL in `next=` or `redirect_uri=`, has its listed values masked too), and e-mail addresses, Bearer tokens, JWTs and long tokens in its texts are masked; the other URL values stay readable for debugging. The widget applies it before sending and the hub again on reception. Disabled, nothing is masked. The WordPress plugin keeps masking every query value until its next version.
 - **No IP address** is stored; rate limits keep addresses in memory only.
 - **Retention**: done reports and their screenshots are deleted after N months (setting, default off, as in the plugin), by the daily job.
 - **Reporter's rights**: an admin finds every report of an e-mail (through the hash), exports them as JSON, or erases them.

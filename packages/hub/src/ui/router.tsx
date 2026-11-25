@@ -7,6 +7,7 @@ import { NotFoundPage } from "./pages/NotFoundPage.js";
 import { ProfilePage } from "./pages/ProfilePage.js";
 import { ProjectPage } from "./pages/ProjectPage.js";
 import { ProjectsPage } from "./pages/ProjectsPage.js";
+import { ReportsPage } from "./pages/ReportsPage.js";
 import { SetupPage } from "./pages/SetupPage.js";
 import { SignInPage } from "./pages/SignInPage.js";
 import { TeamPage } from "./pages/TeamPage.js";
@@ -26,7 +27,10 @@ export const router = createBrowserRouter([
 				Component: Shell,
 				children: [
 					{ index: true, element: <Navigate to="/inbox" replace /> },
-					{ path: "inbox", Component: InboxPage },
+					// The open report in the address, beside the list (one component, so the list keeps its state).
+					{ path: "inbox/:reportId?", Component: InboxPage },
+					// Every report, whatever its status: where a triaged one is found again.
+					{ path: "reports/:reportId?", Component: ReportsPage },
 					{ path: "board", Component: BoardPage },
 					{ path: "projects", Component: ProjectsPage },
 					// One route per topic; without one, or with one the caller may not see, the page picks the first.

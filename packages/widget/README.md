@@ -123,8 +123,24 @@ Exactly one of `endpoint` or `onSubmit` is required.
 | `sensitiveSelectors` | `string[]` | `[]` | Areas never described and masked on screenshots, in addition to form fields and `[data-ftp-mask]` |
 | `captcha` | `{ provider, siteKey, scriptUrl? }` | | `turnstile`, `hcaptcha`, `recaptcha_v2` or `recaptcha_v3`; the provider's script loads when the dialog opens |
 | `metadata` | `Record<string, string>` | | Host strings sent as `context.metadata`: at most 20 keys of 1 to 64 characters; values longer than 500 characters are cut |
+| `masking` | `false \| { keys?: string[] }` | enabled, with the suggested words | How collected texts and URLs are masked (see [Masking](#masking)). `false`: nothing is masked. `keys`: the words matched against URL query parameter names (at most 50, each 1 to 64 characters without spaces or `& = # ?`; trimmed and lowercased). Used when no hub setting is read |
+| `settingsUrl` | `string` | | A hub's widget settings URL, given by its snippet (`<hub>/api/v1/projects/<key>/widget-settings`). The masking setting is read from it when a report starts; a relative URL is resolved once against `document.baseURI` |
 
-Every text collected from the page is redacted in the browser before it is shown or sent (tokens, e-mail addresses, URL query values). The context is the [report context v1](../schema/README.md#report-context-v1) of `@fixthisplz/schema`.
+The context is the [report context v1](../schema/README.md#report-context-v1) of `@fixthisplz/schema`.
+
+### Masking
+
+FixThisPlz is a debugging tool: reports go to the site's own developers. What the widget collects is masked in the browser before it is shown or sent, by the rule of the site:
+
+- **Enabled** (the default): in every URL of the context (the page, the failed requests, URLs inside texts), the values of the query parameters whose name **contains** one of the listed words become `…`, case-insensitive and after percent-decoding (`access_token`, `api_key`, `X-Auth-Token` are masked by `token`, `key`, `auth`); other values stay readable (`?mode=hub` is kept), but a value that carries its own query or fragment, such as a return URL (`?next=/reset?token=…`, `redirect_uri=`, `state=`), has its listed values masked too. Credentials and fragments are dropped from every URL, those inside texts included. Bearer tokens, JWTs, e-mail addresses and runs of 32 or more token characters are masked in every text.
+- The suggested words are `token`, `key`, `secret`, `password`, `session`, `auth`, `code`, `email`. Matching by "contains" errs on the safe side: `author`, `keyword` or `zipcode` are masked too; remove `auth`, `key` or `code` from the list to keep them readable.
+- **Disabled** (`masking: false`, or unchecked in the hub): nothing is masked, by the widget or the hub.
+
+With `settingsUrl`, the widget reads the project's setting from the hub when a report starts (while the visitor picks an element), so a change in the hub applies to the site without redeploying it (within about a minute: the hub's answer is cached for 60 seconds). The hub's setting wins; when it cannot be read (no answer within 3 seconds, an error, an invalid body), the `masking` option applies. The hub masks again on reception with the project's setting.
+
+The buffers keep console messages and request URLs as they were (at most 4,096 characters, cut before the piece they would split), so the rule applies when the report is built. Fields typed by the visitor are never read, and screenshots are masked separately (`dialog.maskCapture`).
+
+The WordPress plugin (1.2.0) keeps its own copy of the earlier rule, which masks every query value, in the browser and on the server, until its next version.
 
 ## Theming
 
@@ -213,8 +229,8 @@ What a page pays up front is the entry, **under 10 kB gzipped**; the rest loads 
 
 | Layer | Loaded | npm build | CDN build |
 |---|---|---|---|
-| Entry | On page load | 9.0 kB | 7.9 kB |
-| Reporter (picker, dialog, context, captcha) | First open | 25.2 kB | 19.4 kB |
+| Entry | On page load | 9.2 kB | 9.4 kB |
+| Reporter (picker, dialog, context, captcha) | First open | 25.0 kB | 19.4 kB |
 | Annotation editor | First click on Annotate | 9.8 kB | 7.0 kB |
 | Page reconstruction | First screenshot without the real tab capture | 5.5 kB | 4.0 kB, plus 10.2 kB of `modern-screenshot` |
 

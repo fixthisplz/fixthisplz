@@ -2,7 +2,7 @@ import type { Context, ErrorHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { hubErrorBody, hubErrors } from "../../shared/errors.js";
-import type { Log } from "../log.js";
+import { describeError, type Log } from "../log.js";
 
 /** Answers a management API error (one of `hubErrors`): `{ code, message }` with the code's status (spec §7.2). */
 export function fail<S extends ContentfulStatusCode>(c: Context, error: { code: string; status: S }, message: string) {
@@ -29,15 +29,12 @@ export function answerThrown(log: Log): ErrorHandler {
 		if (error instanceof HTTPException && error.status === 415) {
 			return fail(c, hubErrors.unsupportedMediaType, "Send the body as application/json.");
 		}
-		// The innermost cause: Drizzle wraps a database error in one whose message lists the query's parameters.
-		let cause: unknown = error;
-		while (cause instanceof Error && cause.cause instanceof Error) cause = cause.cause;
 		log({
 			level: "error",
 			message: "unexpected error",
 			method: c.req.method,
 			path: c.req.path,
-			error: cause instanceof Error ? (cause.stack ?? String(cause)) : String(cause),
+			error: describeError(error),
 		});
 		return fail(c, hubErrors.internalError, "Unexpected error. The hub's log has the details.");
 	};

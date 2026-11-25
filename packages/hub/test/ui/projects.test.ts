@@ -12,6 +12,7 @@ import {
 } from "../../src/ui/projects.js";
 
 const ENDPOINT = "https://bugs.example.com/api/v1/projects/pk_abc/reports";
+const SETTINGS_URL = "https://bugs.example.com/api/v1/projects/pk_abc/widget-settings";
 const ALL_WRITE: Rights = { reports: "write", settings: "write", notifications: "write" };
 
 function project(rights: Rights, withKey = true): Project {
@@ -22,7 +23,10 @@ function project(rights: Rights, withKey = true): Project {
 		createdAt: "2026-11-24T10:00:00.000Z",
 		archivedAt: null,
 		rights,
-		key: withKey ? { publicKey: "pk_abc", endpoint: ENDPOINT, previousKeyExpiresAt: null } : null,
+		key: withKey
+			? { publicKey: "pk_abc", endpoint: ENDPOINT, settingsUrl: SETTINGS_URL, previousKeyExpiresAt: null }
+			: null,
+		masking: withKey ? { enabled: true, keys: ["token"] } : null,
 	};
 }
 
@@ -92,24 +96,27 @@ describe("rightsSummary", () => {
 });
 
 describe("widgetSnippets", () => {
-	it("gives the npm form with the endpoint filled in", () => {
-		const { npm } = widgetSnippets(ENDPOINT, "0.3.1");
+	const init = `FixThisPlz.init({ endpoint: "${ENDPOINT}", settingsUrl: "${SETTINGS_URL}" });`;
+
+	it("gives the npm form with the endpoint and the settings URL filled in", () => {
+		const { npm } = widgetSnippets(ENDPOINT, SETTINGS_URL, "0.3.1");
 		expect(npm).toContain("npm install @fixthisplz/widget");
 		expect(npm).toContain('import { FixThisPlz } from "@fixthisplz/widget";');
-		expect(npm).toContain(`FixThisPlz.init({ endpoint: "${ENDPOINT}" });`);
+		expect(npm).toContain(init);
 	});
 
 	it("gives the script-tag form, loading the pinned CDN build", () => {
-		const { script } = widgetSnippets(ENDPOINT, "0.3.1");
+		const { script } = widgetSnippets(ENDPOINT, SETTINGS_URL, "0.3.1");
 		expect(script).toMatch(/^<script type="module">/);
 		expect(script).toContain("https://cdn.jsdelivr.net/npm/@fixthisplz/widget@0.3.1/dist/cdn/index.js");
-		expect(script).toContain(`FixThisPlz.init({ endpoint: "${ENDPOINT}" });`);
+		expect(script).toContain(init);
 		expect(script).toMatch(/<\/script>$/);
 	});
 
-	it("quotes the endpoint as a JavaScript string", () => {
-		const { npm } = widgetSnippets('https://bugs.example.com/a"b', "0.3.1");
+	it("quotes the URLs as JavaScript strings", () => {
+		const { npm } = widgetSnippets('https://bugs.example.com/a"b', 'https://bugs.example.com/c"d', "0.3.1");
 		expect(npm).toContain('endpoint: "https://bugs.example.com/a\\"b"');
+		expect(npm).toContain('settingsUrl: "https://bugs.example.com/c\\"d"');
 	});
 });
 

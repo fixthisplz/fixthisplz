@@ -2,7 +2,14 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, test } from "vitest";
 import schema from "../report.schema.json" with { type: "json" };
-import { type ConsoleEntry, limits, type NetworkEntry, type ReportContext, SCHEMA_VERSION } from "../src/index.js";
+import {
+	type ConsoleEntry,
+	DEFAULT_MASKING,
+	limits,
+	type NetworkEntry,
+	type ReportContext,
+	SCHEMA_VERSION,
+} from "../src/index.js";
 
 const ajv = new Ajv2020({ strict: true, allErrors: true });
 addFormats(ajv);
@@ -214,6 +221,8 @@ describe("limits agree with the schema", () => {
 		["metadataValueLength", defs.ReportMetadata.additionalProperties.maxLength],
 		["descriptionLength", defs.SubmissionFields.properties.description.maxLength],
 		["reporterEmailLength", defs.SubmissionFields.properties.reporter_email.maxLength],
+		["maskedParams", defs.MaskingSettings.properties.keys.maxItems],
+		["maskedParamLength", defs.MaskingSettings.properties.keys.items.maxLength],
 	])("%s", (name, value) => {
 		expect(limits[name]).toBe(value);
 	});
@@ -231,7 +240,7 @@ describe("limits agree with the schema", () => {
 	});
 
 	test("every limit is checked against the schema", () => {
-		expect(Object.keys(limits)).toHaveLength(27);
+		expect(Object.keys(limits)).toHaveLength(29);
 	});
 });
 
@@ -276,5 +285,25 @@ describe("submission responses", () => {
 		const body = { code: "fixthisplz_rate_limited", message: "Too many reports.", data: { status: 429 } };
 		expect(validate(body), errorsOf(validate)).toBe(true);
 		expect(validate({ code: "fixthisplz_disabled" })).toBe(false);
+	});
+});
+
+describe("widget settings", () => {
+	const validate = validateDef("WidgetSettings");
+
+	test("accept the default masking and a disabled one", () => {
+		expect(validate({ masking: DEFAULT_MASKING }), errorsOf(validate)).toBe(true);
+		expect(validate({ masking: { enabled: false, keys: [] } }), errorsOf(validate)).toBe(true);
+	});
+
+	test.each<[string, unknown]>([
+		["no masking", {}],
+		["a key with a space", { masking: { enabled: true, keys: ["a b"] } }],
+		["an empty key", { masking: { enabled: true, keys: [""] } }],
+		["a key over its limit", { masking: { enabled: true, keys: [longString(limits.maskedParamLength + 1)] } }],
+		["too many keys", { masking: { enabled: true, keys: entries(limits.maskedParams + 1, () => "k") } }],
+		["an unknown masking key", { masking: { enabled: true, keys: [], extra: 1 } }],
+	])("refuse %s", (_name, body) => {
+		expect(validate(body)).toBe(false);
 	});
 });

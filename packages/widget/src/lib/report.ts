@@ -1,19 +1,22 @@
 /* Report draft: builds the exact object that is shown, sent and downloaded, plus its export formats.
- * The context is @fixthisplz/schema's ReportContext v1; every bound comes from its limits.
+ * The context is @fixthisplz/schema's ReportContext v1; every bound comes from its limits, every rule from its masking.
  * Pure functions except readEnvironment()/download(). */
 
 import {
 	type ConsoleEntry,
 	limits,
+	type MaskingSettings,
+	maskText,
+	maskUrl,
 	type NetworkEntry,
 	type ReportCapture,
 	type ReportContext,
 	type ReportElement,
 	type ReportMetadata,
 	SCHEMA_VERSION,
+	truncate,
 } from "@fixthisplz/schema";
 import type { Translate } from "./dom.js";
-import { redactText, redactUrl, truncate } from "./redact.js";
 import { FIELD_TAGS } from "./sensitive.js";
 
 export const DESCRIPTION_MAX = limits.descriptionLength;
@@ -49,6 +52,8 @@ export interface DraftInput {
 	metadata?: Readonly<Record<string, string>>;
 	screenshot?: unknown;
 	capture?: unknown;
+	/** The site's masking setting (lib/settings.ts readMasking()). */
+	masking: MaskingSettings;
 }
 
 /** Fields of an unknown value, when it is an object. */
@@ -63,7 +68,9 @@ const PHP_TRIM = /^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g;
 const phpTrim = (s: string): string => s.replace(PHP_TRIM, "");
 // PHP is_numeric(): decimal or exponent notation, surrounding whitespace allowed, no hex.
 const NUMERIC = /^[ \t\n\r\v\f]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[ \t\n\r\v\f]*$/;
-const text = (v: unknown, max: number): string => phpTrim(redactText(scalar(v), max));
+
+/** A collected text, masked per the setting, bounded and trimmed like PHP. */
+type Text = (v: unknown, max: number) => string;
 
 function toInt(v: unknown): number {
 	const n = typeof v === "string" && NUMERIC.test(v) ? Number(v) : v;
@@ -71,7 +78,7 @@ function toInt(v: unknown): number {
 	return typeof n === "number" && Number.isFinite(n) ? Math.trunc(Math.max(-max, Math.min(max, n))) : 0;
 }
 
-function buildElement(value: unknown): ReportElement | null {
+function buildElement(value: unknown, text: Text): ReportElement | null {
 	const el = fieldsOf(value);
 	if (!el) {
 		return null;
@@ -91,7 +98,7 @@ function buildElement(value: unknown): ReportElement | null {
 
 const isLevel = (level: string): level is ConsoleEntry["level"] => level === "error" || level === "warn";
 
-function buildConsole(entries: unknown): ConsoleEntry[] {
+function buildConsole(entries: unknown, text: Text): ConsoleEntry[] {
 	const out: ConsoleEntry[] = [];
 	for (const entry of Array.isArray(entries) ? entries : []) {
 		const e = fieldsOf(entry);
@@ -112,7 +119,7 @@ function buildStatus(v: unknown): number | null {
 	return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 599 ? n : null;
 }
 
-function buildNetwork(entries: unknown): NetworkEntry[] {
+function buildNetwork(entries: unknown, text: Text, masking: MaskingSettings): NetworkEntry[] {
 	const out: NetworkEntry[] = [];
 	for (const entry of Array.isArray(entries) ? entries : []) {
 		const e = fieldsOf(entry);
@@ -125,7 +132,7 @@ function buildNetwork(entries: unknown): NetworkEntry[] {
 				.replace(/[^A-Za-z]/g, "")
 				.toUpperCase()
 				.slice(0, limits.methodLength),
-			url: redactUrl(scalar(e.url), limits.networkUrlLength),
+			url: maskUrl(scalar(e.url), limits.networkUrlLength, masking),
 			status,
 			at: text(e.at, limits.timestampLength),
 		});
@@ -149,7 +156,7 @@ function buildMetadata(metadata: Readonly<Record<string, string>> | undefined): 
 		: null;
 }
 
-/** The reporter's own description is stored as written (bounded only); the context is redacted and bounded. */
+/** The reporter's own description is stored as written (bounded only); the context is masked per `masking`, and bounded. */
 export function buildDraft({
 	description,
 	reporterEmail,
@@ -159,7 +166,9 @@ export function buildDraft({
 	metadata,
 	screenshot,
 	capture,
+	masking,
 }: DraftInput): Draft {
+	const text: Text = (v, max) => phpTrim(maskText(scalar(v), max, masking));
 	const e = env || {};
 	const diag = diagnostics || {};
 	const shotCapture = buildCapture(capture, screenshot);
@@ -170,15 +179,15 @@ export function buildDraft({
 		context: {
 			schema_version: SCHEMA_VERSION,
 			widget_version: __WIDGET_VERSION__,
-			url: redactUrl(scalar(e.href), limits.urlLength),
+			url: maskUrl(scalar(e.href), limits.urlLength, masking),
 			title: text(e.title, limits.titleLength),
 			locale: text(e.locale, limits.localeLength),
 			timezone: text(e.timezone, limits.timezoneLength),
 			user_agent: text(e.userAgent, limits.userAgentLength),
 			viewport: text(e.viewport, limits.viewportLength),
-			element: buildElement(element),
-			console: buildConsole(diag.console),
-			network: buildNetwork(diag.network),
+			element: buildElement(element, text),
+			console: buildConsole(diag.console, text),
+			network: buildNetwork(diag.network, text, masking),
 			...(shotCapture ? { capture: shotCapture } : {}),
 			...(hostMetadata ? { metadata: hostMetadata } : {}),
 		},

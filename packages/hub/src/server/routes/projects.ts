@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { hubErrors } from "../../shared/errors.js";
 import { normalizeOrigin } from "../../shared/origins.js";
 import { DEFAULT_PROJECT_COLOR, projectColors } from "../../shared/project-colors.js";
-import { projectSchema } from "../../shared/projects.js";
+import { maskingSchema, projectSchema } from "../../shared/projects.js";
 import { projectMemberSchema } from "../../shared/team.js";
 import { type Actor, can, isAdmin, projectRefusal } from "../access.js";
 import type { RouteDeps } from "../app.js";
@@ -102,8 +102,9 @@ const patchProjectRoute = createRoute({
 	method: "patch",
 	path: "/api/v1/projects/{id}",
 	tags,
-	summary: "Rename, recolour, archive or unarchive a project (settings: write)",
-	description: "An archived project receives no report and stays readable (spec §8).",
+	summary: "Rename, recolour, archive or unarchive a project, or change its masking setting (settings: write)",
+	description:
+		"An archived project receives no report and stays readable (spec §8). `masking` replaces the whole setting: on or off, and the words whose query parameters are masked (a parameter is masked when its name contains one); the widget reads it within a minute, the hub applies it to every report it receives.",
 	middleware: [requireSignedIn] as const,
 	request: {
 		params,
@@ -111,7 +112,12 @@ const patchProjectRoute = createRoute({
 			content: {
 				"application/json": {
 					schema: z
-						.object({ name: nameSchema.optional(), color: colorSchema.optional(), archived: z.boolean().optional() })
+						.object({
+							name: nameSchema.optional(),
+							color: colorSchema.optional(),
+							archived: z.boolean().optional(),
+							masking: maskingSchema.optional(),
+						})
 						.refine((changes) => Object.keys(changes).length > 0, { message: "Change at least one field" }),
 				},
 			},
@@ -126,6 +132,7 @@ const deleteProjectRoute = createRoute({
 	path: "/api/v1/projects/{id}",
 	tags,
 	summary: "Delete a project and everything it holds (admin)",
+	description: "Its origins, access rows and reports go for good, with their history and screenshot files.",
 	middleware: [requireSignedIn] as const,
 	request: { params },
 	responses: { 204: { description: "Deleted" }, 400: invalid, 401: signedOut, 403: forbiddenWrite, 404: hidden },
@@ -271,7 +278,7 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const { id } = c.req.valid("param");
 		const opened = openProject(c.var.signedIn, id, isAdmin);
 		if (opened.refusal) return refuse(c, opened.refusal);
-		deleteProject(db, id);
+		deleteProject(db, config.dataDir, id);
 		return c.body(null, 204);
 	});
 

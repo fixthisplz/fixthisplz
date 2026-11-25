@@ -2,7 +2,7 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://raw.githubusercontent.com/fixthisplz/fixthisplz/main/packages/schema/report.schema.json",
 	"title": "ReportContext",
-	"description": "Context of a FixThisPlz report, version 1: what the widget knows about the page when the reporter sends it. Sent as the JSON `context` field of a submission (protocol v1). The wire format is snake_case. Every text is redacted in the browser before sending (Bearer tokens, JWTs, e-mail addresses and long token-like runs are masked, URL query values become \"…\") and the server redacts again. Keys are a closed list.",
+	"description": "Context of a FixThisPlz report, version 1: what the widget knows about the page when the reporter sends it. Sent as the JSON `context` field of a submission (protocol v1). The wire format is snake_case. Unless the site switched masking off, every text is masked in the browser before sending (Bearer tokens, JWTs, e-mail addresses and long token-like runs are masked; in URLs, the values of sensitive query parameters, per the site's masking setting, become \"…\") and the server masks again. Keys are a closed list.",
 	"type": "object",
 	"properties": {
 		"schema_version": {
@@ -15,7 +15,7 @@
 			"maxLength": 32
 		},
 		"url": {
-			"description": "Redacted page URL: no credentials, no fragment, every query value replaced by \"…\".",
+			"description": "Page URL. When masking is on: no credentials, no fragment, and the values of sensitive query parameters (per the site's masking setting) become \"…\"; the server masks again.",
 			"type": "string",
 			"pattern": "^https?://",
 			"maxLength": 2048
@@ -127,7 +127,7 @@
 			"type": "object",
 			"properties": {
 				"level": { "enum": ["error", "warn"] },
-				"message": { "description": "Redacted message.", "type": "string", "maxLength": 500 },
+				"message": { "description": "Message, masked when masking is on.", "type": "string", "maxLength": 500 },
 				"at": { "$ref": "#/$defs/Timestamp" }
 			},
 			"required": ["level", "message", "at"],
@@ -143,7 +143,11 @@
 					"pattern": "^[A-Z]*$",
 					"maxLength": 10
 				},
-				"url": { "description": "Redacted request URL, like `url`.", "type": "string", "maxLength": 512 },
+				"url": {
+					"description": "Request URL, masked like `url` (sensitive query parameter values become \"…\"; the server masks again).",
+					"type": "string",
+					"maxLength": 512
+				},
 				"status": {
 					"description": "HTTP status; 0 for a network failure.",
 					"type": "integer",
@@ -181,6 +185,29 @@
 			"maxProperties": 20,
 			"propertyNames": { "type": "string", "minLength": 1, "maxLength": 64 },
 			"additionalProperties": { "type": "string", "maxLength": 500 }
+		},
+		"MaskingSettings": {
+			"title": "MaskingSettings",
+			"description": "How a site masks what the widget collects. `enabled: false`: nothing is masked, by the widget or the server. Enabled: in URLs, the values of query parameters whose name contains one of `keys` (case-insensitive) become \"…\", and Bearer tokens, JWTs, e-mail addresses and long token-like runs are masked in every text.",
+			"type": "object",
+			"properties": {
+				"enabled": { "type": "boolean" },
+				"keys": {
+					"description": "Lowercase words matched against query parameter names, at most 50.",
+					"type": "array",
+					"maxItems": 50,
+					"items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[^\\s&=#?]+$" }
+				}
+			},
+			"required": ["enabled", "keys"],
+			"additionalProperties": false
+		},
+		"WidgetSettings": {
+			"title": "WidgetSettings",
+			"description": "Body of the optional widget settings answer (`GET <settingsUrl>`): what the site's server tells the widget before a report.",
+			"type": "object",
+			"properties": { "masking": { "$ref": "#/$defs/MaskingSettings" } },
+			"required": ["masking"]
 		},
 		"SubmissionFields": {
 			"title": "SubmissionFields",

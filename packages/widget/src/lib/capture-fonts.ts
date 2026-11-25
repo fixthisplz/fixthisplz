@@ -7,6 +7,8 @@
  *   fetched again (usually from the browser cache), and only the faces of used families whose unicode-range covers a
  *   drawn character are inlined. */
 
+import { timeoutSignal } from "./async.js";
+
 /** Family (lower case, unquoted) => characters drawn in it. */
 export type UsedFonts = Map<string, Set<string>>;
 
@@ -110,7 +112,7 @@ async function fetchOk(url: string): Promise<Response> {
 		fixThisPlzInternal: true,
 		mode: "cors",
 		credentials: "omit",
-		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+		signal: timeoutSignal(FETCH_TIMEOUT_MS),
 	};
 	const response = await fetch(url, init);
 	if (!response.ok) {

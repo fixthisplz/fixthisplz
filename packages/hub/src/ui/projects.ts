@@ -1,6 +1,7 @@
 import type { AccessArea, Rights } from "../shared/access.js";
 import type { Me } from "../shared/account.js";
 import type { Project } from "../shared/projects.js";
+import { searchable } from "./listbox.js";
 import { messages } from "./messages.js";
 
 type Role = Me["user"]["role"];
@@ -43,22 +44,21 @@ export function rightsSummary(rights: Rights, role: Role): string {
 	return held.map((area) => `${access.areas[area]}: ${access.levels[rights[area]]}`).join(" · ");
 }
 
-/** The two ways to add the widget to a site, its `endpoint` filled in; `version` pins the CDN build. */
-export function widgetSnippets(endpoint: string, version: string): { npm: string; script: string } {
-	const init = `FixThisPlz.init({ endpoint: ${JSON.stringify(endpoint)} });`;
+/**
+ * The two ways to add the widget to a site, its `endpoint` and `settingsUrl` (where it reads the masking setting)
+ * filled in; `version` pins the CDN build.
+ */
+export function widgetSnippets(
+	endpoint: string,
+	settingsUrl: string,
+	version: string,
+): { npm: string; script: string } {
+	const init = `FixThisPlz.init({ endpoint: ${JSON.stringify(endpoint)}, settingsUrl: ${JSON.stringify(settingsUrl)} });`;
 	const cdn = `https://cdn.jsdelivr.net/npm/@fixthisplz/widget@${version}/dist/cdn/index.js`;
 	return {
 		npm: `npm install @fixthisplz/widget\n\nimport { FixThisPlz } from "@fixthisplz/widget";\n\n${init}`,
 		script: `<script type="module">\n\timport { FixThisPlz } from ${JSON.stringify(cdn)};\n\t${init}\n</script>`,
 	};
-}
-
-/** A name as the project picker compares it: lowercase, without accents. */
-function searchable(name: string): string {
-	return name
-		.normalize("NFD")
-		.replace(/\p{Diacritic}/gu, "")
-		.toLowerCase();
 }
 
 /** The projects a picker offers: those not in `excluded` whose name contains `typed` (case and accents ignored). */

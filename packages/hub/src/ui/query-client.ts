@@ -1,5 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { ApiError } from "./api.js";
+import type { InboxFilters } from "./inbox.js";
+import type { ListFilters } from "./report-list.js";
 
 /** The cache keys shared by several screens. */
 export const queryKeys = {
@@ -18,6 +20,18 @@ export const queryKeys = {
 	team: ["team"],
 	/** `GET /invitations`, the open invitations (admin). */
 	invitations: ["invitations"],
+	/** Every report answer: the inbox's and the list's pages, the unread count, one report; invalidate it after a triage. */
+	reports: ["reports"],
+	inbox: (filters: InboxFilters) => ["reports", "inbox", filters] as const,
+	reportList: (filters: ListFilters) => ["reports", "list", filters] as const,
+	/** `GET /reports/unread`, the rail's count. */
+	unread: ["reports", "unread"],
+	/** `GET /reports/{id}` and its history (`GET /reports/{id}/activity`). */
+	report: (id: number) => ["reports", id] as const,
+	reportActivity: (id: number) => ["reports", id, "activity"] as const,
+	/** `GET /statuses` and `GET /priorities`, the hub's tracker settings. */
+	statuses: ["statuses"],
+	priorities: ["priorities"],
 	/** `GET /invitations/accept/{token}`, what an invitation link offers. */
 	invitation: (token: string) => ["invitation", token] as const,
 } as const;

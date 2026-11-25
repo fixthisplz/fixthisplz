@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { DEFAULT_MASKING } from "@fixthisplz/schema";
 import schema from "@fixthisplz/schema/report.schema.json" with { type: "json" };
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
@@ -43,6 +44,7 @@ const draft = (metadata?: Record<string, string>) =>
 		metadata,
 		screenshot: true,
 		capture: { method: "tab", masked: true },
+		masking: DEFAULT_MASKING,
 	});
 
 test("a context built by the widget validates against report.schema.json", () => {

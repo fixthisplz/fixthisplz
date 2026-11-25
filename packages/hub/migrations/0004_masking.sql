@@ -1,0 +1,2 @@
+ALTER TABLE `projects` ADD `masking_enabled` integer DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE `projects` ADD `masked_params` text DEFAULT '["token","key","secret","password","session","auth","code","email"]' NOT NULL;

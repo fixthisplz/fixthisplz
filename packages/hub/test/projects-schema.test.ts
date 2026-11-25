@@ -1,3 +1,4 @@
+import { DEFAULT_MASKED_PARAMS } from "@fixthisplz/schema";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { HubDatabase } from "../src/server/db/database.js";
@@ -33,7 +34,21 @@ describe("projects", () => {
 			previousKeyExpiresAt: null,
 			createdAt: expect.any(Date),
 			archivedAt: null,
+			maskingEnabled: true,
+			maskedParams: [...DEFAULT_MASKED_PARAMS],
 		});
+	});
+
+	it("stores a project's masking setting, its words as JSON", () => {
+		const { db } = testDatabase();
+		const id = addProject(db);
+
+		db.update(projects)
+			.set({ maskingEnabled: false, maskedParams: ["ticket"] })
+			.where(eq(projects.id, id))
+			.run();
+
+		expect(db.select().from(projects).get()).toMatchObject({ maskingEnabled: false, maskedParams: ["ticket"] });
 	});
 
 	it("refuses two projects with the same public key", () => {

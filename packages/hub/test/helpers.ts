@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,21 @@ import type { MemberAccess } from "../src/shared/access.js";
 
 /** The committed Drizzle Kit migrations, as `main.ts` finds them. */
 export const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
+
+/**
+ * A copy of the committed migrations as an older hub shipped them: the journal up to the migration `tag` included,
+ * to build a database of that version and test the upgrade.
+ */
+export function migrationsUpTo(tag: string): string {
+	const folder = join(tempDataDir(), "migrations");
+	cpSync(migrationsFolder, folder, { recursive: true });
+	const journalFile = join(folder, "meta", "_journal.json");
+	const journal = JSON.parse(readFileSync(journalFile, "utf8")) as { entries: { tag: string }[] };
+	const last = journal.entries.findIndex((entry) => entry.tag === tag);
+	if (last === -1) throw new Error(`No migration ${tag}`);
+	writeFileSync(journalFile, JSON.stringify({ ...journal, entries: journal.entries.slice(0, last + 1) }));
+	return folder;
+}
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -45,13 +60,17 @@ export const SETUP_CODE = "test-setup-code";
 /** The first admin `signedIn()` creates. */
 export const ADMIN = { name: "Ada Admin", email: "ada@example.com", password: "correct horse battery" };
 
-/** A hub on a temporary database, with its configuration and every line it logged; `uiFolder` serves a dashboard build. */
-export function testApp({ uiFolder }: { uiFolder?: string } = {}) {
+/**
+ * A hub on a temporary database, with its configuration and every line it logged; `uiFolder` serves a dashboard build,
+ * `env` adds environment variables (`FIXTHISPLZ_TRUST_PROXY`…).
+ */
+export function testApp({ uiFolder, env = {} }: { uiFolder?: string; env?: Record<string, string> } = {}) {
 	const { db, dataDir } = testDatabase();
 	const config: Config = loadConfig({
 		FIXTHISPLZ_SECRET: randomBytes(32).toString("base64"),
 		FIXTHISPLZ_URL: HUB_URL,
 		FIXTHISPLZ_DATA_DIR: dataDir,
+		...env,
 	});
 	const logs: LogEntry[] = [];
 	const app = createApp({

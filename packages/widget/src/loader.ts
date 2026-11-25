@@ -29,34 +29,29 @@ const LIMIT = 20;
 /** The custom element that holds the whole UI in its open shadow root. */
 const HOST_TAG = "fixthisplz-widget";
 
-/* Mirror of lib/redact.ts: same rules, same order, truncation last. Kept here so the entry chunk stays small. */
-function text(s: unknown, max: number): string {
-	const out = String(s)
-		.replace(/\bBearer\s+\S+/gi, "Bearer [token]")
-		.replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*/g, "[token]")
-		.replace(
-			/[\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}.+%-]{1,64}@[\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}-]{1,63}(?:\.[\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}-]{1,63}){1,20}/gu,
-			"[email]",
-		)
-		.replace(/[A-Za-z0-9_-]{32,}/g, "[token]");
-	return Array.from(out).slice(0, max).join("");
+/** Code points a buffered text keeps. The buffers hold raw values: the site's masking rule is only known when a
+ * report is built (lib/settings.ts), and is applied then. */
+export const RAW_MAX = 4096;
+const SEPARATOR = /[\s&?/#=]/;
+
+/** s, or its first RAW_MAX code points without the trailing piece they would split (a word, a value), so that
+ * masking at report time never sees, and can never reveal, a fragment of a token. */
+export function cut(s: string): string {
+	const points = Array.from(s.slice(0, RAW_MAX * 2));
+	if (points.length <= RAW_MAX && s.length <= RAW_MAX * 2) return s;
+	const head = points.slice(0, RAW_MAX).join("");
+	let end = head.length;
+	while (end > 0 && !SEPARATOR.test(head.charAt(end - 1))) end--;
+	return head.slice(0, end);
 }
 
+/** Absolute, like the page's own request. */
 function url(u: unknown): string {
-	let out: string;
 	try {
-		const p = new URL(String(u), location.href);
-		p.hash = p.username = p.password = "";
-		p.searchParams.forEach((_, k) => {
-			p.searchParams.set(k, "…");
-		});
-		out = decodeURI(p.href);
+		return cut(new URL(String(u), location.href).href);
 	} catch {
-		out = String(u)
-			.replace(/#.*$/, "")
-			.replace(/=[^&]*/g, "=…");
+		return cut(String(u));
 	}
-	return text(out, 512);
 }
 
 function push(list: Entry[], entry: Entry): void {
@@ -95,7 +90,7 @@ export function collectDiagnostics(config: WidgetConfig): { diagnostics: Diagnos
 	/* Never throws into the page; parts joined like console output. */
 	function addConsole(level: string, parts: ArrayLike<unknown>): void {
 		try {
-			push(diagnostics.console, { level, message: text(Array.from(parts, describe).join(" "), 500) });
+			push(diagnostics.console, { level, message: cut(Array.from(parts, describe).join(" ")) });
 		} catch {}
 	}
 
@@ -142,7 +137,7 @@ export function collectDiagnostics(config: WidgetConfig): { diagnostics: Diagnos
 		}
 		listen("error", (e) => {
 			if (e.target && e.target !== w) return;
-			const where = e.filename ? ` (${url(e.filename)}:${e.lineno})` : "";
+			const where = e.filename ? ` (${e.filename}:${e.lineno})` : "";
 			addConsole("error", [(e.message || "Script error") + where]);
 		});
 		listen("unhandledrejection", (e) => {

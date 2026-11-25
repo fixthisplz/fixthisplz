@@ -1,11 +1,14 @@
 import { randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
+import type { MaskingSettings } from "@fixthisplz/schema";
 import { and, asc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { MemberAccess } from "../shared/access.js";
 import type { ProjectColor } from "../shared/project-colors.js";
 import type { Project } from "../shared/projects.js";
 import { type Actor, can, effectiveRights, visibleProjects } from "./access.js";
 import type { HubDatabase } from "./db/database.js";
-import { projectOrigins, projects } from "./db/schema/index.js";
+import { projectOrigins, projects, reports } from "./db/schema/index.js";
+import { screenshotPath } from "./screenshots.js";
 
 /** A `projects` row. */
 export type ProjectRow = typeof projects.$inferSelect;
@@ -21,6 +24,16 @@ export function createPublicKey(): string {
 /** The URL the widget sends a project's reports to (the `endpoint` option of its snippet, spec §7.1). */
 export function reportEndpoint(hubUrl: string, publicKey: string): string {
 	return `${hubUrl}/api/v1/projects/${publicKey}/reports`;
+}
+
+/** Where the widget reads a project's settings (its `settingsUrl` option), beside the report URL. */
+export function widgetSettingsUrl(hubUrl: string, publicKey: string): string {
+	return `${hubUrl}/api/v1/projects/${publicKey}/widget-settings`;
+}
+
+/** The project's masking setting, as the widget and the hub apply it. */
+export function projectMasking(row: ProjectRow): MaskingSettings {
+	return { enabled: row.maskingEnabled, keys: row.maskedParams };
 }
 
 export function createProject(db: HubDatabase, values: { name: string; color: ProjectColor }): ProjectRow {
@@ -49,23 +62,39 @@ export function listVisibleProjects(db: HubDatabase, actor: Actor): ProjectRow[]
 export function updateProject(
 	db: HubDatabase,
 	id: number,
-	changes: { name?: string; color?: ProjectColor; archived?: boolean },
+	changes: { name?: string; color?: ProjectColor; archived?: boolean; masking?: MaskingSettings },
 ): ProjectRow {
-	const { archived, ...fields } = changes;
+	const { archived, masking, ...fields } = changes;
 	const current = findProject(db, id);
 	if (!current) throw new Error("No such project");
 	const archivedAt = archived === undefined ? current.archivedAt : archived ? (current.archivedAt ?? new Date()) : null;
 	return db
 		.update(projects)
-		.set({ ...fields, archivedAt })
+		.set({
+			...fields,
+			archivedAt,
+			...(masking && { maskingEnabled: masking.enabled, maskedParams: masking.keys }),
+		})
 		.where(eq(projects.id, id))
 		.returning()
 		.get();
 }
 
-/** Deletes a project; its origins and access rows (and later its reports and webhooks) go with it by foreign keys. */
-export function deleteProject(db: HubDatabase, id: number): void {
-	db.delete(projects).where(eq(projects.id, id)).run();
+/**
+ * Deletes a project (spec §5.1): its origins, access rows and reports (with their history) go with it by foreign
+ * keys, then the screenshot files of those reports, read before the row goes, are removed once it is committed.
+ */
+export function deleteProject(db: HubDatabase, dataDir: string, id: number): void {
+	const withScreenshot = db.transaction((tx) => {
+		const rows = tx
+			.select({ id: reports.id })
+			.from(reports)
+			.where(and(eq(reports.projectId, id), eq(reports.hasScreenshot, true)))
+			.all();
+		tx.delete(projects).where(eq(projects.id, id)).run();
+		return rows;
+	});
+	for (const report of withScreenshot) rmSync(screenshotPath(dataDir, report.id), { force: true });
 }
 
 /**
@@ -107,6 +136,18 @@ export function projectForPublicKey(db: HubDatabase, publicKey: string): Project
 		.get();
 }
 
+/**
+ * The project holding this key as its current or previous one, whatever its state: also archived, or with the key
+ * past its grace. A key replaced without grace is forgotten, so it finds nothing.
+ */
+export function projectHoldingKey(db: HubDatabase, publicKey: string): ProjectRow | undefined {
+	return db
+		.select()
+		.from(projects)
+		.where(or(eq(projects.publicKey, publicKey), eq(projects.previousPublicKey, publicKey)))
+		.get();
+}
+
 /** The project's allowed origins, sorted. */
 export function listOrigins(db: HubDatabase, projectId: number): string[] {
 	return db
@@ -133,9 +174,13 @@ export function removeOrigin(db: HubDatabase, projectId: number, origin: string)
 	);
 }
 
-/** The API's view of a project for this actor: their rights, and the key only with `settings: read` (spec §6.3). */
+/**
+ * The API's view of a project for this actor: their rights, and the key and masking setting only with
+ * `settings: read` (spec §6.3).
+ */
 export function describeProject(row: ProjectRow, actor: Actor, hubUrl: string): Project {
 	const graceEnd = row.previousKeyExpiresAt;
+	const readsSettings = can(actor, row.id, "settings", "read");
 	return {
 		id: row.id,
 		name: row.name,
@@ -143,13 +188,15 @@ export function describeProject(row: ProjectRow, actor: Actor, hubUrl: string): 
 		createdAt: row.createdAt.toISOString(),
 		archivedAt: row.archivedAt?.toISOString() ?? null,
 		rights: effectiveRights(actor, row.id),
-		key: can(actor, row.id, "settings", "read")
+		key: readsSettings
 			? {
 					publicKey: row.publicKey,
 					endpoint: reportEndpoint(hubUrl, row.publicKey),
+					settingsUrl: widgetSettingsUrl(hubUrl, row.publicKey),
 					previousKeyExpiresAt: graceEnd && graceEnd.getTime() > Date.now() ? graceEnd.toISOString() : null,
 				}
 			: null,
+		masking: readsSettings ? projectMasking(row) : null,
 	};
 }
 

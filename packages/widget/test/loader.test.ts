@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
-import { redactText } from "../src/lib/redact.js";
-import { collectDiagnostics, type Loader } from "../src/loader.js";
+import { collectDiagnostics, cut, type Loader, RAW_MAX } from "../src/loader.js";
 import { type FixThisPlzOptions, resolveOptions } from "../src/options.js";
 import { fake } from "./fake-dom.js";
 
@@ -120,21 +119,28 @@ function loggedMessages(messages: string[]) {
 	return Array.from(diagnostics.console, (entry) => entry.message);
 }
 
-test("loader redacts console messages exactly like lib/redact.js", () => {
-	const samples = [
-		"failed for jean.dupont@example.test",
-		"failed for jérôme.dupont@example.test",
-		"émilie@example.test",
-		"contact@société.test",
-		"jean+bugs@example.test",
-		"/api/users/jean%40example.test",
-		`Bearer abc.def eyJa.b.c ${"a".repeat(40)}`,
-	];
-	assert.deepEqual(
-		loggedMessages(samples),
-		samples.map((s) => redactText(s, 500)),
-	);
-	assert.deepEqual(loggedMessages(["jérôme.dupont@example.test"]), ["[email]"]);
+test("the buffers keep console messages and request URLs raw: masking happens when the report is built", async () => {
+	const message = "failed for jean@example.test, Bearer abc";
+	assert.deepEqual(loggedMessages([message]), [message]);
+	assert.deepEqual(await failedRequests([["/api/x?token=abc&mode=hub#top", {}]]), [
+		"http://site.test/api/x?token=abc&mode=hub#top",
+	]);
+});
+
+test("cut() bounds a raw value and drops the trailing piece it would split", () => {
+	assert.equal(cut("short"), "short");
+	const token = "t".repeat(RAW_MAX);
+	assert.equal(cut(`see ${token}`), "see ");
+	assert.equal(cut(`https://h.test/?a=1&token=${token}`), "https://h.test/?a=1&token=");
+	assert.equal(Array.from(cut("é".repeat(RAW_MAX + 10))).length, 0, "one word too long is dropped whole");
+	const words = "ab ".repeat(RAW_MAX);
+	assert.ok(Array.from(cut(words)).length <= RAW_MAX);
+	assert.ok(cut(words).endsWith(" "));
+});
+
+test("long console messages are stored cut", () => {
+	const [stored = ""] = loggedMessages([`x ${"secret".repeat(RAW_MAX)}`]);
+	assert.equal(stored, "x ");
 });
 
 test("restore() puts back console, fetch and XMLHttpRequest and removes its window listeners", () => {

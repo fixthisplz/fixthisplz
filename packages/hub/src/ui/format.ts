@@ -27,6 +27,15 @@ export function describeDevice(userAgent: string | null): string {
 	return system ? messages.profile.deviceOn(browser, system) : browser;
 }
 
+/**
+ * The locale of the date fields: the dashboard's language, for their words, with the region of the browser's
+ * `language`, so the parts of a date come in the order the user is used to (`en-FR`: 25/11/2026).
+ */
+export function dateLocale(language: string): string {
+	const { region } = new Intl.Locale(language).maximize();
+	return region ? `${messages.locale}-${region}` : messages.locale;
+}
+
 const dateTime = new Intl.DateTimeFormat(messages.locale, { dateStyle: "medium", timeStyle: "short" });
 
 /** A date and time as the dashboard shows them, in its language. */
@@ -42,4 +51,21 @@ export function initials(name: string): string {
 		.slice(0, 2)
 		.map((word) => word[0]?.toUpperCase())
 		.join("");
+}
+
+const relative = new Intl.RelativeTimeFormat(messages.locale, { numeric: "auto", style: "short" });
+const day = new Intl.DateTimeFormat(messages.locale, { dateStyle: "medium" });
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** How long ago something happened, as a list row shows it: "now", "12 min. ago", "yesterday", then the date. */
+export function formatAge(iso: string, now: Date = new Date()): string {
+	const date = new Date(iso);
+	const elapsed = now.getTime() - date.getTime();
+	if (elapsed < MINUTE) return relative.format(0, "second");
+	if (elapsed < HOUR) return relative.format(-Math.floor(elapsed / MINUTE), "minute");
+	if (elapsed < DAY) return relative.format(-Math.floor(elapsed / HOUR), "hour");
+	if (elapsed < 7 * DAY) return relative.format(-Math.floor(elapsed / DAY), "day");
+	return day.format(date);
 }

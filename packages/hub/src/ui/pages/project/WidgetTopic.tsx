@@ -12,12 +12,13 @@ import { messages } from "../../messages.js";
 import { useProjectSaved } from "../../project-queries.js";
 import { widgetSnippets } from "../../projects.js";
 import { Section } from "../../Section.js";
+import { MaskingSection } from "./MaskingSection.js";
 
 const text = messages.projects;
 
 type ProjectKey = NonNullable<Project["key"]>;
 
-/** A project's public key, its replacement, and the snippets that add the widget to the site. */
+/** A project's public key, its replacement, its masking setting, and the snippets that add the widget to the site. */
 export function WidgetTopic({
 	project,
 	projectKey,
@@ -36,8 +37,8 @@ export function WidgetTopic({
 			setConfirming(false);
 		},
 	});
-	const { publicKey, endpoint, previousKeyExpiresAt } = projectKey;
-	const snippets = widgetSnippets(endpoint, widgetVersion);
+	const { publicKey, endpoint, settingsUrl, previousKeyExpiresAt } = projectKey;
+	const snippets = widgetSnippets(endpoint, settingsUrl, widgetVersion);
 	let done: string | null = null;
 	if (replace.data) {
 		const graceEnd = replace.data.key?.previousKeyExpiresAt;
@@ -65,6 +66,7 @@ export function WidgetTopic({
 					<p className="warning">{text.previousKeyUntil(formatDateTime(previousKeyExpiresAt))}</p>
 				) : null}
 			</Section>
+			{project.masking ? <MaskingSection projectId={project.id} masking={project.masking} canEdit={canEdit} /> : null}
 			<Section title={text.widgetHeading}>
 				<Snippet title={text.npmHeading} code={snippets.npm} copyLabel={text.copyNpm} />
 				<Snippet title={text.scriptHeading} code={snippets.script} copyLabel={text.copyScript} />

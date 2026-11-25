@@ -1,7 +1,13 @@
 /* FixThisPlz.init() options (spec 6.1): the public types, their validation and defaults. Validation throws a
  * TypeError naming the option: a wrong option is a bug in the host page, better seen at once than at submit time. */
 
-import { limits, type ReportContext } from "@fixthisplz/schema";
+import {
+	DEFAULT_MASKED_PARAMS,
+	limits,
+	type MaskingSettings,
+	normalizeMaskedParam,
+	type ReportContext,
+} from "@fixthisplz/schema";
 import type { Messages } from "./lib/i18n.js";
 
 export const BUTTON_POSITIONS = [
@@ -68,6 +74,13 @@ export interface CaptchaOptions {
 	scriptUrl?: string;
 }
 
+/** Masking of what the widget collects (README "Masking"). */
+export interface MaskingOptions {
+	/** Words matched against URL query parameter names (a name that contains one is masked). Default: the suggested
+	 * list, `token`, `key`, `secret`, `password`, `session`, `auth`, `code`, `email`. */
+	keys?: string[];
+}
+
 /** What `onSubmit` receives. */
 export interface Submission {
 	description: string;
@@ -97,6 +110,12 @@ interface CommonOptions {
 	captcha?: CaptchaOptions;
 	/** Host strings sent as `context.metadata`: at most 20 keys of 1 to 64 characters; values over 500 are cut. */
 	metadata?: Record<string, string>;
+	/** The masking rule; `false`: nothing is masked. Default: enabled with the suggested words. A hub's setting, read
+	 * from `settingsUrl`, wins over it. */
+	masking?: false | MaskingOptions;
+	/** A hub's widget settings URL (its snippet gives it): the masking setting is read from there before each report,
+	 * and `masking` applies when it cannot be read. */
+	settingsUrl?: string;
 }
 
 /** Send reports to an endpoint that speaks the submission protocol v1. */
@@ -137,6 +156,10 @@ export interface WidgetConfig {
 	sensitiveSelectors: string[];
 	captcha: CaptchaOptions | undefined;
 	metadata: Record<string, string> | undefined;
+	/** The local rule, used when no hub setting is read. */
+	masking: MaskingSettings;
+	/** Absolute. */
+	settingsUrl: string | undefined;
 }
 
 type Loose = Record<string, unknown>;
@@ -189,6 +212,34 @@ function metadataOf(value: unknown): Record<string, string> | undefined {
 		}
 	}
 	return { ...metadata };
+}
+
+function maskingOf(value: unknown): MaskingSettings {
+	if (value === false) return { enabled: false, keys: [] };
+	const masking = record(value, "masking", ["keys"]);
+	if (masking.keys === undefined) return { enabled: true, keys: [...DEFAULT_MASKED_PARAMS] };
+	const names = Array.isArray(masking.keys)
+		? masking.keys.map((key) => (typeof key === "string" ? normalizeMaskedParam(key) : null))
+		: [null];
+	if (names.some((name) => name === null)) fail("`masking.keys` must be an array of parameter names.");
+	const keys = [...new Set(names as string[])];
+	if (keys.length > limits.maskedParams) fail(`\`masking.keys\` has more than ${limits.maskedParams} names.`);
+	return { enabled: true, keys };
+}
+
+/** A URL made absolute once against baseUrl. */
+function absolute(value: string, baseUrl: string, name: string): string {
+	try {
+		return new URL(value, baseUrl).href;
+	} catch {
+		fail(`\`${name}\` must be a valid URL.`);
+	}
+}
+
+function settingsUrlOf(value: unknown, baseUrl: string): string | undefined {
+	if (value === undefined) return undefined;
+	if (typeof value !== "string" || value.trim() === "") fail("`settingsUrl` must be a valid URL.");
+	return absolute(value, baseUrl, "settingsUrl");
 }
 
 function buttonOf(value: unknown): ButtonOptions | false {
@@ -246,12 +297,7 @@ function submitOf(options: Loose, baseUrl: string): SubmitTarget {
 		return { onSubmit: onSubmit as CallbackOptions["onSubmit"] };
 	}
 	if (typeof endpoint !== "string" || endpoint.trim() === "") fail("`endpoint` must be a non-empty string.");
-	let url: string;
-	try {
-		url = new URL(endpoint, baseUrl).href; // once: sending and the network-capture skip use this same URL
-	} catch {
-		fail("`endpoint` must be a valid URL.");
-	}
+	const url = absolute(endpoint, baseUrl, "endpoint"); // once: sending and the network-capture skip use this same URL
 	const headers = { ...stringMap(options.headers, "headers") };
 	if (Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
 		fail("`headers` must not set Content-Type: the browser sets it, with the multipart boundary.");
@@ -265,7 +311,7 @@ function submitOf(options: Loose, baseUrl: string): SubmitTarget {
 
 /**
  * Validates init() options and fills the defaults. Throws a TypeError naming the wrong option.
- * @param baseUrl What a relative `endpoint` is resolved against: the page's `document.baseURI`, as fetch would.
+ * @param baseUrl What a relative `endpoint` or `settingsUrl` is resolved against: the page's `document.baseURI`, as fetch would.
  */
 export function resolveOptions(input: unknown, baseUrl: string): WidgetConfig {
 	const options = record(input ?? fail("options are required."), "options", [
@@ -281,6 +327,8 @@ export function resolveOptions(input: unknown, baseUrl: string): WidgetConfig {
 		"sensitiveSelectors",
 		"captcha",
 		"metadata",
+		"masking",
+		"settingsUrl",
 	]);
 	const collect = record(options.collect, "collect", ["console", "network"]);
 	return {
@@ -303,5 +351,7 @@ export function resolveOptions(input: unknown, baseUrl: string): WidgetConfig {
 		],
 		captcha: captchaOf(options.captcha),
 		metadata: metadataOf(options.metadata),
+		masking: maskingOf(options.masking),
+		settingsUrl: settingsUrlOf(options.settingsUrl, baseUrl),
 	};
 }

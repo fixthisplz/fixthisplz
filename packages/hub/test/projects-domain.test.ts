@@ -1,3 +1,4 @@
+import { DEFAULT_MASKING } from "@fixthisplz/schema";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { projects } from "../src/server/db/schema/index.js";
@@ -8,10 +9,13 @@ import {
 	listOrigins,
 	PUBLIC_KEY_GRACE_MS,
 	projectForPublicKey,
+	projectHoldingKey,
+	projectMasking,
 	removeOrigin,
 	replacePublicKey,
 	reportEndpoint,
 	updateProject,
+	widgetSettingsUrl,
 } from "../src/server/projects.js";
 import { testDatabase } from "./helpers.js";
 
@@ -41,6 +45,32 @@ describe("reportEndpoint", () => {
 		expect(reportEndpoint("https://bugs.example.com", "pk_abc")).toBe(
 			"https://bugs.example.com/api/v1/projects/pk_abc/reports",
 		);
+	});
+});
+
+describe("widgetSettingsUrl", () => {
+	it("is the hub's public widget settings URL for the key, beside the report URL", () => {
+		expect(widgetSettingsUrl("https://bugs.example.com", "pk_abc")).toBe(
+			"https://bugs.example.com/api/v1/projects/pk_abc/widget-settings",
+		);
+	});
+});
+
+describe("projectMasking", () => {
+	it("is on with the suggested words for a new project", () => {
+		const { db } = testDatabase();
+
+		expect(projectMasking(createProject(db, { name: "Site", color: "purple" }))).toEqual(DEFAULT_MASKING);
+	});
+
+	it("reads the setting updateProject() stored", () => {
+		const { db } = testDatabase();
+		const project = createProject(db, { name: "Site", color: "purple" });
+
+		const updated = updateProject(db, project.id, { masking: { enabled: false, keys: ["ticket"] } });
+
+		expect(projectMasking(updated)).toEqual({ enabled: false, keys: ["ticket"] });
+		expect(updated).toMatchObject({ name: "Site", maskingEnabled: false, maskedParams: ["ticket"] });
 	});
 });
 
@@ -148,5 +178,28 @@ describe("origins", () => {
 		expect(removeOrigin(db, id, "https://example.com")).toBe(true);
 		expect(removeOrigin(db, id, "https://example.com")).toBe(false);
 		expect(listOrigins(db, id)).toEqual([]);
+	});
+});
+
+describe("projectHoldingKey", () => {
+	it("finds the project of a key that no longer opens it: archived, or replaced past its grace", () => {
+		const { db } = testDatabase();
+		at(START);
+		const project = createProject(db, { name: "Site", color: "purple" });
+		const replaced = replacePublicKey(db, project.id, GRACE);
+		updateProject(db, project.id, { archived: true });
+		at(START.getTime() + PUBLIC_KEY_GRACE_MS);
+
+		expect(projectHoldingKey(db, replaced.publicKey)).toMatchObject({ id: project.id });
+		expect(projectHoldingKey(db, project.publicKey)).toMatchObject({ id: project.id });
+	});
+
+	it("finds nothing for an unknown key, nor for one replaced without grace", () => {
+		const { db } = testDatabase();
+		const project = createProject(db, { name: "Site", color: "purple" });
+		replacePublicKey(db, project.id, { grace: false });
+
+		expect(projectHoldingKey(db, "pk_unknown")).toBeUndefined();
+		expect(projectHoldingKey(db, project.publicKey)).toBeUndefined();
 	});
 });

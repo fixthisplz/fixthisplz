@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeDevice, initials } from "../../src/ui/format.js";
+import { dateLocale, describeDevice, formatAge, initials } from "../../src/ui/format.js";
 
 const FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
 const CHROME_WINDOWS =
@@ -38,5 +38,31 @@ describe("initials", () => {
 	it("takes the first letter of the first two words, in capitals", () => {
 		expect(initials("ada  de lovelace")).toBe("AD");
 		expect(initials("Inès")).toBe("I");
+	});
+});
+
+describe("formatAge", () => {
+	const now = new Date("2026-11-25T12:00:00.000Z");
+	const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+	const MINUTE = 60_000;
+
+	it("says now under a minute, then minutes, hours and days ago", () => {
+		expect(formatAge(ago(20_000), now)).toBe("now");
+		expect(formatAge(ago(12 * MINUTE), now)).toBe("12 min. ago");
+		expect(formatAge(ago(3 * 60 * MINUTE), now)).toBe("3 hr. ago");
+		expect(formatAge(ago(24 * 60 * MINUTE), now)).toBe("yesterday");
+		expect(formatAge(ago(4 * 24 * 60 * MINUTE), now)).toBe("4 days ago");
+	});
+
+	it("gives the date from a week on", () => {
+		expect(formatAge("2026-11-12T09:00:00.000Z", now)).toBe("Nov 12, 2026");
+	});
+});
+
+describe("dateLocale", () => {
+	it("keeps the dashboard's language with the region of the browser's, for the order of a date's parts", () => {
+		expect(dateLocale("fr-FR")).toBe("en-FR");
+		expect(dateLocale("de")).toBe("en-DE");
+		expect(dateLocale("en-US")).toBe("en-US");
 	});
 });

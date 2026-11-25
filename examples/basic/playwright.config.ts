@@ -1,6 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = 4173;
+// The hub mode (e2e/hub.spec.ts) posts here. Without a hub, it falls back to this server's own protocol v1 endpoint.
+// Set before the web server and the workers start, so the build and the tests read the same URL.
+process.env.FIXTHISPLZ_HUB_ENDPOINT ??= `http://localhost:${port}/api/reports`;
 
 export default defineConfig({
 	testDir: "e2e",

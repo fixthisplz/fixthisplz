@@ -14,6 +14,7 @@ export type {
 	EndpointOptions,
 	ExportFormat,
 	FixThisPlzOptions,
+	MaskingOptions,
 	Submission,
 	SubmitResult,
 } from "./options.js";

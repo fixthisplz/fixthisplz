@@ -12,6 +12,7 @@ Importing the package has no side effects and does not touch `window` or `docume
 |---|---|---|---|
 | `FixThisPlz.init(options)`, `FixThisPlz.open()`, `FixThisPlz.destroy()` | `src/fixthisplz.ts` | Starts the widget (validated options), starts a report, undoes `init()` | The only runtime export. One instance per page: a second `init()` throws until `destroy()` |
 | `FixThisPlzOptions`, `EndpointOptions`, `CallbackOptions` | `src/options.ts` | `init()` options: exactly one of `endpoint` or `onSubmit` | Type the host's options |
+| `MaskingOptions` | `src/options.ts` | The `masking` option's object form: `{ keys? }`, the words matched against query parameter names | Type the local masking rule; `masking: false` masks nothing |
 | `ButtonOptions`, `ButtonPosition`, `DialogOptions`, `ExportFormat`, `CollectOptions`, `CaptchaOptions`, `CaptchaProvider` | `src/options.ts` | Parts of the options | |
 | `Submission`, `SubmitResult` | `src/options.ts` | What `onSubmit` receives (`context` is the schema's `ReportContext`) and returns | Type an `onSubmit` callback |
 | `MessageKey`, `Messages` | `src/lib/i18n.ts` | Label keys; the `messages` option | Type label overrides |
@@ -20,7 +21,7 @@ Importing the package has no side effects and does not touch `window` or `docume
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
-| `startLoader(config)`, `Loader`, `collectDiagnostics(config)`, `Diagnostics` | `src/loader.ts` → entry chunk `dist/index.js` | Adds the `<fixthisplz-widget>` host (never defined as a custom element: no global left behind; open shadow root, `data-fixthisplz-ui`) with the button, and `import()`s the reporter on the first open; `collectDiagnostics()` fills the console and network buffers (skipping the endpoint) and returns `restore()`; `stop()` undoes both and removes the host. A mount that throws restores the patches first | Called by `init()`. Keep it small: everything else loads on demand |
+| `startLoader(config)`, `Loader`, `collectDiagnostics(config)`, `Diagnostics` | `src/loader.ts` → entry chunk `dist/index.js` | Adds the `<fixthisplz-widget>` host (never defined as a custom element: no global left behind; open shadow root, `data-fixthisplz-ui`) with the button, and `import()`s the reporter on the first open; `collectDiagnostics()` fills the console and network buffers with raw values (skipping the endpoint and internal fetches) and returns `restore()`; `stop()` undoes both and removes the host. A mount that throws restores the patches first | Called by `init()`. Keep it small: everything else loads on demand |
 | `open({config, language, diagnostics, ui})`, `close()` | `src/reporter.ts` → chunk `reporter-*.js` | Starts the inspect → dialog flow in the shadow root `ui` (one flow at a time); ends it at once, focus back on the button | Called by the loader |
 | `editScreenshot({t, ui, original, shapes, signal})` | `src/lib/annotate-editor.ts` → chunk `annotate-editor-*.js` | Opens the editor; resolves to the shapes and the annotated JPEG, or `null` (cancelled or aborted) | Loaded by `shot-controller.ts` on the first click on Annotate |
 | `captureVisible({mask, sensitiveSelectors})` | `src/lib/capture.ts` → chunk `capture-*.js` | Page reconstruction with `modern-screenshot` (dependency, imported lazily) | Loaded by `takeScreenshot()` when the real capture is not used |
@@ -38,7 +39,7 @@ Importing the package has no side effects and does not touch `window` or `docume
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
-| `resolveOptions(input, baseUrl)`, `WidgetConfig`, `SubmitTarget` | `src/options.ts` | Validates `init()` options (a `TypeError` naming the option), fills the defaults and makes `endpoint` absolute against `baseUrl` | The only place options are read from the host. `init()` passes `document.baseURI` |
+| `resolveOptions(input, baseUrl)`, `WidgetConfig`, `SubmitTarget` | `src/options.ts` | Validates `init()` options (a `TypeError` naming the option), fills the defaults (`masking`: `DEFAULT_MASKING` of the schema, keys checked with `normalizeMaskedParam`) and makes `endpoint` and `settingsUrl` absolute against `baseUrl` | The only place options are read from the host. `init()` passes `document.baseURI` |
 | `BUTTON_POSITIONS`, `CAPTCHA_PROVIDERS` | `src/options.ts` | Allowed values | Validation and types; never repeat the lists |
 | `loaderMessages`, `resolveLanguage(locale)`, `translator(catalogs, language, overrides)`, `Catalogs` | `src/lib/i18n.ts` (entry) | Button labels; locale option → `<html lang>` → `navigator.language` → `en`; lookup with per-key English fallback and host overrides | Every label goes through a `translator()` |
 | `catalogs` | `src/lib/messages.ts` (reporter chunk) | Every label in English and French (the plugin's wording) | A new label gets an English and a French entry here (or in `loaderMessages` if the button shows it) |
@@ -48,7 +49,16 @@ Importing the package has no side effects and does not touch `window` or `docume
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
-| `fixThisPlzInternal: true` (`InternalRequestInit`) | `src/lib/capture-fonts.ts` | Marks the capture's own fetches so the loader does not log them | Every fetch made by the widget for itself |
+| `fixThisPlzInternal: true` (`InternalRequestInit`) | `src/lib/capture-fonts.ts` | Marks the capture's own fetches so the loader does not log them | Every fetch made by the widget for itself (the capture, `readMasking()`) |
+| `RAW_MAX`, `cut(s)` | `src/loader.ts` (entry) | The buffers keep console messages and request URLs raw (absolute), at most 4,096 code points, without the trailing piece a cut would split | The masking rule is applied when the report is built, never at capture time |
+
+## Masking
+
+The rules live in `@fixthisplz/schema` (`maskText`, `maskUrl`, `truncate`, `DEFAULT_MASKING`, `normalizeMaskedParam`, `parseWidgetSettings`: see its catalogue), shared with the hub, which masks again on reception. The widget's former `lib/redact.ts` mirrored the WordPress plugin's `Redactor.php`; the plugin (1.2.0, frozen) keeps masking every query value, in the browser and on the server, until its next version, while the widget masks only the listed parameters.
+
+| Name | Location | What it does | When to use (or not) |
+|---|---|---|---|
+| `readMasking(config)`, `SETTINGS_TIMEOUT_MS` | `src/lib/settings.ts` (reporter chunk) | The hub's masking setting from `settingsUrl` (credentials omitted, internal fetch, 3 s timeout, checked by `parseWidgetSettings`); `config.masking` without a URL or on any failure. Never rejects, no cache of its own (the hub's `max-age` is the cache) | Started by the reporter when a flow opens, in parallel with the picker; awaited before the dialog, which gets the result as `masking` |
 
 ## Shared utilities
 
@@ -61,20 +71,20 @@ Importing the package has no side effects and does not touch `window` or `docume
 | `fromOwnUi(event)` | `src/lib/dom.ts` | True when the event's composed path crosses an element marked `UI_ATTR` | Document listeners: their `event.target` is retargeted to the host. For the real target, `event.composedPath()[0]` (the picker does so for page components) |
 | `adoptStyles(ui, css)` | `src/lib/styles.ts` (entry) | Adds a constructed stylesheet to the shadow root once (one `CSSStyleSheet` per CSS text) | Each chunk adopts its own CSS when it shows UI; no `<style>` elements (CSP) |
 | `withTimeout(promise, ms, error)` | `src/lib/async.ts` | Rejects with `error()` after `ms` and always clears the timer | Every timed wait |
-| `truncate`, `redactText`, `redactUrl` | `src/lib/redact.ts` | Truncation that never splits a code point; redaction that fails closed. Mirrors the plugin's `Redactor.php` | Every text collected from the page. The loader keeps its own copy of the text rules (tested equal) |
+| `timeoutSignal(ms)` | `src/lib/async.ts` | An `AbortSignal` aborted with a `TimeoutError` after `ms`, like `AbortSignal.timeout` (missing before Chrome 103) | Every timed `fetch` of the widget; never `AbortSignal.timeout` |
 | `isEditable`, `sensitiveList`, `matchesAny`, `closestAny`, `FIELD_TAGS`, `KEEP_VALUE_TYPES`, `MASK_FILL` | `src/lib/sensitive.ts` | Rules for typed fields and sensitive areas | Masking and element description |
 | `trapFocus`, `focusables`, `wrapTarget`, `isProviderFocus` | `src/lib/focus-trap.ts` | Modal focus trap that tolerates captcha iframes; works inside the shadow root | Any modal |
 | `LocalError`, `serverMessage(status, body, t)`, `isFixable(status, body)` | `src/lib/dialog-errors.ts` | Dialog refusal (message, focus target, `offerDownloads`: the report may not get through, so the dialog offers it as files); maps a protocol v1 error (`errorCodes`) to a message, a 422 shows the server's; whether the form can fix a refusal (422, failed captcha) | Handling server errors in the UI. A refusal the visitor fixes in the form never offers downloads |
 | `sendReport(target, submission, honeypot, t)` | `src/lib/submit.ts` | Posts protocol v1 multipart to the endpoint (success = `201` with JSON), or calls `onSubmit` (skipped when the honeypot is filled); resolves to the report number | The only place a report leaves the widget |
-| `cssPath`, `describeElement`, `summarizeElement`, `ElementDescription` | `src/lib/element.ts` | Stable CSS path, redacted element description, one-line summary | Element context |
-| `buildDraft`, `readEnvironment`, `toMarkdown`, `toText`, `toJson`, `reportFileName`, `download`, `DESCRIPTION_MAX`, `Draft` | `src/lib/report.ts` | Report draft with the context v1 (`ReportContext`, bounded by the schema's `limits`); translated Markdown, text and JSON exports; file download | Building or exporting a report |
+| `cssPath`, `describeElement`, `summarizeElement`, `ElementDescription` | `src/lib/element.ts` | Stable CSS path, bounded element description (masked later, by `buildDraft`), one-line summary | Element context |
+| `buildDraft` (with the `masking` setting to apply), `readEnvironment`, `toMarkdown`, `toText`, `toJson`, `reportFileName`, `download`, `DESCRIPTION_MAX`, `Draft` | `src/lib/report.ts` | Report draft with the context v1 (`ReportContext`, bounded by the schema's `limits`); translated Markdown, text and JSON exports; file download | Building or exporting a report |
 
 ## Report flow
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
 | `inspect({t, ui, sensitiveSelectors})`, `focusInspect()`, `cancelInspect()`, `InspectResult` | `src/lib/inspector.ts` | Element picker for mouse, touch and keyboard, its bar in the shadow root `ui`; refocus or cancel the active one | |
-| `openDialog({config, t, ui, diagnostics, element, onRetakeElement, unsent, onClose})`, `UnsentText` | `src/lib/dialog.ts` | Report dialog in the shadow root `ui`; returns `{focus, close}`. Markup from `buildDialog()` (`src/lib/dialog-view.ts`), panel exposed as `part="dialog"`. Puts back `unsent` text; `onClose(unsent)` gets the text typed and not sent (null once sent) | The reporter keeps that text in memory for the next dialog, never in storage |
+| `openDialog({config, t, ui, diagnostics, masking, element, onRetakeElement, unsent, onClose})`, `UnsentText` | `src/lib/dialog.ts` | Report dialog in the shadow root `ui`; returns `{focus, close}`. Markup from `buildDialog()` (`src/lib/dialog-view.ts`), panel exposed as `part="dialog"`. Puts back `unsent` text; `onClose(unsent)` gets the text typed and not sent (null once sent) | The reporter keeps that text in memory for the next dialog, never in storage |
 | `mountCaptcha(container, options)`, `CaptchaUnavailableError` | `src/lib/captcha.ts` | Mounts the provider widget (official script unless `scriptUrl`); returns `{getToken, reset, destroy}` | |
 
 ## Screenshot capture

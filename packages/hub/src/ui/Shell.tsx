@@ -3,13 +3,16 @@ import { Link, NavLink, Outlet } from "react-router";
 import brandIcon from "../../../../brand/svg/icons/icon-primary-dark.svg";
 import { api } from "./api.js";
 import { initials } from "./format.js";
+import { unreadBadge } from "./inbox.js";
 import { messages } from "./messages.js";
+import { useUnreadCount } from "./report-queries.js";
 import { useMe, useSessionActions } from "./session.js";
 import { ThemeSwitch } from "./ThemeSwitch.js";
 
 // Settings holds only hub-wide sections, all for admins.
 const navigation = [
 	{ to: "/inbox", label: messages.nav.inbox, adminOnly: false },
+	{ to: "/reports", label: messages.nav.reports, adminOnly: false },
 	{ to: "/board", label: messages.nav.board, adminOnly: false },
 	{ to: "/projects", label: messages.nav.projects, adminOnly: false },
 	{ to: "/settings", label: messages.nav.settings, adminOnly: true },
@@ -21,6 +24,7 @@ export function Shell() {
 	const { signedOut } = useSessionActions();
 	// A session that had already ended answers 401, which forgets the user too (query-client.ts).
 	const signOut = useMutation({ mutationFn: () => api.post("/sign-out"), onSuccess: signedOut });
+	const unread = useUnreadCount().data ?? 0;
 
 	return (
 		<div className="app">
@@ -30,7 +34,7 @@ export function Shell() {
 			<aside className="rail">
 				<Link className="brand" to="/">
 					<img src={brandIcon} alt="" />
-					{messages.brand}
+					<span className="brand-name">{messages.brand}</span>
 				</Link>
 				<div>
 					<h2 id="nav-triage">{messages.nav.triage}</h2>
@@ -40,6 +44,14 @@ export function Shell() {
 							.map(({ to, label }) => (
 								<NavLink key={to} to={to}>
 									{label}
+									{to === "/inbox" && unread > 0 ? (
+										<>
+											<span className="count" aria-hidden="true">
+												{unreadBadge(unread)}
+											</span>
+											<span className="sr">{messages.nav.unread(unread)}</span>
+										</>
+									) : null}
 								</NavLink>
 							))}
 					</nav>

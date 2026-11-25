@@ -1,5 +1,7 @@
-// The widget on a plain page. With ?mode=endpoint the reports go to the local protocol v1 endpoint (endpoint.js);
-// otherwise onSubmit receives them and this page shows what it got. ?capture=dom always uses the page reconstruction.
+// The widget on a plain page. With ?mode=endpoint the reports go to the local protocol v1 endpoint (endpoint.js); with
+// ?mode=hub to a hub, at the FIXTHISPLZ_HUB_ENDPOINT the page was built with (vite.config.js), reading the project's
+// masking setting from the settings URL beside it; otherwise onSubmit
+// receives them and this page shows what it got. ?capture=dom always uses the page reconstruction.
 import { FixThisPlz } from "@fixthisplz/widget";
 
 const params = new URLSearchParams(location.search);
@@ -28,13 +30,24 @@ function show(submission) {
 	return { number };
 }
 
+const local = "This is a demo: nothing leaves your computer.";
+
+/** Where the reports go, and what the dialog tells the visitor about it. */
+function target(mode) {
+	if (mode === "endpoint") return { endpoint: "/api/reports", instructions: local };
+	if (mode !== "hub") return { onSubmit: show, instructions: local };
+	const endpoint = __FIXTHISPLZ_HUB_ENDPOINT__; // replaced by Vite (define in vite.config.js)
+	if (!endpoint) throw new Error("Hub mode: start the page with FIXTHISPLZ_HUB_ENDPOINT set to a project's endpoint.");
+	// Replaced by Vite too. Against this page's own /api/reports it is /api/widget-settings, which does not answer
+	// settings: the widget then uses its default masking.
+	const settingsUrl = __FIXTHISPLZ_HUB_SETTINGS__;
+	return { endpoint, settingsUrl, instructions: "This is a demo: the report goes to your hub." };
+}
+
+const { instructions, ...destination } = target(params.get("mode"));
 FixThisPlz.init({
-	...(params.get("mode") === "endpoint" ? { endpoint: "/api/reports" } : { onSubmit: show }),
-	dialog: {
-		askEmail: true,
-		captureMethod: params.get("capture") === "dom" ? "dom" : "tab",
-		instructions: "This is a demo: nothing leaves your computer.",
-	},
+	...destination,
+	dialog: { askEmail: true, captureMethod: params.get("capture") === "dom" ? "dom" : "tab", instructions },
 	metadata: { example: "basic" },
 });
 

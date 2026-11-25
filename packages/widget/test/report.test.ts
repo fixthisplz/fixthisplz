@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DEFAULT_MASKING } from "@fixthisplz/schema";
 import { test } from "vitest";
 import { translator } from "../src/lib/i18n.js";
 import { catalogs } from "../src/lib/messages.js";
@@ -16,7 +17,14 @@ const env = {
 	viewport: "1280x720",
 };
 const diagnostics = { console: [], network: [] };
-const base = { description: "Button broken", reporterEmail: " a@b.test ", element: null, diagnostics, env };
+const base = {
+	description: "Button broken",
+	reporterEmail: " a@b.test ",
+	element: null,
+	diagnostics,
+	env,
+	masking: DEFAULT_MASKING,
+};
 
 test("buildDraft builds a redacted bounded context", () => {
 	const d = buildDraft(base);
@@ -56,7 +64,7 @@ test("buildDraft filters console levels and invalid network entries", () => {
 				{ level: "WARN", message: "w", at: "" },
 			],
 			network: [
-				{ method: "get1", url: "https://a.test/x?k=v", status: 500, at: "" },
+				{ method: "get1", url: "https://a.test/x?api_key=v&page=2", status: 500, at: "" },
 				{ method: "GET", url: "https://a.test", status: 700, at: "" },
 			],
 		},
@@ -67,7 +75,7 @@ test("buildDraft filters console levels and invalid network entries", () => {
 	);
 	assert.equal(d.context.network.length, 1);
 	assert.equal(d.context.network[0]?.method, "GET");
-	assert.equal(d.context.network[0]?.url, "https://a.test/x?k=…");
+	assert.equal(d.context.network[0]?.url, "https://a.test/x?api_key=…&page=2");
 });
 
 test("buildDraft never includes field values", () => {
@@ -165,4 +173,30 @@ test("exports state the capture method and masking, and nothing without a screen
 	assert.match(toMarkdown(plain, english()), /- Screenshot: Real capture\n/);
 	assert.doesNotMatch(toMarkdown(buildDraft(base), labels), /Capture:|Screenshot:/);
 	assert.doesNotMatch(toText(buildDraft(base), english()), /Screenshot:/);
+});
+
+test("buildDraft masks only the listed parameters, with the setting it is given", () => {
+	const href = "https://site.test/page?mode=hub&order=42&token=abc";
+	const draft = (masking = DEFAULT_MASKING) => buildDraft({ ...base, env: { ...env, href }, masking });
+	assert.equal(draft().context.url, "https://site.test/page?mode=hub&order=42&token=…");
+	assert.equal(
+		draft({ enabled: true, keys: ["order"] }).context.url,
+		"https://site.test/page?mode=hub&order=…&token=abc",
+	);
+});
+
+test("buildDraft with masking disabled keeps every text and URL as collected", () => {
+	const d = buildDraft({
+		...base,
+		env: { ...env, title: "Mail jean@ex.test" },
+		diagnostics: {
+			console: [{ level: "error", message: "Bearer abc for jean@ex.test", at: "" }],
+			network: [{ method: "GET", url: "https://a.test/x?token=v#frag", status: 500, at: "" }],
+		},
+		masking: { enabled: false, keys: [] },
+	});
+	assert.equal(d.context.url, "https://site.test/page?token=abc#x");
+	assert.equal(d.context.title, "Mail jean@ex.test");
+	assert.equal(d.context.console[0]?.message, "Bearer abc for jean@ex.test");
+	assert.equal(d.context.network[0]?.url, "https://a.test/x?token=v#frag");
 });

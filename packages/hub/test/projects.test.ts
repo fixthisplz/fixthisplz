@@ -1,9 +1,13 @@
+import { existsSync } from "node:fs";
+import { DEFAULT_MASKING, limits } from "@fixthisplz/schema";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { memberAccess, projectOrigins, projects } from "../src/server/db/schema/index.js";
+import { memberAccess, projectOrigins, projects, reports } from "../src/server/db/schema/index.js";
 import { projectForPublicKey } from "../src/server/projects.js";
+import { screenshotPath } from "../src/server/screenshots.js";
 import type { Rights } from "../src/shared/access.js";
 import { call, HUB_URL, memberSignedIn, signedIn, type TestSession, testApp } from "./helpers.js";
+import { addReport } from "./report-fixtures.js";
 
 type Hub = ReturnType<typeof testApp>;
 type ProjectBody = {
@@ -12,7 +16,8 @@ type ProjectBody = {
 	color: string;
 	rights: Rights;
 	archivedAt: string | null;
-	key: { publicKey: string; endpoint: string; previousKeyExpiresAt: string | null } | null;
+	key: { publicKey: string; endpoint: string; settingsUrl: string; previousKeyExpiresAt: string | null } | null;
+	masking: { enabled: boolean; keys: string[] } | null;
 };
 
 const NONE: Rights = { reports: "none", settings: "none", notifications: "none" };
@@ -59,8 +64,10 @@ describe("POST /api/v1/projects", () => {
 			key: {
 				publicKey: expect.stringMatching(/^pk_[A-Za-z0-9_-]{24}$/),
 				endpoint: `${HUB_URL}/api/v1/projects/${project.key?.publicKey}/reports`,
+				settingsUrl: `${HUB_URL}/api/v1/projects/${project.key?.publicKey}/widget-settings`,
 				previousKeyExpiresAt: null,
 			},
+			masking: DEFAULT_MASKING,
 		});
 	});
 
@@ -207,8 +214,16 @@ describe("GET /api/v1/projects/{id}", () => {
 
 		expect(await json(response)).toMatchObject({
 			status: 200,
-			body: { id: a.id, rights: only("notifications", "read"), key: null },
+			body: { id: a.id, rights: only("notifications", "read"), key: null, masking: null },
 		});
+	});
+
+	it("answers the masking setting with settings:read", async () => {
+		const { hub, member, a } = await hubWith(only("settings", "read"));
+
+		const response = await call(hub.app, "GET", `/api/v1/projects/${a.id}`, { session: member });
+
+		expect((await json(response)).body.masking).toEqual(DEFAULT_MASKING);
 	});
 
 	it("answers 404 for a project the member cannot see, as for one that does not exist", async () => {
@@ -263,6 +278,66 @@ describe("PATCH /api/v1/projects/{id}", () => {
 		expect(response.status).toBe(404);
 	});
 
+	it("lets settings:write change the masking setting, its words trimmed, lowercased and once each", async () => {
+		const { hub, member, a } = await hubWith(only("settings", "write"));
+
+		const response = await call(hub.app, "PATCH", `/api/v1/projects/${a.id}`, {
+			session: member,
+			body: { masking: { enabled: true, keys: [" Ticket ", "ticket", "API_KEY"] } },
+		});
+
+		expect(await json(response)).toMatchObject({
+			status: 200,
+			body: { name: "A", masking: { enabled: true, keys: ["ticket", "api_key"] } },
+		});
+		expect(hub.db.select().from(projects).where(eq(projects.id, a.id)).get()).toMatchObject({
+			maskingEnabled: true,
+			maskedParams: ["ticket", "api_key"],
+		});
+	});
+
+	it("turns masking off, keeping the words", async () => {
+		const { hub, admin, a } = await hubWith(ALL);
+
+		const response = await call(hub.app, "PATCH", `/api/v1/projects/${a.id}`, {
+			session: admin,
+			body: { masking: { enabled: false, keys: ["token"] } },
+		});
+
+		expect((await json(response)).body.masking).toEqual({ enabled: false, keys: ["token"] });
+	});
+
+	it.each([
+		[{ enabled: true, keys: [""] }, "an empty word"],
+		[{ enabled: true, keys: ["a b"] }, "a word with a space"],
+		[{ enabled: true, keys: ["a=b"] }, "a word with ="],
+		[{ enabled: true, keys: ["x".repeat(limits.maskedParamLength + 1)] }, "a long word"],
+		[{ enabled: true, keys: Array.from({ length: limits.maskedParams + 1 }, (_, i) => `w${i}`) }, "too many words"],
+		[{ keys: ["token"] }, "no enabled"],
+		[{ enabled: "yes", keys: [] }, "a string enabled"],
+	])("refuses masking %j (%s), changing nothing", async (masking, _reason) => {
+		const { hub, admin, a } = await hubWith(ALL);
+
+		const response = await call(hub.app, "PATCH", `/api/v1/projects/${a.id}`, { session: admin, body: { masking } });
+
+		expect(await json(response)).toMatchObject({ status: 400, body: { code: "hub_invalid_request" } });
+		expect(hub.db.select().from(projects).where(eq(projects.id, a.id)).get()?.maskedParams).toEqual(
+			DEFAULT_MASKING.keys,
+		);
+	});
+
+	it("answers 403 to settings:read changing the masking setting, and 404 for a hidden project", async () => {
+		const { hub, member, a, b } = await hubWith(only("settings", "read"));
+		const masking = { enabled: false, keys: [] };
+
+		const forbidden = await call(hub.app, "PATCH", `/api/v1/projects/${a.id}`, { session: member, body: { masking } });
+		const hidden = await call(hub.app, "PATCH", `/api/v1/projects/${b.id}`, { session: member, body: { masking } });
+
+		expect(await json(forbidden)).toMatchObject({ status: 403, body: { code: "hub_forbidden" } });
+		expect(hidden.status).toBe(404);
+		expect(hub.db.select().from(projects).where(eq(projects.id, a.id)).get()?.maskingEnabled).toBe(true);
+	});
+
 	it("refuses an empty change", async () => {
 		const hub = testApp();
 		const admin = await signedIn(hub.app);
@@ -288,6 +363,20 @@ describe("DELETE /api/v1/projects/{id}", () => {
 		expect(hub.db.select().from(projectOrigins).all()).toEqual([]);
 		expect(hub.db.select().from(memberAccess).all()).toEqual([]);
 		expect((await call(hub.app, "GET", `/api/v1/projects/${a.id}`, { session: admin })).status).toBe(404);
+	});
+
+	it("deletes the project's reports with their screenshot files, and nothing of another project", async () => {
+		const { hub, admin, a, b } = await hubWith(ALL);
+		const withScreenshot = await addReport(hub, a.id, { screenshot: true });
+		await addReport(hub, a.id);
+		const other = await addReport(hub, b.id, { screenshot: true });
+
+		const response = await call(hub.app, "DELETE", `/api/v1/projects/${a.id}`, { session: admin });
+
+		expect(response.status).toBe(204);
+		expect(hub.db.select({ id: reports.id }).from(reports).all()).toEqual([{ id: other }]);
+		expect(existsSync(screenshotPath(hub.config.dataDir, withScreenshot))).toBe(false);
+		expect(existsSync(screenshotPath(hub.config.dataDir, other))).toBe(true);
 	});
 
 	it("answers 403 to a member who sees the project, 404 to one who does not", async () => {
@@ -425,6 +514,7 @@ describe("POST /api/v1/projects/{id}/key", () => {
 		expect(body.key).toEqual({
 			publicKey: expect.stringMatching(/^pk_/),
 			endpoint: `${HUB_URL}/api/v1/projects/${body.key.publicKey}/reports`,
+			settingsUrl: `${HUB_URL}/api/v1/projects/${body.key.publicKey}/widget-settings`,
 			previousKeyExpiresAt: new Date(START.getTime() + DAY).toISOString(),
 		});
 	});
