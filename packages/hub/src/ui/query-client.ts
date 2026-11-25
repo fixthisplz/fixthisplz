@@ -16,6 +16,8 @@ export const queryKeys = {
 	project: (id: number) => ["projects", id] as const,
 	origins: (id: number) => ["projects", id, "origins"] as const,
 	members: (id: number) => ["projects", id, "members"] as const,
+	/** `GET /projects/{id}/assignees`, who can be given the project's reports. */
+	assignees: (id: number) => ["projects", id, "assignees"] as const,
 	/** `GET /users`, the team page's people (admin). */
 	team: ["team"],
 	/** `GET /invitations`, the open invitations (admin). */

@@ -1,5 +1,5 @@
 import type { ReportElement } from "@fixthisplz/schema";
-import type { Priority, ReportActivityEntry, Status } from "../shared/reports.js";
+import type { Assignee, Priority, ReportActivityEntry, Status } from "../shared/reports.js";
 import { API_BASE } from "./api.js";
 import { trackerLabel } from "./inbox.js";
 import { messages } from "./messages.js";
@@ -60,12 +60,14 @@ export function describeElement(element: ReportElement): string {
 
 /**
  * What a history entry says and who did it: null for the reporter's own entry (`created`), "Former member" for an
- * author whose account is gone (spec §5.1). Statuses and priorities by their `trackerLabel()` names.
+ * author whose account is gone (spec §5.1). Statuses and priorities by their `trackerLabel()` names, assignees by
+ * `assigneeName()`; a note is its text as written.
  */
 export function activityText(
 	entry: ReportActivityEntry,
 	statuses: Status[] | undefined,
 	priorities: Priority[] | undefined,
+	assignees: Assignee[] | undefined,
 ): { author: string | null; text: string } {
 	const text = messages.report.activity;
 	if (entry.kind === "created") return { author: null, text: text.created };
@@ -92,10 +94,22 @@ export function activityText(
 				),
 			};
 		case "assignee":
-			return { author, text: text.assignee };
+			return {
+				author,
+				text: text.assignee(assigneeName(entry.fromValue, assignees), assigneeName(entry.toValue, assignees)),
+			};
 		case "note":
 			return { author, text: entry.body ?? "" };
 	}
+}
+
+/**
+ * Who a user id names among a project's `assignees`: "Nobody" for null, "No longer on the project" for an id the list
+ * does not hold (access removed, account deleted).
+ */
+export function assigneeName(id: string | null, assignees: Assignee[] | undefined): string {
+	if (id === null) return messages.report.nobody;
+	return assignees?.find((person) => person.id === id)?.name ?? messages.report.noAccess;
 }
 
 /** The private route of a report's screenshot; the session cookie goes with the image request. */

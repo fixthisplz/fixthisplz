@@ -1,5 +1,6 @@
 import { asc, eq, isNull, or } from "drizzle-orm";
 import type { MemberAccess } from "../shared/access.js";
+import type { Assignee } from "../shared/reports.js";
 import type { Assignment, ProjectMember, TeamUser } from "../shared/team.js";
 import { type AccessGrant, type Actor, can, effectiveRights, replaceMemberAccess } from "./access.js";
 import { cancelInvitationsBy } from "./auth/invitations.js";
@@ -85,6 +86,13 @@ export function listProjectMembers(db: HubDatabase, projectId: number): ProjectM
 		const actor: Actor = { id: person.id, role: person.role, access };
 		return can(actor, projectId, "any", "read") ? [{ ...person, rights: effectiveRights(actor, projectId) }] : [];
 	});
+}
+
+/** Who a report of the project can be assigned to: its members who write its reports, in `listProjectMembers()` order. */
+export function listAssignees(db: HubDatabase, projectId: number): Assignee[] {
+	return listProjectMembers(db, projectId).flatMap(({ id, name, rights }) =>
+		rights.reports === "write" ? [{ id, name }] : [],
+	);
 }
 
 // Whether this user is the only admin: the hub must always keep one.

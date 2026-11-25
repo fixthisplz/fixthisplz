@@ -40,6 +40,20 @@ describe("createApiClient", () => {
 		expect(headers.get("Content-Type")).toBe("application/json");
 	});
 
+	it("sends a JSON body with PUT and with DELETE", async () => {
+		const fetchMock = vi.fn(async () => json({}));
+		const api = createApiClient(fetchMock);
+
+		await api.put("/statuses/order", { keys: ["new", "seen"] });
+		expect(lastRequest(fetchMock).init.method).toBe("PUT");
+		expect(lastRequest(fetchMock).init.body).toBe('{"keys":["new","seen"]}');
+
+		await api.delete("/statuses/fixed", { moveTo: "seen" });
+		expect(lastRequest(fetchMock).init.method).toBe("DELETE");
+		expect(lastRequest(fetchMock).init.body).toBe('{"moveTo":"seen"}');
+		expect(lastRequest(fetchMock).headers.get("Content-Type")).toBe("application/json");
+	});
+
 	it("adds the CSRF token to writes once it is known, never to reads", async () => {
 		const fetchMock = vi.fn(async () => json({}));
 		const api = createApiClient(fetchMock);

@@ -14,7 +14,7 @@ export const statusSchema = z.object({
 	position: z.number().int(),
 	/** Reports in it count as done. */
 	isDone: z.boolean(),
-	/** `new` and `seen`: never renamed, deleted or done. */
+	/** `new` and `seen`: renamed and recoloured like the others, but never deleted or done (their keys drive triage). */
 	isLocked: z.boolean(),
 });
 
@@ -31,6 +31,11 @@ export const prioritySchema = z.object({
 
 export type Priority = z.infer<typeof prioritySchema>;
 
+/** Someone a report of a project can be assigned to: whoever reads its reports. */
+export const assigneeSchema = z.object({ id: z.string(), name: z.string() });
+
+export type Assignee = z.infer<typeof assigneeSchema>;
+
 /** A report as lists show it: its number in its project (`#12`), an excerpt of the description, the page. */
 export const reportSummarySchema = z.object({
 	id: z.number().int(),
@@ -43,6 +48,9 @@ export const reportSummarySchema = z.object({
 	priority: z.string(),
 	createdAt: z.string(),
 	hasScreenshot: z.boolean(),
+	assignee: assigneeSchema
+		.nullable()
+		.describe("Who the report is assigned to (the board's cards); null when unassigned or when that user is gone"),
 });
 
 export type ReportSummary = z.infer<typeof reportSummarySchema>;

@@ -67,3 +67,28 @@ describe("the checkbox", () => {
 		},
 	);
 });
+
+/** `color-mix(in srgb, first share%, second)` of two `#rrggbb` colours. */
+function mix(first: string, second: string, share: number): string {
+	const channel = (hex: string, at: number) => Number.parseInt(hex.slice(at, at + 2), 16);
+	const mixed = [1, 3, 5].map((at) => Math.round(channel(first, at) * share + channel(second, at) * (1 - share)));
+	return `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
+describe("the board's columns", () => {
+	// A column's background mixes the lavender into the page's paper, under its count, notes and "Show more".
+	it.each(Object.entries(themes))(
+		"keep text at 4.5:1 and the drop outline at 3:1 on their background, %s theme",
+		(_theme, tokens) => {
+			const share = /^color-mix\(in srgb, var\(--lav\) (\d+)%, transparent\)$/.exec(
+				declarations(".col").get("background") ?? "",
+			)?.[1];
+			expect(share).toBeDefined();
+			const background = mix(resolve("var(--lav)", tokens), resolve("var(--paper)", tokens), Number(share) / 100);
+
+			for (const text of ["--ink", "--muted"])
+				expect(contrast(resolve(`var(${text})`, tokens), background)).toBeGreaterThanOrEqual(4.5);
+			expect(contrast(resolve("var(--purple)", tokens), background)).toBeGreaterThanOrEqual(3);
+		},
+	);
+});

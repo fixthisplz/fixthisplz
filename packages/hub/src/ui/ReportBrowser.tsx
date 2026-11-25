@@ -1,9 +1,10 @@
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import type { Project } from "../shared/projects.js";
 import type { Priority, ReportSummary, Status } from "../shared/reports.js";
 import { ProjectDot } from "./ColorField.js";
+import { Done } from "./Done.js";
 import { formatAge, formatDateTime } from "./format.js";
 import { inboxEmptyState, nextRowIndex, pagePath } from "./inbox.js";
 import { errorMessage, messages } from "./messages.js";
@@ -33,6 +34,8 @@ export function ReportBrowser({
 	search,
 	backLabel,
 	filters,
+	actions,
+	className = "inbox",
 	children,
 }: {
 	title: string;
@@ -42,21 +45,36 @@ export function ReportBrowser({
 	search: string;
 	backLabel: string;
 	filters: ReactNode;
-	/** The rows (`ReportRows`). */
+	/** At the end of the top bar (the list's search and export). */
+	actions?: ReactNode;
+	/** `inbox`, or `inbox board-view` for the board, which takes the whole width until a report opens. */
+	className?: string;
+	/** The rows (`ReportRows`), or the board's columns. */
 	children: ReactNode;
 }) {
 	const openId = useOpenReportId();
 	const listSide = useRef<HTMLDivElement>(null);
 	const reportSide = useRef<HTMLDivElement>(null);
 	const lastOpened = useRef<number | null>(null);
+	const deletedLine = useRef<HTMLDivElement>(null);
+	const focusDeleted = useRef(false);
+	const navigate = useNavigate();
+	const [deleted, setDeleted] = useState<string | null>(null);
 
 	// On a narrow screen the list and the report replace each other: the focus follows to the report, and back to
-	// its row. On a wide one both stay in view, so the focus stays in the list for Up and Down.
+	// its row. On a wide one both stay in view, so the focus stays in the list for Up and Down. A report deleted from
+	// the pane has no row to go back to (it leaves the list once read again): the focus goes to the line saying so.
 	useEffect(() => {
 		const listHidden = listSide.current?.getClientRects().length === 0;
 		if (openId !== null) {
 			lastOpened.current = openId;
+			setDeleted(null);
 			if (listHidden) reportSide.current?.focus();
+			return;
+		}
+		if (focusDeleted.current) {
+			focusDeleted.current = false;
+			deletedLine.current?.focus();
 			return;
 		}
 		const row = listSide.current?.querySelector<HTMLElement>(`[data-report="${lastOpened.current}"]`);
@@ -64,10 +82,13 @@ export function ReportBrowser({
 	}, [openId]);
 
 	return (
-		<Screen title={title} className="screen flush">
-			<div className="inbox" data-open={openId === null ? undefined : ""}>
+		<Screen title={title} actions={actions} className="screen flush">
+			<div className={className} data-open={openId === null ? undefined : ""}>
 				<div className="inbox-list" ref={listSide}>
 					{filters}
+					<div ref={deletedLine} tabIndex={-1}>
+						<Done message={deleted} />
+					</div>
 					{children}
 				</div>
 				<div className="inbox-report" ref={reportSide} tabIndex={-1}>
@@ -78,7 +99,15 @@ export function ReportBrowser({
 							<p className="back inbox-back">
 								<Link to={`${basePath}${search}`}>← {backLabel}</Link>
 							</p>
-							<ReportPane key={openId} reportId={openId} />
+							<ReportPane
+								key={openId}
+								reportId={openId}
+								onDeleted={(number) => {
+									focusDeleted.current = true;
+									setDeleted(messages.report.deleted(number));
+									void navigate(`${basePath}${search}`);
+								}}
+							/>
 						</>
 					)}
 				</div>
@@ -88,8 +117,18 @@ export function ReportBrowser({
 }
 
 /**
+ * How rows can be chosen for a bulk action: those `isSelectable` get a box before their link; `onToggle` gets the
+ * row's new state and whether Shift was held (a range).
+ */
+export interface RowSelection {
+	isSelectable: (report: ReportSummary) => boolean;
+	selected: ReadonlySet<number>;
+	onToggle: (id: number, checked: boolean, range: boolean) => void;
+}
+
+/**
  * The rows of a page-by-page report query, with its loading and error states, `empty` when it finds none, and
- * *Show more* while there are further pages.
+ * *Show more* while there are further pages; with `selection`, a box on each row that can be chosen.
  */
 export function ReportRows({
 	reports,
@@ -97,6 +136,7 @@ export function ReportRows({
 	search,
 	label,
 	empty,
+	selection,
 }: {
 	reports: UseInfiniteQueryResult<ReportSummary[]>;
 	basePath: string;
@@ -104,6 +144,7 @@ export function ReportRows({
 	/** The list's accessible name. */
 	label: string;
 	empty: ReactNode;
+	selection?: RowSelection;
 }) {
 	const projects = useProjects();
 	const statuses = useStatuses().data;
@@ -131,6 +172,7 @@ export function ReportRows({
 				projectsById={new Map(projects.data.map((project) => [project.id, project]))}
 				statuses={statuses}
 				priorities={priorities}
+				selection={selection}
 			/>
 			{reports.hasNextPage ? (
 				<p className="list-note">
@@ -207,6 +249,7 @@ function RowList({
 	projectsById,
 	statuses,
 	priorities,
+	selection,
 }: {
 	reports: ReportSummary[];
 	linkTo: (id: number) => string;
@@ -214,6 +257,7 @@ function RowList({
 	projectsById: Map<number, Project>;
 	statuses: Status[] | undefined;
 	priorities: Priority[] | undefined;
+	selection: RowSelection | undefined;
 }) {
 	const openId = useOpenReportId();
 	const list = useRef<HTMLUListElement>(null);
@@ -239,8 +283,27 @@ function RowList({
 			<ul className="rows" ref={list} aria-label={label} aria-describedby="rows-hint" onKeyDown={move}>
 				{reports.map((report) => {
 					const project = projectsById.get(report.projectId);
+					const selectable = selection?.isSelectable(report) ?? false;
 					return (
-						<li key={report.id}>
+						<li key={report.id} className={selection ? "selectable" : undefined}>
+							{selection ? (
+								<span className="row-check">
+									{selectable ? (
+										<input
+											type="checkbox"
+											aria-label={messages.reports.bulk.selectReport(report.number)}
+											checked={selection.selected.has(report.id)}
+											onChange={(event) =>
+												selection.onToggle(
+													report.id,
+													event.currentTarget.checked,
+													(event.nativeEvent as MouseEvent).shiftKey === true,
+												)
+											}
+										/>
+									) : null}
+								</span>
+							) : null}
 							<Link
 								className={report.status === "new" ? "row is-new" : "row"}
 								to={linkTo(report.id)}

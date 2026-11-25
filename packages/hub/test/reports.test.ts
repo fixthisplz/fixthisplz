@@ -2,12 +2,14 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { reports, user } from "../src/server/db/schema/index.js";
 import { createProject } from "../src/server/projects.js";
 import { reporterEmailCrypto } from "../src/server/reporter-email.js";
 import { screenshotPath } from "../src/server/screenshots.js";
 import type { Rights } from "../src/shared/access.js";
-import { call, memberSignedIn, signedIn, type TestSession, testApp } from "./helpers.js";
+import { reportSummarySchema } from "../src/shared/reports.js";
+import { ADMIN, call, memberSignedIn, signedIn, type TestSession, testApp } from "./helpers.js";
 import { addReport, CONTEXT } from "./report-fixtures.js";
 
 type Hub = ReturnType<typeof testApp>;
@@ -39,6 +41,7 @@ describe("signed out", () => {
 
 		for (const [method, path] of [
 			["GET", "/api/v1/reports"],
+			["GET", "/api/v1/reports.csv"],
 			["GET", "/api/v1/reports/unread"],
 			["GET", `/api/v1/reports/${inA}`],
 			["GET", `/api/v1/reports/${inA}/screenshot.jpg`],
@@ -75,6 +78,7 @@ describe("GET /api/v1/reports", () => {
 					priority: "normal",
 					createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
 					hasScreenshot: true,
+					assignee: null,
 				},
 			],
 			nextCursor: null,
@@ -115,6 +119,20 @@ describe("GET /api/v1/reports", () => {
 		expect(await ids("from=2000-01-01T00:00:00Z")).toEqual([inB, inA]);
 	});
 
+	it("filters by assignee, or keeps the unassigned reports with none, in the list and the export", async () => {
+		const { hub, admin, inA, inB } = await hubWith(only("reports", "read"));
+		const adminId = hub.db.select({ id: user.id }).from(user).where(eq(user.email, ADMIN.email)).get()?.id;
+		await call(hub.app, "PATCH", `/api/v1/reports/${inB}`, { session: admin, body: { assigneeId: adminId } });
+		const ids = async (query: string) =>
+			(await json(await get(hub, `/api/v1/reports?${query}`, admin))).body.reports.map((row: { id: number }) => row.id);
+		const exported = await get(hub, `/api/v1/reports.csv?assignee=${adminId}`, admin);
+
+		expect(await ids(`assignee=${adminId}`)).toEqual([inB]);
+		expect(await ids("assignee=none")).toEqual([inA]);
+		expect(await ids("assignee=someone-else")).toEqual([]);
+		expect((await exported.text()).trim().split("\r\n")).toHaveLength(2);
+	});
+
 	it("pages with the cursor it answers, at most 50 a page", async () => {
 		const { hub, admin, inA, inB } = await hubWith(only("reports", "read"));
 
@@ -141,6 +159,161 @@ describe("GET /api/v1/reports", () => {
 			`sort=priority&cursor=${encodeURIComponent(first.body.nextCursor)}`,
 		]) {
 			const { status, body } = await json(await get(hub, `/api/v1/reports?${query}`, admin));
+			expect([query, status, body.code]).toEqual([query, 400, "hub_invalid_request"]);
+		}
+	});
+});
+
+describe("GET /api/v1/reports?q=", () => {
+	/** `hubWith()` plus three reports to search: two in A, one in B. */
+	async function searchable(rights: Rights) {
+		const base = await hubWith(rights);
+		const { hub, a, b } = base;
+		const screen = await addReport(hub, a.id, { description: "L'écran de paiement reste blanc" });
+		const logo = await addReport(hub, a.id, { description: "Blurry logo on the payment page" });
+		const other = await addReport(hub, b.id, { description: "Payment refused twice" });
+		return { ...base, screen, logo, other };
+	}
+	const ids = async (hub: Hub, session: TestSession, query: string) => {
+		const { status, body } = await json(await get(hub, `/api/v1/reports?${query}`, session));
+		expect([query, status]).toEqual([query, 200]);
+		return body.reports.map((row: { id: number }) => row.id);
+	};
+
+	it("finds every word in the description or the page, accents aside, the last one as a prefix", async () => {
+		const { hub, admin, inA, inB, screen, logo, other } = await searchable(only("reports", "read"));
+
+		expect(await ids(hub, admin, "q=ecran")).toEqual([screen]);
+		expect(await ids(hub, admin, "q=paym")).toEqual([other, logo]);
+		expect(await ids(hub, admin, "q=blurry%20paym")).toEqual([logo]);
+		expect(await ids(hub, admin, "q=button%20cart")).toEqual([inB, inA]);
+		expect(await ids(hub, admin, "q=checkout")).toEqual([]);
+		expect(await ids(hub, admin, "q=%20%20")).toHaveLength(5);
+	});
+
+	it("never fails on FTS5 syntax: quotes, operators and stars are only separators", async () => {
+		const { hub, admin, logo } = await searchable(only("reports", "read"));
+
+		for (const q of ['"', "blurry OR", "NEAR(blurry", "*", "logo -", "col:logo", "^logo\u0000"]) {
+			await ids(hub, admin, `q=${encodeURIComponent(q)}`);
+		}
+		expect(await ids(hub, admin, `q=${encodeURIComponent('"blurry" (logo*')}`)).toEqual([logo]);
+	});
+
+	it("searches together with the filters, the sort and the pages", async () => {
+		const { hub, admin, a, inA, screen, logo } = await searchable(only("reports", "read"));
+		await call(hub.app, "PATCH", `/api/v1/reports/${logo}`, { session: admin, body: { status: "fixed" } });
+		const inShop = `q=pa&project=${a.id}`;
+
+		expect(await ids(hub, admin, inShop)).toEqual([logo, screen, inA]);
+		expect(await ids(hub, admin, `${inShop}&status=fixed`)).toEqual([logo]);
+		expect(await ids(hub, admin, `${inShop}&inbox=true&sort=oldest`)).toEqual([inA, screen]);
+		const first = await json(await get(hub, `/api/v1/reports?${inShop}&sort=oldest&limit=2`, admin));
+		expect(first.body.reports.map((row: { id: number }) => row.id)).toEqual([inA, screen]);
+		const cursor = encodeURIComponent(first.body.nextCursor);
+		expect(await ids(hub, admin, `${inShop}&sort=oldest&limit=2&cursor=${cursor}`)).toEqual([logo]);
+	});
+
+	it("searches only the projects where the caller reads reports", async () => {
+		const { hub, member, inA, screen, logo } = await searchable(only("reports", "read"));
+
+		expect(await ids(hub, member, "q=payment")).toEqual([logo]);
+		expect(await ids(hub, member, "q=pa")).toEqual([logo, screen, inA]);
+	});
+
+	it("refuses a search longer than 200 characters", async () => {
+		const { hub, admin } = await hubWith(only("reports", "read"));
+
+		const { status, body } = await json(await get(hub, `/api/v1/reports?q=${"a".repeat(201)}`, admin));
+
+		expect([status, body.code]).toEqual([400, "hub_invalid_request"]);
+	});
+});
+
+describe("GET /api/v1/reports.csv", () => {
+	const HEADER = '"project";"number";"created_at";"status";"priority";"assignee";"description";"page_url"';
+	const BOM = "\uFEFF";
+	/** The file's lines, without the byte order mark and the CRLF that ends the last one. */
+	const linesOf = async (hub: Hub, session: TestSession, query = "") => {
+		const response = await get(hub, `/api/v1/reports.csv${query}`, session);
+		expect(response.status).toBe(200);
+		// `response.text()` would drop the byte order mark.
+		const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(await response.arrayBuffer());
+		expect(text.startsWith(BOM) && text.endsWith("\r\n")).toBe(true);
+		return text.slice(BOM.length, -2).split("\r\n");
+	};
+	const line = (...cells: string[]) => cells.map((cell) => `"${cell}"`).join(";");
+
+	it("answers every report the caller reads as a dated UTF-8 attachment, never with the reporter's e-mail", async () => {
+		const { hub, admin, inA, inB } = await hubWith(only("reports", "read"));
+		const adminId = hub.db.select({ id: user.id }).from(user).where(eq(user.email, "ada@example.com")).get()?.id;
+		await call(hub.app, "PATCH", `/api/v1/reports/${inA}`, {
+			session: admin,
+			body: { status: "confirmed", priority: "high", assigneeId: adminId },
+		});
+		const created = (id: number) =>
+			hub.db.select({ at: reports.createdAt }).from(reports).where(eq(reports.id, id)).get()?.at.toISOString() ?? "";
+
+		const response = await get(hub, "/api/v1/reports.csv", admin);
+		const bytes = new Uint8Array(await response.clone().arrayBuffer());
+
+		expect(response.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+		expect(response.headers.get("content-disposition")).toBe(
+			`attachment; filename="fixthisplz-reports-${new Date().toISOString().slice(0, 10)}.csv"`,
+		);
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
+		expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+		const text = await response.text();
+		expect(text.toLowerCase()).not.toContain(EMAIL.toLowerCase());
+		expect(await linesOf(hub, admin)).toEqual([
+			HEADER,
+			line("B", "1", created(inB), "new", "normal", "", "The pay button does nothing.", CONTEXT.url),
+			line("A", "1", created(inA), "confirmed", "high", "Ada Admin", "The pay button does nothing.", CONTEXT.url),
+		]);
+	});
+
+	it("quotes every field and defuses a value a spreadsheet would run as a formula", async () => {
+		const { hub, admin, a } = await hubWith(only("reports", "read"));
+		await addReport(hub, a.id, { description: '=HYPERLINK("https://evil.example"; "Click")\r\nsecond; line' });
+
+		const lines = await linesOf(hub, admin, `?project=${a.id}`);
+
+		// The description's own line break stays inside its quotes; the lines split there too.
+		expect(lines.slice(1, 3)).toEqual([
+			expect.stringMatching(/;"'=HYPERLINK\(""https:\/\/evil\.example""; ""Click""\)$/),
+			`second; line";"${CONTEXT.url}"`,
+		]);
+	});
+
+	it("keeps the list's filters, search and sort, with every matching report and no pages", async () => {
+		const { hub, admin, a, inB } = await hubWith(only("reports", "read"));
+		await call(hub.app, "PATCH", `/api/v1/reports/${inB}`, { session: admin, body: { status: "fixed" } });
+		for (let index = 0; index < 55; index += 1) await addReport(hub, a.id, { description: `Bulk report ${index}` });
+		const numbers = async (query: string) =>
+			(await linesOf(hub, admin, query)).slice(1).map((row) => row.split(";")[1]);
+
+		expect(await numbers("?q=bulk")).toHaveLength(55);
+		expect(await numbers("?q=bulk%2054")).toEqual(['"56"']);
+		expect(await numbers("?q=pay&sort=oldest")).toEqual(['"1"', '"1"']);
+		expect(await numbers("?status=fixed")).toEqual(['"1"']);
+		expect((await linesOf(hub, admin, "?status=fixed"))[1]).toMatch(/^"B";/);
+		expect(await numbers(`?project=${a.id}&inbox=true&q=pay`)).toEqual(['"1"']);
+	});
+
+	it("answers only the header to a member without reports: read, and keeps others to their projects", async () => {
+		const reader = await hubWith(only("reports", "read"));
+		const configurer = await hubWith(only("settings", "write"));
+
+		expect((await linesOf(reader.hub, reader.member)).map((row) => row.split(";")[0])).toEqual(['"project"', '"A"']);
+		expect(await linesOf(reader.hub, reader.member, `?project=${reader.b.id}`)).toEqual([HEADER]);
+		expect(await linesOf(configurer.hub, configurer.member)).toEqual([HEADER]);
+	});
+
+	it("refuses an invalid filter", async () => {
+		const { hub, admin } = await hubWith(only("reports", "read"));
+
+		for (const query of ["sort=sideways", "from=yesterday", `q=${"a".repeat(201)}`]) {
+			const { status, body } = await json(await get(hub, `/api/v1/reports.csv?${query}`, admin));
 			expect([query, status, body.code]).toEqual([query, 400, "hub_invalid_request"]);
 		}
 	});
@@ -407,5 +580,16 @@ describe("GET /api/v1/statuses and /api/v1/priorities", () => {
 			position: 1,
 			isDefault: true,
 		});
+	});
+});
+
+describe("the OpenAPI document of the list", () => {
+	it("gives an example page whose summaries name their assignee", async () => {
+		const hub = testApp();
+		const document = await (await hub.app.request("/api/v1/openapi.json")).json();
+		const schema = document.paths["/api/v1/reports"].get.responses["200"].content["application/json"].schema;
+
+		const page = z.object({ reports: z.array(reportSummarySchema), nextCursor: z.string().nullable() });
+		expect(page.parse(schema.example).reports[0]?.assignee).toEqual(expect.objectContaining({ name: "Ada Admin" }));
 	});
 });

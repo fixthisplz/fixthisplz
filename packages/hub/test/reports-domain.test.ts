@@ -1,13 +1,19 @@
+import { existsSync } from "node:fs";
 import { asc, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import type { Actor } from "../src/server/access.js";
+import { type Actor, replaceMemberAccess } from "../src/server/access.js";
+import { insertAccount } from "../src/server/auth/accounts.js";
 import { reportActivity, reports } from "../src/server/db/schema/index.js";
 import { createProject } from "../src/server/projects.js";
 import {
+	addReportNote,
 	changeReport,
+	changeReports,
 	countUnread,
 	decodeReportCursor,
+	deleteReports,
 	findReport,
+	findReports,
 	listPriorities,
 	listReports,
 	listStatuses,
@@ -15,6 +21,7 @@ import {
 	REPORTS_PAGE_SIZE,
 	type ReportFilters,
 } from "../src/server/reports.js";
+import { screenshotPath } from "../src/server/screenshots.js";
 import type { Rights } from "../src/shared/access.js";
 import { testApp } from "./helpers.js";
 import { addReport } from "./report-fixtures.js";
@@ -45,6 +52,13 @@ const activity = (hub: Hub, id: number) =>
 		.where(eq(reportActivity.reportId, id))
 		.orderBy(asc(reportActivity.id))
 		.all();
+/** A member with these rights on one project, or none; answers their id. */
+const person = (hub: Hub, email: string, projectId?: number, rights: Rights = READ) => {
+	const id = insertAccount(hub.db, { name: email, email, role: "member", passwordHash: "unused" });
+	if (projectId !== undefined)
+		replaceMemberAccess(hub.db, id, { scope: "projects", projects: [{ projectId, rights }] });
+	return id;
+};
 const setCreatedAt = (hub: Hub, id: number, createdAt: Date) =>
 	hub.db.update(reports).set({ createdAt }).where(eq(reports.id, id)).run();
 const list = (hub: Hub, actor: Actor, filters: Partial<ReportFilters> = {}) =>
@@ -163,6 +177,122 @@ describe("changeReport()", () => {
 	});
 });
 
+describe("changeReport() and assignees", () => {
+	it("assigns someone who writes the project's reports, and unassigns, recording both", async () => {
+		const { hub, a } = hubWithProjects();
+		const id = await addReport(hub, a.id);
+		const reader = person(hub, "rita@example.com", a.id, { ...READ, reports: "write" });
+
+		const assigned = changeReport(hub.db, report(hub, id), null, { assigneeId: reader });
+		if (!("row" in assigned)) throw new Error("Not changed");
+		const again = changeReport(hub.db, assigned.row, null, { assigneeId: reader });
+		const unassigned = changeReport(hub.db, assigned.row, null, { assigneeId: null });
+
+		expect(assigned.row.assigneeId).toBe(reader);
+		expect(again).toEqual({ row: assigned.row });
+		expect(unassigned).toEqual({ row: expect.objectContaining({ assigneeId: null }) });
+		expect(activity(hub, id)).toEqual([
+			{ kind: "created", from: null, to: null },
+			{ kind: "assignee", from: null, to: reader },
+			{ kind: "assignee", from: reader, to: null },
+		]);
+	});
+
+	it("refuses an assignee who does not write the project's reports, or does not exist, changing nothing", async () => {
+		const { hub, a, b } = hubWithProjects();
+		const id = await addReport(hub, a.id);
+		const before = report(hub, id);
+		const readerOnly = person(hub, "ray@example.com", a.id);
+		const settingsOnly = person(hub, "sam@example.com", a.id, { ...READ, reports: "none", settings: "write" });
+		const elsewhere = person(hub, "bob@example.com", b.id, { ...READ, reports: "write" });
+		const nowhere = person(hub, "nil@example.com");
+
+		for (const assigneeId of [readerOnly, settingsOnly, elsewhere, nowhere, "unknown-user"]) {
+			expect(changeReport(hub.db, before, null, { status: "fixed", assigneeId })).toEqual({ unknown: "assignee" });
+		}
+		expect(report(hub, id)).toEqual(before);
+		expect(activity(hub, id)).toHaveLength(1);
+	});
+});
+
+describe("changeReports()", () => {
+	it("changes every report in one go, with one entry per report that changes", async () => {
+		const { hub, a, b } = hubWithProjects();
+		const first = await addReport(hub, a.id);
+		const second = await addReport(hub, b.id);
+		changeReport(hub.db, report(hub, second), null, { status: "fixed" });
+
+		const result = changeReports(hub.db, findReports(hub.db, [first, second]), null, { status: "fixed" });
+
+		expect(result).toEqual({
+			rows: [expect.objectContaining({ id: first, status: "fixed" }), expect.objectContaining({ id: second })],
+		});
+		expect(activity(hub, first).map((entry) => entry.kind)).toEqual(["created", "status"]);
+		expect(activity(hub, second).map((entry) => entry.kind)).toEqual(["created", "status"]);
+	});
+
+	it("changes none of them when one refuses the change", async () => {
+		const { hub, a, b } = hubWithProjects();
+		const first = await addReport(hub, a.id);
+		const second = await addReport(hub, b.id);
+		const readerOfA = person(hub, "rita@example.com", a.id, { ...READ, reports: "write" });
+		const rows = findReports(hub.db, [first, second]);
+
+		expect(changeReports(hub.db, rows, null, { assigneeId: readerOfA })).toEqual({ unknown: "assignee" });
+		expect(changeReports(hub.db, rows, null, { priority: "urgent" })).toEqual({ unknown: "priority" });
+		expect(findReports(hub.db, [first, second])).toEqual(rows);
+		expect([activity(hub, first), activity(hub, second)].map((entries) => entries.length)).toEqual([1, 1]);
+	});
+});
+
+describe("findReports()", () => {
+	it("answers the reports among these ids that exist", async () => {
+		const { hub, a } = hubWithProjects();
+		const id = await addReport(hub, a.id);
+
+		expect(findReports(hub.db, [id, 999]).map((row) => row.id)).toEqual([id]);
+	});
+});
+
+describe("addReportNote()", () => {
+	it("stores a note as a history entry with its author and answers it", async () => {
+		const { hub, a } = hubWithProjects();
+		const id = await addReport(hub, a.id);
+		const author = person(hub, "rita@example.com", a.id);
+
+		const entry = addReportNote(hub.db, id, author, "Reproduced on Firefox.");
+
+		expect(entry).toEqual({
+			id: expect.any(Number),
+			at: expect.any(String),
+			kind: "note",
+			user: { id: author, name: "rita@example.com" },
+			fromValue: null,
+			toValue: null,
+			body: "Reproduced on Firefox.",
+		});
+		expect(activity(hub, id).map((row) => row.kind)).toEqual(["created", "note"]);
+	});
+});
+
+describe("deleteReports()", () => {
+	it("deletes the reports, their history and their screenshot files", async () => {
+		const { hub, a } = hubWithProjects();
+		const withScreenshot = await addReport(hub, a.id, { screenshot: true });
+		const without = await addReport(hub, a.id);
+		const kept = await addReport(hub, a.id, { screenshot: true });
+		const file = screenshotPath(hub.config.dataDir, withScreenshot);
+		expect(existsSync(file)).toBe(true);
+
+		deleteReports(hub.db, hub.config.dataDir, findReports(hub.db, [withScreenshot, without]));
+
+		expect(findReports(hub.db, [withScreenshot, without, kept]).map((row) => row.id)).toEqual([kept]);
+		expect([activity(hub, withScreenshot), activity(hub, without)]).toEqual([[], []]);
+		expect(existsSync(file)).toBe(false);
+		expect(existsSync(screenshotPath(hub.config.dataDir, kept))).toBe(true);
+	});
+});
+
 describe("listReports()", () => {
 	it("keeps the projects where the actor reads reports", async () => {
 		const { hub, a, b } = hubWithProjects();
@@ -193,7 +323,19 @@ describe("listReports()", () => {
 				priority: "normal",
 				createdAt: expect.any(String),
 				hasScreenshot: true,
+				assignee: null,
 			},
+		]);
+	});
+
+	it("names the assignee in the summary, for the board's cards", async () => {
+		const { hub, a } = hubWithProjects();
+		const id = await addReport(hub, a.id);
+		const reader = person(hub, "rita@example.com", a.id, { ...READ, reports: "write" });
+		changeReport(hub.db, report(hub, id), null, { assigneeId: reader });
+
+		expect(list(hub, ADMIN).reports).toEqual([
+			expect.objectContaining({ id, assignee: { id: reader, name: "rita@example.com" } }),
 		]);
 	});
 

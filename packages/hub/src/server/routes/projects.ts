@@ -4,6 +4,7 @@ import { hubErrors } from "../../shared/errors.js";
 import { normalizeOrigin } from "../../shared/origins.js";
 import { DEFAULT_PROJECT_COLOR, projectColors } from "../../shared/project-colors.js";
 import { maskingSchema, projectSchema } from "../../shared/projects.js";
+import { assigneeSchema } from "../../shared/reports.js";
 import { projectMemberSchema } from "../../shared/team.js";
 import { type Actor, can, isAdmin, projectRefusal } from "../access.js";
 import type { RouteDeps } from "../app.js";
@@ -24,7 +25,7 @@ import {
 	replacePublicKey,
 	updateProject,
 } from "../projects.js";
-import { listProjectMembers } from "../team.js";
+import { listAssignees, listProjectMembers } from "../team.js";
 import { nameSchema } from "./me.js";
 
 const tags = ["Projects"];
@@ -226,12 +227,30 @@ const listMembersRoute = createRoute({
 	},
 });
 
+const listAssigneesRoute = createRoute({
+	method: "get",
+	path: "/api/v1/projects/{id}/assignees",
+	tags,
+	summary: "Who the project's reports can be assigned to (reports: read)",
+	description: "The admins and the members who write the project's reports, with their name only.",
+	middleware: [requireSignedIn] as const,
+	request: { params },
+	responses: {
+		200: json(z.object({ assignees: z.array(assigneeSchema) }), "The possible assignees, admins first, by name"),
+		400: invalid,
+		401: signedOut,
+		403: errorResponse("The caller sees the project but may not read its reports (`hub_forbidden`)"),
+		404: hidden,
+	},
+});
+
 type Allowed = (actor: Actor, projectId: number) => boolean;
 type Opened = { refusal: "hidden" | "forbidden" } | { refusal?: undefined; actor: Actor; row: ProjectRow };
 const settingsRead: Allowed = (actor, id) => can(actor, id, "settings", "read");
 const settingsWrite: Allowed = (actor, id) => can(actor, id, "settings", "write");
+const reportsRead: Allowed = (actor, id) => can(actor, id, "reports", "read");
 
-/** Projects, their origins, key and members (spec §7.2, §8): the rights of spec §6.3, 404 or 403 as `projectRefusal()` says. */
+/** Projects, their origins, key, members and possible assignees (spec §7.2, §8): the rights of spec §6.3, 404 or 403 as `projectRefusal()` says. */
 export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const { db, config } = deps;
 
@@ -314,6 +333,13 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const opened = openProject(c.var.signedIn, id, settingsRead);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		return c.json({ members: listProjectMembers(db, id) }, 200);
+	});
+
+	app.openapi(listAssigneesRoute, (c) => {
+		const { id } = c.req.valid("param");
+		const opened = openProject(c.var.signedIn, id, reportsRead);
+		if (opened.refusal) return refuse(c, opened.refusal);
+		return c.json({ assignees: listAssignees(db, id) }, 200);
 	});
 
 	app.openapi(replaceKeyRoute, (c) => {

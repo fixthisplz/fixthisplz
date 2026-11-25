@@ -1613,6 +1613,48 @@ input[aria-invalid="true"] {
 	display: none;
 }
 
+/* ---------- The reports list's top bar: search and export ---------- */
+/* The mockup's top-bar search: the field without its own border inside a bordered box. */
+.search {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 240px;
+	padding: 0 10px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	background: var(--surface);
+	color: var(--muted);
+}
+
+.search:focus-within {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+.search .search-input {
+	flex: 1;
+	min-width: 0;
+	padding: 7px 0;
+	border: 0;
+	background: none;
+	color: var(--ink);
+}
+
+.search .search-input:focus-visible {
+	outline: none;
+}
+
+.search .search-input::placeholder {
+	color: var(--muted);
+}
+
+a.btn {
+	color: var(--ink);
+	text-decoration: none;
+	white-space: nowrap;
+}
+
 .filters {
 	position: sticky;
 	top: 0;
@@ -1888,6 +1930,78 @@ input[aria-invalid="true"] {
 
 .row-shot {
 	display: inline-flex;
+}
+
+/* ---------- The reports list: the head with the bulk bar, rows with a box ---------- */
+/* The filters and the bulk bar stay at the top of the list together. */
+.list-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: var(--paper);
+	border-bottom: 1px solid var(--line);
+}
+
+.list-head .filters {
+	position: static;
+	border-bottom: 0;
+}
+
+.bulk {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	padding: 8px 16px 10px;
+	border-top: 1px dashed var(--line);
+	font-size: 13px;
+}
+
+.bulk .checkbox {
+	align-items: center;
+}
+
+.bulk-count {
+	margin: 0;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.bulk-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-left: auto;
+}
+
+.bulk-actions .btn {
+	padding: 4px 10px;
+	font-size: 13px;
+}
+
+.bulk > .alert,
+.bulk > [role="alert"] {
+	flex-basis: 100%;
+}
+
+/* A box before the row's link, outside it: a link holds no other control. */
+.rows .selectable {
+	display: flex;
+	border-bottom: 1px solid var(--line);
+}
+
+.selectable .row {
+	flex: 1;
+	min-width: 0;
+	border-bottom: 0;
+	padding-left: 8px;
+}
+
+.row-check {
+	flex: none;
+	width: 32px;
+	padding: 13px 0 0 16px;
 }
 
 /* ---------- The open report (ReportPane), the mockup's detail ---------- */
@@ -2284,6 +2398,100 @@ button.track-item[aria-disabled="true"] {
 	color: var(--muted);
 }
 
+/* A note in the history: the mockup's filled purple dot and lavender body, the text as typed. */
+.event.note::before {
+	border-color: var(--purple);
+	background: var(--purple);
+}
+
+.note-body {
+	margin: 4px 0 0;
+	padding: 8px 12px;
+	border-radius: var(--r-m);
+	background: var(--lav);
+	white-space: pre-wrap;
+}
+
+.composer {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-bottom: 26px;
+}
+
+.composer textarea {
+	min-height: 72px;
+	padding: 10px 12px;
+	resize: vertical;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	background: var(--surface);
+}
+
+.composer .hint {
+	margin: 0;
+}
+
+.report-side > .btn.danger {
+	margin-top: 14px;
+}
+
+/* The line saying a report was deleted, above the rows it left. */
+.inbox-list > [role="status"] .done {
+	padding: 10px 16px 0;
+}
+
+/* ---------- Statuses and priorities (Settings) ---------- */
+.tracker-list {
+	margin: 10px 0 0;
+	padding: 0;
+	list-style: none;
+	border-top: 1px solid var(--line);
+}
+
+.tracker-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.tracker-entry {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.tracker-entry .tag {
+	margin-left: 0;
+}
+
+/* A move button at an end keeps the focus (aria-disabled), drawn as a disabled one. */
+.btn.icon {
+	min-width: 34px;
+	padding: 7px 0;
+	line-height: 1;
+}
+
+.btn[aria-disabled="true"] {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.tracker-add {
+	margin-top: 14px;
+}
+
+.tracker-add .hint {
+	margin: 0;
+}
+
 @media (max-width: 1280px) {
 	.report-cols {
 		grid-template-columns: minmax(0, 1fr);
@@ -2365,6 +2573,198 @@ button.track-item[aria-disabled="true"] {
 	.inbox[data-open] .inbox-list,
 	.inbox:not([data-open]) .inbox-report {
 		display: none;
+	}
+}
+
+/* ---------- Board: one column per status, cards moved between them, the mockup's Kanban ---------- */
+/* The board takes the whole width; an open report takes the right side, as in the inbox. */
+.inbox.board-view {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.inbox.board-view[data-open] {
+	grid-template-columns: minmax(0, 1fr) minmax(360px, 40%);
+}
+
+.inbox.board-view:not([data-open]) .inbox-list {
+	border-right: 0;
+}
+
+.inbox.board-view:not([data-open]) .inbox-report {
+	display: none;
+}
+
+.board {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(250px, 1fr);
+	gap: 14px;
+	padding: 18px 24px;
+	overflow-x: auto;
+	align-items: start;
+}
+
+.col {
+	min-width: 0;
+	min-height: 240px;
+	padding: 10px;
+	border-radius: var(--r-m);
+	background: color-mix(in srgb, var(--lav) 40%, transparent);
+}
+
+.col[data-over] {
+	outline: 2px dashed var(--purple);
+	outline-offset: -2px;
+}
+
+.col h2 {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 4px 12px;
+	font: 600 13px / 1 var(--text);
+	letter-spacing: 0;
+}
+
+.col h2 .n {
+	color: var(--muted);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.tickets {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.ticket {
+	display: block;
+	margin-bottom: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	background: var(--surface);
+	color: var(--ink);
+	text-decoration: none;
+}
+
+.ticket[draggable="true"] {
+	cursor: grab;
+}
+
+/* The priority's colour on the card's edge; grey ones (the usual priorities) keep the plain border. */
+.ticket.edge-purple {
+	border-left: 3px solid var(--purple);
+}
+
+.ticket.edge-orange {
+	border-left: 3px solid var(--orange);
+}
+
+.ticket.edge-green {
+	border-left: 3px solid var(--green);
+}
+
+.ticket.edge-red {
+	border-left: 3px solid var(--red);
+}
+
+.ticket[aria-current="true"],
+.ticket[data-moving] {
+	border-color: var(--purple);
+	box-shadow: 0 0 0 1px var(--purple);
+}
+
+.ticket[data-moving] {
+	box-shadow: 0 8px 20px rgb(33 21 62 / 18%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.ticket {
+		transition: box-shadow 120ms ease-out;
+	}
+
+	.ticket[data-moving] {
+		transform: rotate(-1.5deg);
+	}
+}
+
+.ticket-title {
+	display: block;
+	margin-bottom: 8px;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.ticket-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.ticket-meta .num {
+	font-variant-numeric: tabular-nums;
+}
+
+.ticket .avatar {
+	width: 22px;
+	height: 22px;
+	margin-left: auto;
+	font-size: 10px;
+}
+
+/* Where a moved card will land. */
+.drop {
+	height: 54px;
+	margin-bottom: 8px;
+	border: 2px dashed var(--purple);
+	border-radius: var(--r-m);
+}
+
+.col-note {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	margin: 0;
+	padding: 4px;
+	font-size: 13px;
+}
+
+.col-note p {
+	margin: 0;
+}
+
+.more {
+	width: 100%;
+	padding: 6px;
+	border: 0;
+	border-radius: var(--r-m);
+	background: none;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.more:hover {
+	color: var(--ink);
+}
+
+/* Below 1024px the board and the open report take turns, as the inbox's list does. */
+@media (max-width: 1024px) {
+	.inbox.board-view[data-open] {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* On a phone a column takes most of the width, the next one showing at the edge to scroll to. */
+@media (max-width: 860px) {
+	.board {
+		grid-auto-columns: minmax(240px, 80%);
+		padding: 16px;
 	}
 }
 
@@ -2558,5 +2958,27 @@ button.track-item[aria-disabled="true"] {
 		height: 1px;
 		overflow: hidden;
 		clip: rect(0 0 0 0);
+	}
+}
+
+/* On a phone the search takes the top bar's full width, and the bulk actions share theirs. */
+@media (max-width: 640px) {
+	.bar-actions {
+		flex: 1 1 100%;
+		flex-wrap: wrap;
+	}
+
+	.search {
+		flex: 1 1 100%;
+		min-width: 0;
+	}
+
+	.bulk-actions {
+		flex: 1 1 100%;
+		margin-left: 0;
+	}
+
+	.bulk-actions > .filter {
+		flex: 1 1 calc(50% - 4px);
 	}
 }

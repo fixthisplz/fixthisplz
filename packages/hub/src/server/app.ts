@@ -22,6 +22,7 @@ import { publicReportRoutes } from "./routes/public-reports.js";
 import { reportRoutes } from "./routes/reports.js";
 import { setupRoutes } from "./routes/setup.js";
 import { signInRoutes } from "./routes/sign-in.js";
+import { trackerRoutes } from "./routes/tracker.js";
 import { userRoutes } from "./routes/users.js";
 
 /** What the routes need, built once by `main.ts` (or by a test, on a temporary data folder). */
@@ -78,6 +79,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<HubEnv> {
 	meRoutes(app, routeDeps);
 	projectRoutes(app, routeDeps);
 	reportRoutes(app, routeDeps);
+	trackerRoutes(app, routeDeps);
 	invitationRoutes(app, routeDeps);
 	userRoutes(app, routeDeps);
 	app.doc31("/api/v1/openapi.json", { openapi: "3.1.0", info: { title: "FixThisPlz hub API", version: "1" } });

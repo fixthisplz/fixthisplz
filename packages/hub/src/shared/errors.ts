@@ -17,6 +17,8 @@ export const hubErrors = {
 	emailTaken: { code: "hub_email_taken", status: 409 },
 	invitationExists: { code: "hub_invitation_exists", status: 409 },
 	lastAdmin: { code: "hub_last_admin", status: 409 },
+	trackerLimit: { code: "hub_tracker_limit", status: 409 },
+	statusLocked: { code: "hub_status_locked", status: 409 },
 	invitationExpired: { code: "hub_invitation_expired", status: 410 },
 	invitationUsed: { code: "hub_invitation_used", status: 410 },
 	invitationCancelled: { code: "hub_invitation_cancelled", status: 410 },

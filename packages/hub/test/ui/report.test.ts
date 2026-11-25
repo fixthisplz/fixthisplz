@@ -146,27 +146,51 @@ describe("activityText", () => {
 	const alice = { id: "u1", name: "Alice" };
 
 	it("says the reporter sent it, without an author", () => {
-		expect(activityText(entry({}), STATUSES, PRIORITIES)).toEqual({ author: null, text: "Reported" });
+		expect(activityText(entry({}), STATUSES, PRIORITIES, [])).toEqual({ author: null, text: "Reported" });
 	});
 
 	it("names the status change with the statuses' names", () => {
 		const changed = entry({ kind: "status", user: alice, fromValue: "new", toValue: "seen" });
-		expect(activityText(changed, STATUSES, PRIORITIES)).toEqual({ author: "Alice", text: "Status: New → Seen" });
+		expect(activityText(changed, STATUSES, PRIORITIES, [])).toEqual({ author: "Alice", text: "Status: New → Seen" });
 	});
 
 	it("names the priority change with the hub's labels", () => {
 		const changed = entry({ kind: "priority", user: alice, fromValue: "normal", toValue: "high" });
-		expect(activityText(changed, STATUSES, PRIORITIES)).toEqual({ author: "Alice", text: "Priority: Normal → Urgent" });
+		expect(activityText(changed, STATUSES, PRIORITIES, [])).toEqual({
+			author: "Alice",
+			text: "Priority: Normal → Urgent",
+		});
 	});
 
 	it("shows a deleted author as a former member", () => {
 		const changed = entry({ kind: "status", fromValue: "seen", toValue: "fixed" });
-		expect(activityText(changed, STATUSES, PRIORITIES).author).toBe("Former member");
+		expect(activityText(changed, STATUSES, PRIORITIES, []).author).toBe("Former member");
+	});
+
+	it("names the assignees, nobody for none, and someone without access for an id no longer listed", () => {
+		const assignees = [alice, { id: "u2", name: "Inès" }];
+		const given = entry({ kind: "assignee", user: alice, fromValue: null, toValue: "u2" });
+		expect(activityText(given, STATUSES, PRIORITIES, assignees)).toEqual({
+			author: "Alice",
+			text: "Assignee: Nobody → Inès",
+		});
+		const taken = entry({ kind: "assignee", user: alice, fromValue: "u9", toValue: null });
+		expect(activityText(taken, STATUSES, PRIORITIES, assignees).text).toBe(
+			"Assignee: No longer on the project → Nobody",
+		);
+	});
+
+	it("gives a note's text as it was written", () => {
+		const note = entry({ kind: "note", user: alice, body: "Same 502 as #104.\nCheck the provider." });
+		expect(activityText(note, STATUSES, PRIORITIES, [])).toEqual({
+			author: "Alice",
+			text: "Same 502 as #104.\nCheck the provider.",
+		});
 	});
 
 	it("keeps a key the hub no longer has", () => {
 		const changed = entry({ kind: "status", user: alice, fromValue: "gone", toValue: "seen" });
-		expect(activityText(changed, STATUSES, PRIORITIES).text).toBe("Status: gone → Seen");
+		expect(activityText(changed, STATUSES, PRIORITIES, []).text).toBe("Status: gone → Seen");
 	});
 });
 

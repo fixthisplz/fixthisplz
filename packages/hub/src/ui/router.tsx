@@ -11,6 +11,7 @@ import { ReportsPage } from "./pages/ReportsPage.js";
 import { SetupPage } from "./pages/SetupPage.js";
 import { SignInPage } from "./pages/SignInPage.js";
 import { TeamPage } from "./pages/TeamPage.js";
+import { TrackerPage } from "./pages/TrackerPage.js";
 import { Shell } from "./Shell.js";
 import { INVITATION_PATH } from "./session.js";
 
@@ -31,13 +32,15 @@ export const router = createBrowserRouter([
 					{ path: "inbox/:reportId?", Component: InboxPage },
 					// Every report, whatever its status: where a triaged one is found again.
 					{ path: "reports/:reportId?", Component: ReportsPage },
-					{ path: "board", Component: BoardPage },
+					// The open report in the address, beside the board.
+					{ path: "board/:reportId?", Component: BoardPage },
 					{ path: "projects", Component: ProjectsPage },
 					// One route per topic; without one, or with one the caller may not see, the page picks the first.
 					{ path: "projects/:id/:topic?", Component: ProjectPage },
 					// Settings opens on its first section, as in the mockup.
 					{ path: "settings", element: <Navigate to="/settings/team" replace /> },
 					{ path: "settings/team", Component: TeamPage },
+					{ path: "settings/tracker", Component: TrackerPage },
 					// One route per topic; without one, or with an unknown one, the page opens the first (account).
 					{ path: "profile/:topic?", Component: ProfilePage },
 					{ path: "*", Component: NotFoundPage },

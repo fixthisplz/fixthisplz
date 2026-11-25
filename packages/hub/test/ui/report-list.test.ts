@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	isListFiltered,
 	type ListFilters,
+	listExportUrl,
 	listReportsPath,
 	listSearch,
 	NO_LIST_FILTERS,
@@ -16,6 +17,8 @@ const FILTERS: ListFilters = {
 	sort: "priority",
 	from: "2026-11-01",
 	to: "2026-11-24",
+	q: "pay button",
+	assignee: "none",
 };
 
 /** The ISO date-time of local midnight on that day, as the date inputs mean it. */
@@ -24,7 +27,7 @@ const localMidnight = (year: number, month: number, day: number) => new Date(yea
 describe("parseListFilters", () => {
 	it("reads every filter and the sort from the address", () => {
 		const search = new URLSearchParams(
-			"project=3&status=confirmed&status=in_progress&priority=high&sort=priority&from=2026-11-01&to=2026-11-24",
+			"project=3&status=confirmed&status=in_progress&priority=high&sort=priority&from=2026-11-01&to=2026-11-24&q=pay+button&assignee=none",
 		);
 
 		expect(parseListFilters(search)).toEqual(FILTERS);
@@ -39,6 +42,8 @@ describe("parseListFilters", () => {
 			sort: "newest",
 			from: null,
 			to: null,
+			q: "",
+			assignee: null,
 		});
 	});
 
@@ -48,6 +53,12 @@ describe("parseListFilters", () => {
 		);
 
 		expect(parseListFilters(search)).toEqual({ ...NO_LIST_FILTERS, statuses: ["fixed"] });
+	});
+
+	it("keeps a search as typed, cut at 200 characters, and ignores an empty assignee", () => {
+		const search = new URLSearchParams({ q: `  ${"a".repeat(300)}`, assignee: "" });
+
+		expect(parseListFilters(search)).toEqual({ ...NO_LIST_FILTERS, q: `  ${"a".repeat(198)}` });
 	});
 });
 
@@ -61,6 +72,8 @@ describe("listSearch", () => {
 	it("leaves out what is not set, and the default sort", () => {
 		expect(listSearch(NO_LIST_FILTERS)).toBe("");
 		expect(listSearch({ ...NO_LIST_FILTERS, statuses: ["fixed"] })).toBe("?status=fixed");
+		expect(listSearch({ ...NO_LIST_FILTERS, q: "   " })).toBe("");
+		expect(listSearch({ ...NO_LIST_FILTERS, q: "pay " })).toBe("?q=pay+");
 	});
 });
 
@@ -79,7 +92,13 @@ describe("listReportsPath", () => {
 		expect(search.get("from")).toBe(localMidnight(2026, 11, 1));
 		expect(search.get("to")).toBe(localMidnight(2026, 11, 25));
 		expect(search.get("cursor")).toBe("abc=");
+		expect(search.get("q")).toBe("pay button");
+		expect(search.get("assignee")).toBe("none");
 		expect(search.has("inbox")).toBe(false);
+	});
+
+	it("sends no blank search", () => {
+		expect(listReportsPath({ ...NO_LIST_FILTERS, q: "  " }, null)).toBe("/reports?sort=newest");
 	});
 
 	it("keeps a year below 100 as it is, not as 19xx", () => {
@@ -93,12 +112,29 @@ describe("listReportsPath", () => {
 	});
 });
 
+describe("listExportUrl", () => {
+	it("is the CSV route with the same filters, search and sort, and no cursor", () => {
+		const [path, query] = listExportUrl(FILTERS).split("?");
+		const search = new URLSearchParams(query);
+
+		expect(path).toBe("/api/v1/reports.csv");
+		expect(search.get("sort")).toBe("priority");
+		expect(search.get("q")).toBe("pay button");
+		expect(search.get("to")).toBe(localMidnight(2026, 11, 25));
+		expect(search.has("cursor")).toBe(false);
+		expect(listExportUrl(NO_LIST_FILTERS)).toBe("/api/v1/reports.csv?sort=newest");
+	});
+});
+
 describe("isListFiltered", () => {
 	it("is true when any filter is set, whatever the sort", () => {
 		expect(isListFiltered(NO_LIST_FILTERS)).toBe(false);
 		expect(isListFiltered({ ...NO_LIST_FILTERS, sort: "oldest" })).toBe(false);
 		expect(isListFiltered({ ...NO_LIST_FILTERS, to: "2026-11-24" })).toBe(true);
 		expect(isListFiltered({ ...NO_LIST_FILTERS, statuses: ["new"] })).toBe(true);
+		expect(isListFiltered({ ...NO_LIST_FILTERS, assignee: "none" })).toBe(true);
+		expect(isListFiltered({ ...NO_LIST_FILTERS, q: "pay" })).toBe(true);
+		expect(isListFiltered({ ...NO_LIST_FILTERS, q: "  " })).toBe(false);
 	});
 });
 

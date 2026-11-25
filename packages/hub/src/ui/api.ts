@@ -26,7 +26,8 @@ export interface ApiClient {
 	get<T>(path: string): Promise<T>;
 	post<T>(path: string, body?: unknown): Promise<T>;
 	patch<T>(path: string, body?: unknown): Promise<T>;
-	delete<T = void>(path: string): Promise<T>;
+	put<T>(path: string, body?: unknown): Promise<T>;
+	delete<T = void>(path: string, body?: unknown): Promise<T>;
 	/** Remembers the session's CSRF token for the next writes; `null` forgets it (signed out). */
 	setCsrfToken(token: string | null): void;
 }
@@ -56,7 +57,8 @@ export function createApiClient(fetchFn: typeof fetch = fetch, base = API_BASE):
 		get: (path) => request("GET", path),
 		post: (path, body) => request("POST", path, body),
 		patch: (path, body) => request("PATCH", path, body),
-		delete: (path) => request("DELETE", path),
+		put: (path, body) => request("PUT", path, body),
+		delete: (path, body) => request("DELETE", path, body),
 		setCsrfToken: (token) => {
 			csrfToken = token;
 		},

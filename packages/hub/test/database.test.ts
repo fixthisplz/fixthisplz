@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DEFAULT_MASKED_PARAMS } from "@fixthisplz/schema";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { DATABASE_FILE, isDatabaseReady, openDatabase } from "../src/server/db/database.js";
+import { DATABASE_FILE, type HubDatabase, isDatabaseReady, openDatabase } from "../src/server/db/database.js";
 import { projects, settings } from "../src/server/db/schema/index.js";
 import { migrationsFolder, migrationsUpTo, tempDataDir, testDatabase } from "./helpers.js";
 
@@ -101,6 +101,48 @@ describe("migration 0004_masking", () => {
 			{ enabled: true, keys: [...DEFAULT_MASKED_PARAMS] },
 		]);
 		db.$client.close();
+	});
+});
+
+describe("migration 0005_search", () => {
+	const matches = (db: HubDatabase, query: string) =>
+		db.$client.prepare("SELECT rowid FROM reports_fts WHERE reports_fts MATCH ? ORDER BY rowid").pluck().all(query);
+	const integrityCheck = (db: HubDatabase) =>
+		db.$client.prepare("INSERT INTO reports_fts (reports_fts, rank) VALUES ('integrity-check', 1)").run();
+
+	it("indexes the reports a Hub 3 database already holds", () => {
+		const dataDir = tempDataDir();
+		const before = openDatabase(dataDir, migrationsUpTo("0004_masking"));
+		before.$client.exec(`
+			INSERT INTO projects (name, color, public_key) VALUES ('Shop', 'purple', 'pk_shop');
+			INSERT INTO reports (project_id, number, description, page_url, context_json, priority)
+				VALUES (1, 1, 'L''écran de paiement reste blanc', 'https://shop.example.com/checkout', '{}', 'normal');`);
+		before.$client.close();
+
+		const db = openDatabase(dataDir, migrationsFolder);
+
+		expect(matches(db, '"ecran"')).toEqual([1]);
+		expect(matches(db, '"checkout"')).toEqual([1]);
+		integrityCheck(db);
+		db.$client.close();
+	});
+
+	it("keeps the index in step with every insert, update and delete, the project's cascade included", () => {
+		const { db } = testDatabase();
+		db.$client.exec(`
+			INSERT INTO projects (name, color, public_key) VALUES ('Shop', 'purple', 'pk_shop');
+			INSERT INTO reports (project_id, number, description, page_url, context_json, priority)
+				VALUES (1, 1, 'Broken button', 'https://shop.example.com/cart', '{}', 'normal'),
+					(1, 2, 'Typo', 'https://shop.example.com/about', '{}', 'normal');`);
+
+		db.$client.exec("UPDATE reports SET description = 'Blurry logo', status = 'seen' WHERE id = 1");
+		expect(matches(db, '"button"')).toEqual([]);
+		expect(matches(db, '"logo"')).toEqual([1]);
+		db.$client.exec("DELETE FROM reports WHERE id = 2");
+		expect(matches(db, '"about"')).toEqual([]);
+		db.$client.exec("DELETE FROM projects");
+		expect(matches(db, '"cart"')).toEqual([]);
+		integrityCheck(db);
 	});
 });
 

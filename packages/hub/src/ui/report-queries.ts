@@ -1,6 +1,14 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Priority, ReportActivityEntry, ReportDetail, ReportSummary, Status } from "../shared/reports.js";
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+	Assignee,
+	Priority,
+	ReportActivityEntry,
+	ReportDetail,
+	ReportSummary,
+	Status,
+} from "../shared/reports.js";
 import { api } from "./api.js";
+import { columnFilters, type ReportPages, withoutReport, withReport } from "./board.js";
 import { type InboxFilters, inboxReportsPath } from "./inbox.js";
 import { queryKeys } from "./query-client.js";
 import { type ListFilters, listReportsPath } from "./report-list.js";
@@ -82,8 +90,11 @@ export function useReportActivity(id: number) {
 	});
 }
 
-/** What a report write sends: mark it opened (`POST /seen`), or change its status or priority (`PATCH`). */
-export type ReportWrite = { seen: true } | { status: string } | { priority: string };
+/**
+ * What a report write sends: mark it opened (`POST /seen`), or change its status, priority or assignee (`PATCH`;
+ * `assigneeId: null` unassigns).
+ */
+export type ReportWrite = { seen: true } | { status: string } | { priority: string } | { assigneeId: string | null };
 
 /**
  * Writes to one report and stores the report the hub answers, then has every report answer read again (the inbox,
@@ -101,5 +112,103 @@ export function useReportWrite(id: number) {
 			client.setQueryData(queryKeys.report(id), report);
 			reportsChanged();
 		},
+	});
+}
+
+/** Adds an internal note to a report (`POST /reports/{id}/notes`), then has every report answer read again (its history). */
+export function useAddNote(id: number) {
+	const reportsChanged = useReportsChanged();
+	return useMutation({
+		mutationFn: (body: string) => api.post<ReportActivityEntry>(`/reports/${id}/notes`, { body }),
+		onSuccess: reportsChanged,
+	});
+}
+
+/**
+ * Deletes a report (`DELETE /reports/{id}`): its own answers are dropped, so nothing asks for them again, then every
+ * other report answer is read again. Leave the report's page in `onSuccess` of `mutate()`, before they are.
+ */
+export function useDeleteReport(id: number) {
+	const client = useQueryClient();
+	const reportsChanged = useReportsChanged();
+	return useMutation({
+		mutationFn: () => api.delete(`/reports/${id}`),
+		onSuccess: () => {
+			client.removeQueries({ queryKey: queryKeys.report(id) });
+			reportsChanged();
+		},
+	});
+}
+
+/** What a bulk action does to every report it is given (`POST /reports/bulk`); `value: null` unassigns. */
+export type BulkAction =
+	| { action: "status" | "priority"; value: string }
+	| { action: "assignee"; value: string | null }
+	| { action: "delete" };
+
+/**
+ * Changes or deletes several reports in one request, all or none (`POST /reports/bulk`), then has every report answer
+ * read again; the deleted reports' own answers are dropped, so nothing asks for them.
+ */
+export function useBulkReports() {
+	const client = useQueryClient();
+	const reportsChanged = useReportsChanged();
+	return useMutation({
+		mutationFn: (bulk: BulkAction & { ids: number[] }) => api.post<void>("/reports/bulk", bulk),
+		onSuccess: (_, bulk) => {
+			if (bulk.action === "delete") {
+				for (const id of bulk.ids) client.removeQueries({ queryKey: queryKeys.report(id) });
+			}
+			reportsChanged();
+		},
+	});
+}
+
+/** Who can be assigned each project's reports (one list per id, in order), or undefined until every list arrives. */
+export function useAssignees(projectIds: number[]): Assignee[][] | undefined {
+	return useQueries({
+		queries: projectIds.map((id) => ({
+			queryKey: queryKeys.assignees(id),
+			queryFn: () => api.get<{ assignees: Assignee[] }>(`/projects/${id}/assignees`),
+			select: (answer: { assignees: Assignee[] }) => answer.assignees,
+		})),
+		combine: (results) => {
+			const lists = results.flatMap((result) => (result.data ? [result.data] : []));
+			return lists.length === results.length ? lists : undefined;
+		},
+	});
+}
+
+/** A board move: the card as shown, and the status it is dropped on. */
+export interface ReportMove {
+	report: ReportSummary;
+	to: string;
+}
+
+/**
+ * Moves a card between two columns of the board (`filters`) at once, then changes its status (`PATCH`); a refusal puts
+ * both columns back as they were. Either way, every report answer is read again afterwards.
+ */
+export function useMoveReport(filters: ListFilters) {
+	const client = useQueryClient();
+	const reportsChanged = useReportsChanged();
+	return useMutation({
+		mutationFn: ({ report, to }: ReportMove) => api.patch<ReportDetail>(`/reports/${report.id}`, { status: to }),
+		onMutate: async ({ report, to }: ReportMove) => {
+			const from = queryKeys.reportList(columnFilters(filters, report.status));
+			const into = queryKeys.reportList(columnFilters(filters, to));
+			await Promise.all([client.cancelQueries({ queryKey: from }), client.cancelQueries({ queryKey: into })]);
+			const before = [client.getQueryData<ReportPages>(from), client.getQueryData<ReportPages>(into)] as const;
+			client.setQueryData<ReportPages>(from, (data) => withoutReport(data, report.id));
+			client.setQueryData<ReportPages>(into, (data) => withReport(data, { ...report, status: to }));
+			return { from, into, before };
+		},
+		onError: (_error, _move, saved) => {
+			if (!saved) return;
+			client.setQueryData(saved.from, saved.before[0]);
+			client.setQueryData(saved.into, saved.before[1]);
+		},
+		onSuccess: (detail, { report }) => client.setQueryData(queryKeys.report(report.id), detail),
+		onSettled: reportsChanged,
 	});
 }
