@@ -13,8 +13,19 @@ export function isUserClose(dialog: { open: boolean; isConnected: boolean }): bo
 /**
  * A modal dialog on the native `<dialog>`: the browser traps the focus, closes it with Escape and gives the focus back
  * to the control that opened it. Rendered only while `open`; `onClose` runs when it closes while still rendered.
+ * `className` adds a class beside `dialog` (`bell-dialog`: full screen).
  */
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({
+	title,
+	onClose,
+	className,
+	children,
+}: {
+	title: string;
+	onClose: () => void;
+	className?: string;
+	children: ReactNode;
+}) {
 	const ref = useRef<HTMLDialogElement>(null);
 	const id = useId();
 
@@ -29,7 +40,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
 	return (
 		<dialog
 			ref={ref}
-			className="dialog"
+			className={className ? `dialog ${className}` : "dialog"}
 			aria-labelledby={`${id}-title`}
 			onClose={(event) => {
 				if (isUserClose(event.currentTarget)) onClose();

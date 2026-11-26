@@ -3,10 +3,14 @@ import { z } from "zod";
 /** The hub's two roles (spec §6.3). */
 export const roleSchema = z.enum(["admin", "member"]);
 
-/** The signed-in user and the CSRF token to send in `X-CSRF-Token` on every write (spec §9). */
+/**
+ * The signed-in user, the CSRF token to send in `X-CSRF-Token` on every write, the hub's name for the rail and how
+ * often the bell asks for its unread count (spec §9, §10.2).
+ */
 export const meSchema = z.object({
 	user: z.object({ id: z.string(), name: z.string(), email: z.string(), role: roleSchema }),
 	csrfToken: z.string(),
+	hub: z.object({ name: z.string(), notificationRefreshSeconds: z.number().int() }),
 });
 
 export type Me = z.infer<typeof meSchema>;

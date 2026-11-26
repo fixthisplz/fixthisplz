@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { settings } from "../src/server/db/schema/index.js";
+import {
+	changeDeliverySettings,
+	changeGeneralSettings,
+	hubName,
+	readDeliverySettings,
+	readGeneralSettings,
+} from "../src/server/settings.js";
+import {
+	DEFAULT_DELIVERY_SETTINGS,
+	DEFAULT_GENERAL_SETTINGS,
+	DEFAULT_HUB_NAME,
+	DELIVERY_BOUNDS,
+	type DeliverySettings,
+} from "../src/shared/settings-values.js";
+import { testDatabase } from "./helpers.js";
+
+describe("general settings", () => {
+	it("answers the defaults until an admin changes them", () => {
+		const { db } = testDatabase();
+
+		expect(readGeneralSettings(db)).toEqual({
+			hubName: DEFAULT_HUB_NAME,
+			notificationRefreshSeconds: 30,
+			notificationRetentionDays: 90,
+		});
+		expect(hubName(db)).toBe("FixThisPlz");
+		expect(changeGeneralSettings(db, { hubName: "Acme bugs" })).toEqual({
+			...DEFAULT_GENERAL_SETTINGS,
+			hubName: "Acme bugs",
+		});
+		expect(hubName(db)).toBe("Acme bugs");
+		expect(db.select().from(settings).all()).toEqual([{ key: "general.hubName", value: "Acme bugs" }]);
+	});
+});
+
+describe("delivery settings", () => {
+	it("answers every default with an empty table", () => {
+		const { db } = testDatabase();
+
+		expect(readDeliverySettings(db)).toEqual(DEFAULT_DELIVERY_SETTINGS);
+		expect(DEFAULT_DELIVERY_SETTINGS).toEqual({
+			maxAttempts: 6,
+			retryDelaysSeconds: [60, 300, 1800, 7200, 43200],
+			concurrency: 4,
+			emailsPerMinute: 60,
+			jobsRetentionDays: 30,
+			deliveriesKept: 100,
+			deliveryRetentionDays: 30,
+			maxWebhooksPerProject: 5,
+			webhookExcerptLength: 140,
+			emailExcerptLength: 300,
+			webhookTimeoutSeconds: 5,
+			authLinkMinutes: 30,
+		});
+	});
+
+	it("keeps a change and the defaults of the others, one row per changed value", () => {
+		const { db } = testDatabase();
+
+		const answer = changeDeliverySettings(db, { concurrency: 2, emailsPerMinute: 10 });
+
+		expect(answer).toEqual({ ...DEFAULT_DELIVERY_SETTINGS, concurrency: 2, emailsPerMinute: 10 });
+		expect(readDeliverySettings(db)).toEqual(answer);
+		expect(db.select().from(settings).orderBy(settings.key).all()).toEqual([
+			{ key: "delivery.concurrency", value: 2 },
+			{ key: "delivery.emailsPerMinute", value: 10 },
+		]);
+	});
+
+	it("stores keep forever as null and reads it back", () => {
+		const { db } = testDatabase();
+
+		changeDeliverySettings(db, { jobsRetentionDays: null, deliveriesKept: null });
+
+		expect(readDeliverySettings(db)).toMatchObject({ jobsRetentionDays: null, deliveriesKept: null });
+	});
+
+	it("refuses attempts that no longer match the delays once merged, and writes nothing", () => {
+		const { db } = testDatabase();
+
+		expect(changeDeliverySettings(db, { maxAttempts: 3, concurrency: 2 })).toEqual({
+			invalid: expect.stringContaining("retryDelaysSeconds"),
+		});
+		expect(db.select().from(settings).all()).toEqual([]);
+		expect(changeDeliverySettings(db, { maxAttempts: 3, retryDelaysSeconds: [60, 300] })).toMatchObject({
+			maxAttempts: 3,
+			retryDelaysSeconds: [60, 300],
+		});
+	});
+
+	it("accepts one attempt with no delay", () => {
+		const { db } = testDatabase();
+
+		expect(changeDeliverySettings(db, { maxAttempts: 1, retryDelaysSeconds: [] })).toMatchObject({
+			maxAttempts: 1,
+			retryDelaysSeconds: [],
+		});
+	});
+
+	const scalars = Object.entries(DELIVERY_BOUNDS).filter(
+		([field]) => field !== "maxAttempts" && field !== "retryDelaysSeconds",
+	) as [keyof DeliverySettings, { min: number; max: number }][];
+
+	it.each(scalars)("accepts %s at its bounds and refuses it one step outside", (field, { min, max }) => {
+		const { db } = testDatabase();
+		const change = (value: number) => changeDeliverySettings(db, { [field]: value });
+
+		expect(change(min)).toMatchObject({ [field]: min });
+		expect(change(max)).toMatchObject({ [field]: max });
+		expect(change(min - 1)).toEqual({ invalid: expect.stringContaining(field) });
+		expect(change(max + 1)).toEqual({ invalid: expect.stringContaining(field) });
+		expect(change(min + 0.5)).toEqual({ invalid: expect.stringContaining(field) });
+		expect(readDeliverySettings(db)[field]).toBe(max);
+	});
+
+	it("bounds the attempts and each retry delay", () => {
+		const { db } = testDatabase();
+		const { maxAttempts, retryDelaysSeconds } = DELIVERY_BOUNDS;
+		const delays = (count: number, value = 60) => Array.from({ length: count }, () => value);
+		const attempts = (count: number) =>
+			changeDeliverySettings(db, { maxAttempts: count, retryDelaysSeconds: delays(Math.max(count - 1, 0)) });
+
+		expect(attempts(maxAttempts.min)).toMatchObject({ maxAttempts: 1 });
+		expect(attempts(maxAttempts.max)).toMatchObject({ maxAttempts: 20 });
+		expect(attempts(maxAttempts.min - 1)).toEqual({ invalid: expect.stringContaining("maxAttempts") });
+		expect(attempts(maxAttempts.max + 1)).toEqual({ invalid: expect.stringContaining("maxAttempts") });
+
+		const oneDelay = (value: number) => changeDeliverySettings(db, { maxAttempts: 2, retryDelaysSeconds: [value] });
+		expect(oneDelay(retryDelaysSeconds.min)).toMatchObject({ retryDelaysSeconds: [10] });
+		expect(oneDelay(retryDelaysSeconds.max)).toMatchObject({ retryDelaysSeconds: [172800] });
+		expect(oneDelay(retryDelaysSeconds.min - 1)).toEqual({ invalid: expect.stringContaining("retryDelaysSeconds") });
+		expect(oneDelay(retryDelaysSeconds.max + 1)).toEqual({ invalid: expect.stringContaining("retryDelaysSeconds") });
+	});
+
+	it("offers keep forever only for the three retention values", () => {
+		const forever = Object.entries(DELIVERY_BOUNDS)
+			.filter(([, bounds]) => "orForever" in bounds)
+			.map(([field]) => field);
+
+		expect(forever).toEqual(["jobsRetentionDays", "deliveriesKept", "deliveryRetentionDays"]);
+		const { db } = testDatabase();
+		for (const field of scalars.map(([name]) => name)) {
+			const answer = changeDeliverySettings(db, { [field]: null });
+			expect("invalid" in answer, field).toBe(!forever.includes(field));
+		}
+	});
+});

@@ -15,7 +15,7 @@
 		"test": "vitest run",
 		"build": "pnpm -r --if-present build",
 		"size": "pnpm --filter @fixthisplz/widget size",
-		"e2e": "pnpm build && pnpm --filter examples-basic e2e",
+		"e2e": "pnpm build && pnpm --filter examples-basic e2e && pnpm --filter @fixthisplz/hub e2e",
 		"check:catalogue": "node scripts/check-catalogue.mjs",
 		"changeset": "changeset"
 	},

@@ -13,20 +13,27 @@ import { AddressesTopic } from "./project/AddressesTopic.js";
 import { GeneralTopic } from "./project/GeneralTopic.js";
 import { MembersTopic } from "./project/MembersTopic.js";
 import { TrackerTopic } from "./project/TrackerTopic.js";
+import { WebhookDeliveries } from "./project/WebhookDeliveries.js";
+import { WebhooksTopic } from "./project/WebhooksTopic.js";
 import { WidgetTopic } from "./project/WidgetTopic.js";
 
 const text = messages.projects;
 
 /**
- * Spec §8: one project, its topics in a second sidebar (`/projects/:id/:topic`), as the caller's rights allow.
- * `/projects/:id`, or a topic the caller may not see, leads to the first topic they can see.
+ * Spec §8: one project, its topics in a second sidebar (`/projects/:id/:topic`), as the caller's rights allow; a
+ * webhook's delivery log is in its Notifications topic (`/projects/:id/notifications/:webhookId`). `/projects/:id`,
+ * or a topic the caller may not see, leads to the first topic they can see.
  */
 export function ProjectPage() {
 	const params = useParams();
 	const project = useProject(Number(params.id));
 
 	// Keyed, so moving to another project starts its forms and messages afresh.
-	if (project.data) return <ProjectTopics key={project.data.id} project={project.data} topic={params.topic} />;
+	if (project.data) {
+		const webhookId = params.webhookId === undefined ? null : Number(params.webhookId);
+		const topic = webhookId === null ? params.topic : "notifications";
+		return <ProjectTopics key={project.data.id} project={project.data} topic={topic} webhookId={webhookId} />;
+	}
 	const refused = project.error instanceof ApiError && project.error.status < 500;
 	return (
 		<Screen title={text.title}>
@@ -45,7 +52,15 @@ function BackLink() {
 	);
 }
 
-function ProjectTopics({ project, topic }: { project: Project; topic: string | undefined }) {
+function ProjectTopics({
+	project,
+	topic,
+	webhookId,
+}: {
+	project: Project;
+	topic: string | undefined;
+	webhookId: number | null;
+}) {
 	const me = useMe();
 	const can = projectPermissions(project, me.user.role);
 	const topics = projectTopics(can);
@@ -58,6 +73,12 @@ function ProjectTopics({ project, topic }: { project: Project; topic: string | u
 			project.key ? <WidgetTopic project={project} projectKey={project.key} canEdit={can.editSettings} /> : null,
 		addresses: () => <AddressesTopic projectId={project.id} canEdit={can.editSettings} />,
 		members: () => <MembersTopic projectId={project.id} />,
+		notifications: () =>
+			webhookId === null ? (
+				<WebhooksTopic projectId={project.id} canEdit={can.editNotifications} />
+			) : (
+				<WebhookDeliveries projectId={project.id} webhookId={webhookId} canEdit={can.editNotifications} />
+			),
 		tracker: () => <TrackerTopic project={project} />,
 	};
 	const links = topics.map((visible) => ({ to: `/projects/${project.id}/${visible}`, label: text.topics[visible] }));

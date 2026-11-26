@@ -9,8 +9,16 @@ export const queryKeys = {
 	me: ["me"],
 	/** `{ needed }` from `GET /setup`. */
 	setup: ["setup"],
+	/** `{ emailLinks }` from `GET /sign-in/options`. */
+	signInOptions: ["signInOptions"],
 	/** `GET /me/preferences`, the signed-in person's dashboard options. */
 	preferences: ["preferences"],
+	/** `GET /me/notifications`, the signed-in person's notification choices. */
+	notificationPrefs: ["notificationPrefs"],
+	/** The bell: its unread count and its pages, all under the prefix `["bell"]`. */
+	bell: ["bell"],
+	bellUnread: ["bell", "unread"],
+	bellList: (unread: boolean) => ["bell", "list", { unread }] as const,
 	/** The profile's sign-in sessions. */
 	sessions: ["sessions"],
 	/** `GET /projects`; one project, its origins and its members sit under the same prefix. */
@@ -22,6 +30,10 @@ export const queryKeys = {
 	assignees: (id: number) => ["projects", id, "assignees"] as const,
 	/** `GET /projects/{id}/mentionable`, who a note on the project's reports can mention. */
 	mentionable: (id: number) => ["projects", id, "mentionable"] as const,
+	/** `GET /projects/{id}/webhooks`; one webhook and its delivery log sit under the same prefix. */
+	webhooks: (id: number) => ["projects", id, "webhooks"] as const,
+	webhook: (id: number, webhookId: number) => ["projects", id, "webhooks", webhookId] as const,
+	deliveries: (id: number, webhookId: number) => ["projects", id, "webhooks", webhookId, "deliveries"] as const,
 	/** `GET /users`, the team page's people (admin). */
 	team: ["team"],
 	/** `GET /invitations`, the open invitations (admin). */
@@ -38,6 +50,14 @@ export const queryKeys = {
 	/** `GET /statuses` and `GET /priorities`, the hub's tracker settings. */
 	statuses: ["statuses"],
 	priorities: ["priorities"],
+	/** `GET /settings/general`, the hub's name and other basics (admin). */
+	generalSettings: ["settings", "general"],
+	/** `GET /settings/delivery`, the queue, e-mail and webhook values (admin). */
+	deliverySettings: ["settings", "delivery"],
+	/** `GET /settings/email`, e-mail delivery and its mail server (admin). */
+	emailStatus: ["settings", "email"],
+	/** `GET /jobs` with the Jobs view's filters (admin); every filter under the prefix `["jobs"]`. */
+	jobs: (filters: object = {}) => ["jobs", filters] as const,
 	/** `GET /invitations/accept/{token}`, what an invitation link offers. */
 	invitation: (token: string) => ["invitation", token] as const,
 } as const;

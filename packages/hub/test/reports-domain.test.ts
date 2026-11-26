@@ -127,7 +127,7 @@ describe("markReportSeen()", () => {
 	it("leaves a report that already left new as it is", async () => {
 		const { hub, a } = hubWithProjects();
 		const id = await addReport(hub, a.id);
-		const confirmed = changeReport(hub.db, report(hub, id), null, { status: "confirmed" });
+		const confirmed = changeReport(hub.db, report(hub, id), null, { status: "confirmed" }, { notify: false });
 		if (!("row" in confirmed)) throw new Error("Not changed");
 
 		expect(markReportSeen(hub.db, confirmed.row, null)).toEqual(confirmed.row);
@@ -140,7 +140,13 @@ describe("changeReport()", () => {
 		const { hub, a } = hubWithProjects();
 		const id = await addReport(hub, a.id);
 
-		const result = changeReport(hub.db, report(hub, id), null, { status: "in_progress", priority: "high" });
+		const result = changeReport(
+			hub.db,
+			report(hub, id),
+			null,
+			{ status: "in_progress", priority: "high" },
+			{ notify: false },
+		);
 
 		expect(result).toEqual({ row: expect.objectContaining({ status: "in_progress", priority: "high" }) });
 		expect(activity(hub, id)).toEqual([
@@ -154,9 +160,9 @@ describe("changeReport()", () => {
 		const { hub, a } = hubWithProjects();
 		const id = await addReport(hub, a.id);
 
-		const confirmed = changeReport(hub.db, report(hub, id), null, { status: "confirmed" });
+		const confirmed = changeReport(hub.db, report(hub, id), null, { status: "confirmed" }, { notify: false });
 		if (!("row" in confirmed)) throw new Error("Not changed");
-		const back = changeReport(hub.db, confirmed.row, null, { status: "new" });
+		const back = changeReport(hub.db, confirmed.row, null, { status: "new" }, { notify: false });
 
 		expect(confirmed.row.seenAt).toBeInstanceOf(Date);
 		expect(back).toEqual({ row: expect.objectContaining({ status: "new", seenAt: confirmed.row.seenAt }) });
@@ -166,11 +172,11 @@ describe("changeReport()", () => {
 		const { hub, a } = hubWithProjects();
 		const id = await addReport(hub, a.id);
 
-		const fixed = changeReport(hub.db, report(hub, id), null, { status: "fixed" });
+		const fixed = changeReport(hub.db, report(hub, id), null, { status: "fixed" }, { notify: false });
 		if (!("row" in fixed)) throw new Error("Not changed");
-		const duplicate = changeReport(hub.db, fixed.row, null, { status: "duplicate" });
+		const duplicate = changeReport(hub.db, fixed.row, null, { status: "duplicate" }, { notify: false });
 		if (!("row" in duplicate)) throw new Error("Not changed");
-		const reopened = changeReport(hub.db, duplicate.row, null, { status: "confirmed" });
+		const reopened = changeReport(hub.db, duplicate.row, null, { status: "confirmed" }, { notify: false });
 
 		expect(fixed.row).toMatchObject({ doneAt: expect.any(Date), statusChangedAt: expect.any(Date) });
 		expect(duplicate.row.doneAt).toEqual(fixed.row.doneAt);
@@ -182,7 +188,9 @@ describe("changeReport()", () => {
 		const id = await addReport(hub, a.id);
 		const before = report(hub, id);
 
-		expect(changeReport(hub.db, before, null, { status: "new", priority: "normal" })).toEqual({ row: before });
+		expect(changeReport(hub.db, before, null, { status: "new", priority: "normal" }, { notify: false })).toEqual({
+			row: before,
+		});
 		expect(activity(hub, id)).toHaveLength(1);
 	});
 
@@ -193,9 +201,13 @@ describe("changeReport()", () => {
 		createStatus(hub.db, b.id, { label: "Blocked", color: "red", isDone: false, isResolved: false });
 		createPriority(hub.db, b.id, { label: "Urgent", color: "red", isDefault: false });
 
-		expect(changeReport(hub.db, before, null, { status: "closed", priority: "high" })).toEqual({ unknown: "status" });
-		expect(changeReport(hub.db, before, null, { status: "blocked" })).toEqual({ unknown: "status" });
-		expect(changeReport(hub.db, before, null, { priority: "urgent" })).toEqual({ unknown: "priority" });
+		expect(changeReport(hub.db, before, null, { status: "closed", priority: "high" }, { notify: false })).toEqual({
+			unknown: "status",
+		});
+		expect(changeReport(hub.db, before, null, { status: "blocked" }, { notify: false })).toEqual({ unknown: "status" });
+		expect(changeReport(hub.db, before, null, { priority: "urgent" }, { notify: false })).toEqual({
+			unknown: "priority",
+		});
 		expect(report(hub, id)).toEqual(before);
 		expect(activity(hub, id)).toHaveLength(1);
 	});
@@ -207,10 +219,10 @@ describe("changeReport() and assignees", () => {
 		const id = await addReport(hub, a.id);
 		const reader = person(hub, "rita@example.com", a.id, { ...READ, reports: "write" });
 
-		const assigned = changeReport(hub.db, report(hub, id), null, { assigneeId: reader });
+		const assigned = changeReport(hub.db, report(hub, id), null, { assigneeId: reader }, { notify: false });
 		if (!("row" in assigned)) throw new Error("Not changed");
-		const again = changeReport(hub.db, assigned.row, null, { assigneeId: reader });
-		const unassigned = changeReport(hub.db, assigned.row, null, { assigneeId: null });
+		const again = changeReport(hub.db, assigned.row, null, { assigneeId: reader }, { notify: false });
+		const unassigned = changeReport(hub.db, assigned.row, null, { assigneeId: null }, { notify: false });
 
 		expect(assigned.row.assigneeId).toBe(reader);
 		expect(again).toEqual({ row: assigned.row });
@@ -232,7 +244,9 @@ describe("changeReport() and assignees", () => {
 		const nowhere = person(hub, "nil@example.com");
 
 		for (const assigneeId of [readerOnly, settingsOnly, elsewhere, nowhere, "unknown-user"]) {
-			expect(changeReport(hub.db, before, null, { status: "fixed", assigneeId })).toEqual({ unknown: "assignee" });
+			expect(changeReport(hub.db, before, null, { status: "fixed", assigneeId }, { notify: false })).toEqual({
+				unknown: "assignee",
+			});
 		}
 		expect(report(hub, id)).toEqual(before);
 		expect(activity(hub, id)).toHaveLength(1);
@@ -244,9 +258,15 @@ describe("changeReports()", () => {
 		const { hub, a, b } = hubWithProjects();
 		const first = await addReport(hub, a.id);
 		const second = await addReport(hub, b.id);
-		changeReport(hub.db, report(hub, second), null, { status: "fixed" });
+		changeReport(hub.db, report(hub, second), null, { status: "fixed" }, { notify: false });
 
-		const result = changeReports(hub.db, findReports(hub.db, [first, second]), null, { status: "fixed" });
+		const result = changeReports(
+			hub.db,
+			findReports(hub.db, [first, second]),
+			null,
+			{ status: "fixed" },
+			{ notify: false },
+		);
 
 		expect(result).toEqual({
 			rows: [expect.objectContaining({ id: first, status: "fixed" }), expect.objectContaining({ id: second })],
@@ -262,10 +282,16 @@ describe("changeReports()", () => {
 		const readerOfA = person(hub, "rita@example.com", a.id, { ...READ, reports: "write" });
 		const rows = findReports(hub.db, [first, second]);
 
-		expect(changeReports(hub.db, rows, null, { assigneeId: readerOfA })).toEqual({ unknown: "assignee" });
-		expect(changeReports(hub.db, rows, null, { priority: "urgent" })).toEqual({ unknown: "priority" });
+		expect(changeReports(hub.db, rows, null, { assigneeId: readerOfA }, { notify: false })).toEqual({
+			unknown: "assignee",
+		});
+		expect(changeReports(hub.db, rows, null, { priority: "urgent" }, { notify: false })).toEqual({
+			unknown: "priority",
+		});
 		createPriority(hub.db, a.id, { label: "Urgent", color: "red", isDefault: false });
-		expect(changeReports(hub.db, rows, null, { priority: "urgent" })).toEqual({ unknown: "priority" });
+		expect(changeReports(hub.db, rows, null, { priority: "urgent" }, { notify: false })).toEqual({
+			unknown: "priority",
+		});
 		expect(findReports(hub.db, [first, second])).toEqual(rows);
 		expect([activity(hub, first), activity(hub, second)].map((entries) => entries.length)).toEqual([1, 1]);
 	});
@@ -337,7 +363,7 @@ describe("listReports()", () => {
 		const { hub, a } = hubWithProjects();
 		const id = await addReport(hub, a.id);
 		const reader = person(hub, "rita@example.com", a.id, { ...READ, reports: "write" });
-		changeReport(hub.db, report(hub, id), null, { assigneeId: reader });
+		changeReport(hub.db, report(hub, id), null, { assigneeId: reader }, { notify: false });
 
 		expect(list(hub, ADMIN).reports).toEqual([
 			expect.objectContaining({ id, assignee: { id: reader, name: "rita@example.com" } }),
@@ -350,7 +376,7 @@ describe("listReports()", () => {
 		const seen = await addReport(hub, a.id);
 		const fixed = await addReport(hub, b.id);
 		markReportSeen(hub.db, report(hub, seen), null);
-		changeReport(hub.db, report(hub, fixed), null, { status: "fixed", priority: "critical" });
+		changeReport(hub.db, report(hub, fixed), null, { status: "fixed", priority: "critical" }, { notify: false });
 		setCreatedAt(hub, fresh, new Date("2026-11-01T10:00:00Z"));
 		setCreatedAt(hub, seen, new Date("2026-11-10T10:00:00Z"));
 		setCreatedAt(hub, fixed, new Date("2026-11-20T10:00:00Z"));
@@ -385,8 +411,8 @@ describe("listReports()", () => {
 		] as const) {
 			setCreatedAt(hub, id, new Date(`2026-11-0${day}T10:00:00Z`));
 		}
-		changeReport(hub.db, report(hub, second), null, { priority: "critical" });
-		changeReport(hub.db, report(hub, fourth), null, { priority: "low" });
+		changeReport(hub.db, report(hub, second), null, { priority: "critical" }, { notify: false });
+		changeReport(hub.db, report(hub, fourth), null, { priority: "low" }, { notify: false });
 
 		const pages = (sort: ReportFilters["sort"]) => {
 			const seen: number[][] = [];
@@ -409,9 +435,9 @@ describe("listReports()", () => {
 		const fixedInA = await addReport(hub, a.id);
 		const fixedInB = await addReport(hub, b.id);
 		const highInB = await addReport(hub, b.id);
-		changeReport(hub.db, report(hub, fixedInA), null, { status: "fixed" });
-		changeReport(hub.db, report(hub, fixedInB), null, { status: "fixed" });
-		changeReport(hub.db, report(hub, highInB), null, { priority: "high" });
+		changeReport(hub.db, report(hub, fixedInA), null, { status: "fixed" }, { notify: false });
+		changeReport(hub.db, report(hub, fixedInB), null, { status: "fixed" }, { notify: false });
+		changeReport(hub.db, report(hub, highInB), null, { priority: "high" }, { notify: false });
 
 		expect(ids(list(hub, ADMIN, { statuses: ["fixed"] }))).toEqual([fixedInB, fixedInA]);
 		expect(ids(list(hub, ADMIN, { statuses: [`${a.id}:fixed`] }))).toEqual([fixedInA]);
@@ -425,8 +451,8 @@ describe("listReports()", () => {
 		const { hub, a, b } = hubWithProjects();
 		const highInA = await addReport(hub, a.id);
 		const lowInB = await addReport(hub, b.id);
-		changeReport(hub.db, report(hub, highInA), null, { priority: "high" });
-		changeReport(hub.db, report(hub, lowInB), null, { priority: "low" });
+		changeReport(hub.db, report(hub, highInA), null, { priority: "high" }, { notify: false });
+		changeReport(hub.db, report(hub, lowInB), null, { priority: "low" }, { notify: false });
 		// In B, low is moved to the top: its position (3) is then above A's high (2).
 		hub.db.update(priorities).set({ position: 9 }).where(eq(priorities.key, "low")).run();
 		hub.db
@@ -495,9 +521,9 @@ describe("board positions", () => {
 		const { hub, a } = hubWithProjects();
 		const ids3 = [await addReport(hub, a.id), await addReport(hub, a.id), await addReport(hub, a.id)];
 		const [first, second, third] = ids3 as [number, number, number];
-		changeReport(hub.db, report(hub, first), null, { status: "confirmed" });
-		changeReport(hub.db, report(hub, third), null, { status: "confirmed" });
-		changeReports(hub.db, findReports(hub.db, [second]), null, { status: "confirmed" });
+		changeReport(hub.db, report(hub, first), null, { status: "confirmed" }, { notify: false });
+		changeReport(hub.db, report(hub, third), null, { status: "confirmed" }, { notify: false });
+		changeReports(hub.db, findReports(hub.db, [second]), null, { status: "confirmed" }, { notify: false });
 
 		expect(column(hub, a.id, "confirmed")).toEqual([second, third, first]);
 	});
@@ -534,7 +560,7 @@ describe("board positions", () => {
 		const moved = await addReport(hub, a.id);
 		const confirmed = await addReport(hub, a.id);
 		const elsewhere = await addReport(hub, b.id);
-		changeReport(hub.db, report(hub, confirmed), null, { status: "confirmed" });
+		changeReport(hub.db, report(hub, confirmed), null, { status: "confirmed" }, { notify: false });
 		const before = report(hub, moved);
 
 		for (const after of [moved, 999, confirmed, elsewhere]) {
@@ -549,7 +575,8 @@ describe("board positions", () => {
 		const moved = await addReport(hub, a.id);
 		const added: number[] = [];
 		for (let index = 0; index < 3; index++) added.push(await addReport(hub, a.id));
-		for (const id of [...added].reverse()) changeReport(hub.db, report(hub, id), null, { status: "confirmed" });
+		for (const id of [...added].reverse())
+			changeReport(hub.db, report(hub, id), null, { status: "confirmed" }, { notify: false });
 		const [top, middle, bottom] = added as [number, number, number];
 		expect(column(hub, a.id, "confirmed")).toEqual([top, middle, bottom]);
 		const user = person(hub, "mia@example.com", a.id);
@@ -559,7 +586,9 @@ describe("board positions", () => {
 	it("place a card in another column right after a card there, changing its status as PATCH does", async () => {
 		const { hub, a, moved, top, middle, bottom, user } = await confirmedColumn();
 
-		expect(placeReport(hub.db, report(hub, moved), user, { status: "confirmed", after: middle })).toBeUndefined();
+		expect(
+			placeReport(hub.db, report(hub, moved), user, { status: "confirmed", after: middle }, { notify: false }),
+		).toBeUndefined();
 
 		expect(column(hub, a.id, "confirmed")).toEqual([top, middle, moved, bottom]);
 		expect(column(hub, a.id, "new")).toEqual([]);
@@ -584,7 +613,9 @@ describe("board positions", () => {
 	it("place a card at the top of another column with no card before it", async () => {
 		const { hub, a, moved, top, middle, bottom } = await confirmedColumn();
 
-		expect(placeReport(hub.db, report(hub, moved), null, { status: "confirmed", after: null })).toBeUndefined();
+		expect(
+			placeReport(hub.db, report(hub, moved), null, { status: "confirmed", after: null }, { notify: false }),
+		).toBeUndefined();
 
 		expect(column(hub, a.id, "confirmed")).toEqual([moved, top, middle, bottom]);
 	});
@@ -592,20 +623,22 @@ describe("board positions", () => {
 	it("set the done date on a done column and clear it on leaving the done ones", async () => {
 		const { hub, a, moved, top } = await confirmedColumn();
 		const fixed = await addReport(hub, a.id);
-		changeReport(hub.db, report(hub, fixed), null, { status: "fixed" });
+		changeReport(hub.db, report(hub, fixed), null, { status: "fixed" }, { notify: false });
 
-		placeReport(hub.db, report(hub, moved), null, { status: "fixed", after: fixed });
+		placeReport(hub.db, report(hub, moved), null, { status: "fixed", after: fixed }, { notify: false });
 		expect(report(hub, moved).doneAt).toBeInstanceOf(Date);
 		expect(column(hub, a.id, "fixed")).toEqual([fixed, moved]);
-		placeReport(hub.db, report(hub, moved), null, { status: "confirmed", after: top });
+		placeReport(hub.db, report(hub, moved), null, { status: "confirmed", after: top }, { notify: false });
 		expect(report(hub, moved).doneAt).toBeNull();
 	});
 
 	it("only reorder a card given its own status, with no history entry", async () => {
 		const { hub, a, top, middle, bottom } = await confirmedColumn();
 
-		expect(placeReport(hub.db, report(hub, top), null, { status: "confirmed", after: bottom })).toBeUndefined();
-		expect(placeReport(hub.db, report(hub, middle), null, { after: null })).toBeUndefined();
+		expect(
+			placeReport(hub.db, report(hub, top), null, { status: "confirmed", after: bottom }, { notify: false }),
+		).toBeUndefined();
+		expect(placeReport(hub.db, report(hub, middle), null, { after: null }, { notify: false })).toBeUndefined();
 
 		expect(column(hub, a.id, "confirmed")).toEqual([middle, bottom, top]);
 		expect(activity(hub, top).map((entry) => entry.kind)).toEqual(["created", "status"]);
@@ -618,12 +651,16 @@ describe("board positions", () => {
 		createStatus(hub.db, b.id, { label: "Blocked", color: "red", isDone: false, isResolved: false });
 		const before = report(hub, moved);
 
-		expect(placeReport(hub.db, before, null, { status: "blocked", after: null })).toEqual({ unknown: "status" });
-		expect(placeReport(hub.db, before, null, { status: "blocked", after: 999 })).toEqual({ unknown: "status" });
+		expect(placeReport(hub.db, before, null, { status: "blocked", after: null }, { notify: false })).toEqual({
+			unknown: "status",
+		});
+		expect(placeReport(hub.db, before, null, { status: "blocked", after: 999 }, { notify: false })).toEqual({
+			unknown: "status",
+		});
 		for (const after of [stillNew, elsewhere, moved, 999]) {
-			expect(placeReport(hub.db, before, null, { status: "confirmed", after })).toBe("after");
+			expect(placeReport(hub.db, before, null, { status: "confirmed", after }, { notify: false })).toBe("after");
 		}
-		expect(placeReport(hub.db, before, null, { after: middle })).toBe("after");
+		expect(placeReport(hub.db, before, null, { after: middle }, { notify: false })).toBe("after");
 		expect(report(hub, moved)).toEqual(before);
 		expect(activity(hub, moved)).toHaveLength(1);
 	});

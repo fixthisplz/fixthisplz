@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, CSRF_HEADER, createApiClient } from "../../src/ui/api.js";
 import { fetchMe, guardTarget } from "../../src/ui/session.js";
 
-const ME = { user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" }, csrfToken: "token-1" };
+const ME = {
+	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" },
+	csrfToken: "token-1",
+	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+};
 
 describe("guardTarget", () => {
 	it.each([
@@ -35,6 +39,20 @@ describe("guardTarget", () => {
 
 	it.each([true, false])("leaves an invitation link open whether signed in or not (%s)", (signedIn) => {
 		expect(guardTarget("/invitations/abc", { setupNeeded: false, signedIn })).toBeNull();
+	});
+
+	it.each(["/forgot-password", "/sign-in/email"])(
+		"lets %s through signed out, and leaves it once signed in",
+		(path) => {
+			expect(guardTarget(path, { setupNeeded: false, signedIn: false })).toBeNull();
+			expect(guardTarget(path, { setupNeeded: false, signedIn: true })).toBe("/");
+		},
+	);
+
+	it.each(["/reset-password/abc", "/sign-in/link/abc"])("leaves %s open whether signed in or not", (path) => {
+		expect(guardTarget(path, { setupNeeded: false, signedIn: false })).toBeNull();
+		expect(guardTarget(path, { setupNeeded: false, signedIn: true })).toBeNull();
+		expect(guardTarget(path, { setupNeeded: true, signedIn: false })).toBe("/setup");
 	});
 
 	it("sends an invitation link to setup while the hub needs its first admin", () => {

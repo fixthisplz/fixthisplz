@@ -36,6 +36,8 @@ describe("projectPermissions", () => {
 			editSettings: true,
 			delete: true,
 			editTracker: true,
+			readNotifications: true,
+			editNotifications: true,
 		});
 	});
 
@@ -45,6 +47,8 @@ describe("projectPermissions", () => {
 			editSettings: true,
 			delete: false,
 			editTracker: false,
+			readNotifications: true,
+			editNotifications: true,
 		});
 	});
 
@@ -55,6 +59,8 @@ describe("projectPermissions", () => {
 			editSettings: false,
 			delete: false,
 			editTracker: false,
+			readNotifications: false,
+			editNotifications: false,
 		});
 	});
 
@@ -65,6 +71,16 @@ describe("projectPermissions", () => {
 			editSettings: false,
 			delete: false,
 			editTracker: false,
+			readNotifications: false,
+			editNotifications: false,
+		});
+	});
+
+	it("shows the notifications read-only to a member with notifications: read and reports: read", () => {
+		const rights: Rights = { reports: "read", settings: "none", notifications: "read" };
+		expect(projectPermissions(project(rights, false), "member")).toMatchObject({
+			readNotifications: true,
+			editNotifications: false,
 		});
 	});
 });
@@ -80,15 +96,35 @@ describe("projectTopics", () => {
 		]);
 	});
 
-	it("adds the statuses and priorities, last, for an admin", () => {
+	it("adds the notifications, then the statuses and priorities last, for an admin", () => {
 		expect(projectTopics(projectPermissions(project(ALL_WRITE), "admin"))).toEqual([
 			"general",
 			"widget",
 			"addresses",
 			"members",
+			"notifications",
 			"tracker",
 		]);
 	});
+
+	it.each([
+		["read", ["general", "notifications"]],
+		["write", ["general", "notifications"]],
+		["none", ["general"]],
+	] as const)("with notifications: %s and no settings, offers %j", (level, topics) => {
+		const rights: Rights = { reports: "read", settings: "none", notifications: level };
+		expect(projectTopics(projectPermissions(project(rights, false), "member"))).toEqual(topics);
+	});
+
+	it.each(["read", "write"] as const)(
+		"hides the notifications with notifications: %s but no reports right",
+		(level) => {
+			const rights: Rights = { reports: "none", settings: "none", notifications: level };
+			const can = projectPermissions(project(rights, false), "member");
+			expect(can).toMatchObject({ readNotifications: false, editNotifications: false });
+			expect(projectTopics(can)).toEqual(["general"]);
+		},
+	);
 
 	it("offers only General to someone whose answer carries no settings", () => {
 		const rights: Rights = { reports: "write", settings: "none", notifications: "none" };

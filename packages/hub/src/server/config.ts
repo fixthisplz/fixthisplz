@@ -13,6 +13,8 @@ export interface Config {
 	smtpFrom: string;
 	/** Read the client address from `X-Forwarded-For`. */
 	trustProxy: boolean;
+	/** Accept webhook URLs on `http` and on private or loopback addresses (development, end-to-end receivers). */
+	allowLocalWebhooks: boolean;
 }
 
 /** Thrown by `loadConfig()` with one line per invalid variable; never contains a variable's value. */
@@ -57,6 +59,7 @@ const environment = z.object({
 	SMTP_URL: optional(z.url({ protocol: /^smtps?$/, error: "must be an smtp:// or smtps:// URL" }).optional()),
 	SMTP_FROM: optional(z.string().optional()),
 	FIXTHISPLZ_TRUST_PROXY: optional(z.stringbool({ error: "must be true or false" }).default(false)),
+	FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS: optional(z.stringbool({ error: "must be true or false" }).default(false)),
 });
 
 const hints: Partial<Record<keyof z.input<typeof environment>, string>> = {
@@ -84,5 +87,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		smtpUrl: vars.SMTP_URL,
 		smtpFrom: vars.SMTP_FROM ?? `FixThisPlz <no-reply@${new URL(vars.FIXTHISPLZ_URL).hostname}>`,
 		trustProxy: vars.FIXTHISPLZ_TRUST_PROXY,
+		allowLocalWebhooks: vars.FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS,
 	};
 }

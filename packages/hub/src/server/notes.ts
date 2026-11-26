@@ -2,6 +2,7 @@ import { and, asc, eq, type SQL } from "drizzle-orm";
 import type { Assignee, ReportActivityEntry } from "../shared/reports.js";
 import type { HubDatabase } from "./db/database.js";
 import { noteMentions, reportActivity, user } from "./db/schema/index.js";
+import { queueMentions } from "./notify/events.js";
 import type { ReportRow } from "./reports.js";
 import { listProjectMembers } from "./team.js";
 
@@ -84,8 +85,8 @@ function writeMentions(db: HubDatabase, activityId: number, mentions: string[]):
 }
 
 /**
- * Adds an internal note to a report's history with the people it mentions, in one transaction. `"mentions"` when one
- * of them does not read the project's reports; nothing is written then.
+ * Adds an internal note to a report's history with the people it mentions, and queues their `note.mentioned` event,
+ * in one transaction. `"mentions"` when one of them does not read the project's reports; nothing is written then.
  */
 export function addReportNote(
 	db: HubDatabase,
@@ -101,6 +102,7 @@ export function addReportNote(
 			.returning({ id: reportActivity.id })
 			.get();
 		writeMentions(db, id, mentions);
+		queueMentions(db, row, userId, id, mentions);
 		return entryOf(db, id);
 	});
 }
@@ -116,7 +118,7 @@ export function findNote(db: HubDatabase, row: ReportRow, noteId: number): Activ
 
 /**
  * Replaces a note's body and mentions and dates the edit, in one transaction; `"mentions"` as for `addReportNote()`,
- * except that the people the note already mentions may stay mentioned.
+ * except that the people the note already mentions may stay mentioned. Only the people it newly mentions are notified.
  */
 export function editReportNote(
 	db: HubDatabase,
@@ -125,15 +127,25 @@ export function editReportNote(
 	{ body, mentions }: NoteContent,
 ): ReportActivityEntry | "mentions" {
 	return db.transaction(() => {
-		const kept = db
+		const already = db
 			.select({ userId: noteMentions.userId })
 			.from(noteMentions)
 			.where(eq(noteMentions.activityId, note.id))
 			.all()
 			.map((mention) => mention.userId);
-		if (!canMention(db, row.projectId, mentions, kept)) return "mentions";
+		if (!canMention(db, row.projectId, mentions, already)) return "mentions";
 		db.update(reportActivity).set({ body, editedAt: new Date() }).where(eq(reportActivity.id, note.id)).run();
 		writeMentions(db, note.id, mentions);
+		if (note.userId) {
+			const kept = new Set(already);
+			queueMentions(
+				db,
+				row,
+				note.userId,
+				note.id,
+				mentions.filter((id) => !kept.has(id)),
+			);
+		}
 		return entryOf(db, note.id);
 	});
 }

@@ -405,8 +405,11 @@ const refusedChange: Record<ChangeRefusal["unknown"], string> = {
  * (404) from whoever cannot read its project's reports, even with other rights there, so its id does not leak; a
  * reader who may not change it gets 403.
  */
+// What someone does through the API tells the team (spec §10); the worker is poked once it is committed.
+const NOTIFY = { notify: true };
+
 export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
-	const { db, config, reporterEmail } = deps;
+	const { db, config, reporterEmail, queue } = deps;
 
 	app.openapi(listRoute, (c) => {
 		const actor = actorOf(db, c.var.signedIn);
@@ -451,8 +454,9 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	app.openapi(patchRoute, (c) => {
 		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
-		const result = changeReport(db, opened.row, opened.actor.id, c.req.valid("json"));
+		const result = changeReport(db, opened.row, opened.actor.id, c.req.valid("json"), NOTIFY);
 		if ("unknown" in result) return fail(c, hubErrors.invalidRequest, refusedChange[result.unknown]);
+		queue.poke();
 		return c.json(describeReport(result.row, reporterEmail), 200);
 	});
 
@@ -466,11 +470,12 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	app.openapi(positionRoute, (c) => {
 		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
-		const result = placeReport(db, opened.row, opened.actor.id, c.req.valid("json"));
+		const result = placeReport(db, opened.row, opened.actor.id, c.req.valid("json"), NOTIFY);
 		if (result === "after") {
 			return fail(c, hubErrors.invalidRequest, "after: not another report of the target board column.");
 		}
 		if (result) return fail(c, hubErrors.invalidRequest, refusedChange[result.unknown]);
+		queue.poke();
 		return c.body(null, 204);
 	});
 
@@ -492,8 +497,9 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 				: body.action === "priority"
 					? { priority: body.value }
 					: { assigneeId: body.value };
-		const result = changeReports(db, rows, actor.id, changes);
+		const result = changeReports(db, rows, actor.id, changes, NOTIFY);
 		if ("unknown" in result) return fail(c, hubErrors.invalidRequest, refusedChange[result.unknown]);
+		queue.poke();
 		return c.body(null, 204);
 	});
 

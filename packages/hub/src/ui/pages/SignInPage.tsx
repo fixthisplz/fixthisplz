@@ -1,14 +1,27 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
+import { Link, useLocation } from "react-router";
 import type { Me } from "../../shared/account.js";
 import { api } from "../api.js";
+import { Done } from "../Done.js";
 import { FormAlert } from "../FormAlert.js";
 import { messages } from "../messages.js";
 import { PublicScreen } from "../PublicScreen.js";
-import { useSessionActions } from "../session.js";
+import { queryKeys } from "../query-client.js";
+import { LINK_REQUEST_PATHS, useSessionActions } from "../session.js";
+
+/** What `ResetPasswordPage` leaves in the location's state once the password changed. */
+export interface SignInState {
+	passwordReset?: boolean;
+}
 
 export function SignInPage() {
 	const { signedInAs } = useSessionActions();
+	const passwordReset = (useLocation().state as SignInState | null)?.passwordReset === true;
+	const options = useQuery({
+		queryKey: queryKeys.signInOptions,
+		queryFn: () => api.get<{ emailLinks: boolean }>("/sign-in/options"),
+	});
 	const signIn = useMutation({
 		mutationFn: (body: { email: string; password: string }) => api.post<Me>("/sign-in", body),
 		// The routing guard then leaves this page for the app.
@@ -24,6 +37,7 @@ export function SignInPage() {
 	return (
 		<PublicScreen title={messages.signIn.title}>
 			<form onSubmit={submit}>
+				<Done message={passwordReset ? messages.signIn.passwordReset : null} />
 				<FormAlert error={signIn.error} />
 				<label>
 					{messages.fields.email}
@@ -36,6 +50,12 @@ export function SignInPage() {
 				<button className="btn primary" type="submit" disabled={signIn.isPending}>
 					{signIn.isPending ? messages.signIn.pending : messages.signIn.submit}
 				</button>
+				{options.data?.emailLinks ? (
+					<p className="alt alt-links">
+						<Link to={LINK_REQUEST_PATHS.passwordReset}>{messages.signIn.forgot}</Link>
+						<Link to={LINK_REQUEST_PATHS.signInLink}>{messages.signIn.emailLink}</Link>
+					</p>
+				) : null}
 				<p className="alt">{messages.signIn.noAccount}</p>
 			</form>
 		</PublicScreen>

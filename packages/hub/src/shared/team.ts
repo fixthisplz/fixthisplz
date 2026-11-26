@@ -35,8 +35,11 @@ export const invitationSchema = z.object({
 
 export type Invitation = z.infer<typeof invitationSchema>;
 
-/** A created or resent invitation and its link, shown once: only a hash of its token is stored. */
-export const invitationLinkSchema = z.object({ invitation: invitationSchema, link: z.string() });
+/**
+ * A created or resent invitation and its link, shown once: only a hash of its token is stored. `emailed`: the link was
+ * also queued to the invited e-mail (with SMTP, spec §6.4).
+ */
+export const invitationLinkSchema = z.object({ invitation: invitationSchema, link: z.string(), emailed: z.boolean() });
 
 export type InvitationLink = z.infer<typeof invitationLinkSchema>;
 

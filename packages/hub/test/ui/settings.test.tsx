@@ -4,10 +4,15 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "../../src/shared/account.js";
+import { DEFAULT_GENERAL_SETTINGS } from "../../src/shared/settings-values.js";
 import { ApiError, api } from "../../src/ui/api.js";
 import { messages } from "../../src/ui/messages.js";
+import { EmailSettingsPage } from "../../src/ui/pages/EmailSettingsPage.js";
+import { GeneralSettingsPage } from "../../src/ui/pages/GeneralSettingsPage.js";
+import { JobsSettingsPage } from "../../src/ui/pages/JobsSettingsPage.js";
 import { PreferencesPage } from "../../src/ui/pages/PreferencesPage.js";
 import { TeamPage } from "../../src/ui/pages/TeamPage.js";
+import { WebhookSettingsPage } from "../../src/ui/pages/WebhookSettingsPage.js";
 import { queryKeys } from "../../src/ui/query-client.js";
 import { SettingsIndex } from "../../src/ui/SettingsScreen.js";
 import { Shell } from "../../src/ui/Shell.js";
@@ -21,11 +26,13 @@ const text = messages.preferences;
 const person = (role: "admin" | "member"): Me => ({
 	user: { id: "u1", name: "Ada", email: "ada@example.com", role },
 	csrfToken: "t",
+	hub: { name: "Acme bugs", notificationRefreshSeconds: 30 },
 });
 
 beforeEach(() => {
 	vi.mocked(api.get).mockImplementation(async (path: string) => {
 		if (path === "/me/preferences") return { closeReportOnClickOutside: false };
+		if (path === "/settings/general") return { ...DEFAULT_GENERAL_SETTINGS, hubName: "Acme bugs" };
 		return new Promise(() => {});
 	});
 });
@@ -45,6 +52,10 @@ function renderSettings(role: "admin" | "member", path: string) {
 				children: [
 					{ path: "settings", Component: SettingsIndex },
 					{ path: "settings/team", Component: TeamPage },
+					{ path: "settings/general", Component: GeneralSettingsPage },
+					{ path: "settings/email", Component: EmailSettingsPage },
+					{ path: "settings/webhooks", Component: WebhookSettingsPage },
+					{ path: "settings/jobs", Component: JobsSettingsPage },
 					{ path: "settings/preferences", Component: PreferencesPage },
 				],
 			},
@@ -56,7 +67,7 @@ function renderSettings(role: "admin" | "member", path: string) {
 			<RouterProvider router={router} />
 		</QueryClientProvider>,
 	);
-	return router;
+	return { router, client };
 }
 
 const sections = () =>
@@ -74,23 +85,99 @@ describe("Settings", () => {
 		expect(sections()).toEqual([text.title]);
 	});
 
-	it("gives an admin Team then Preferences", async () => {
+	it("gives an admin Team, General, E-mail, Webhooks, Jobs then Preferences", async () => {
 		renderSettings("admin", "/settings/preferences");
 		await option();
-		expect(sections()).toEqual([messages.team.title, text.title]);
+		expect(sections()).toEqual([
+			messages.team.title,
+			messages.generalSettings.title,
+			messages.settings.email.title,
+			messages.settings.webhooks.title,
+			messages.settings.jobs.title,
+			text.title,
+		]);
+	});
+
+	it("shows the hub's name at the top of the rail", async () => {
+		renderSettings("member", "/settings/preferences");
+		const brand = screen.getByRole("link", { name: "Acme bugs" });
+		expect(brand.textContent).toBe("Acme bugs");
 	});
 
 	it("opens on Team for an admin and on Preferences for a member", async () => {
-		const admin = renderSettings("admin", "/settings");
+		const { router: admin } = renderSettings("admin", "/settings");
 		await waitFor(() => expect(admin.state.location.pathname).toBe("/settings/team"));
 		cleanup();
-		const member = renderSettings("member", "/settings");
+		const { router: member } = renderSettings("member", "/settings");
 		await waitFor(() => expect(member.state.location.pathname).toBe("/settings/preferences"));
 	});
 
-	it("sends a member opening Team to Preferences", async () => {
-		const router = renderSettings("member", "/settings/team");
-		await waitFor(() => expect(router.state.location.pathname).toBe("/settings/preferences"));
+	it.each(["/settings/team", "/settings/general", "/settings/email", "/settings/webhooks", "/settings/jobs"])(
+		"sends a member opening %s to Preferences",
+		async (path) => {
+			const { router } = renderSettings("member", path);
+			await waitFor(() => expect(router.state.location.pathname).toBe("/settings/preferences"));
+		},
+	);
+});
+
+describe("GeneralSettingsPage", () => {
+	const general = messages.generalSettings;
+	const nameField = () =>
+		screen.findByRole("textbox", { name: new RegExp(`^${general.hubName}`) }) as Promise<HTMLInputElement>;
+
+	it("shows the stored name and saves a new one, the rail following", async () => {
+		vi.mocked(api.patch).mockResolvedValue({ ...DEFAULT_GENERAL_SETTINGS, hubName: "Shop team" });
+		const { client } = renderSettings("admin", "/settings/general");
+		const field = await nameField();
+		await waitFor(() => expect(field.value).toBe("Acme bugs"));
+
+		fireEvent.change(field, { target: { value: "Shop team" } });
+		fireEvent.click(screen.getByRole("button", { name: general.save }));
+
+		await screen.findByText(general.saved);
+		expect(api.patch).toHaveBeenCalledWith("/settings/general", { hubName: "Shop team" });
+		expect(client.getQueryData<Me>(queryKeys.me)?.hub.name).toBe("Shop team");
+		expect(screen.getByRole("link", { name: "Shop team" })).not.toBeNull();
+	});
+
+	it("saves the bell's refresh interval and keeps its notifications forever, the bell following", async () => {
+		const answer = { ...DEFAULT_GENERAL_SETTINGS, notificationRefreshSeconds: 60, notificationRetentionDays: null };
+		vi.mocked(api.patch).mockResolvedValue(answer);
+		const { client } = renderSettings("admin", "/settings/general");
+		const refresh = (await screen.findByRole("spinbutton", {
+			name: new RegExp(`^${general.fields.notificationRefreshSeconds.label}`),
+		})) as HTMLInputElement;
+		expect(refresh.value).toBe("30");
+		expect(screen.getByText("10-600 seconds · default 30 seconds")).not.toBeNull();
+
+		fireEvent.change(refresh, { target: { value: "60" } });
+		fireEvent.click(
+			screen.getByRole("checkbox", {
+				name: messages.deliverySettings.keepForeverOf(general.fields.notificationRetentionDays.label),
+			}),
+		);
+		fireEvent.click(screen.getByRole("button", { name: general.save }));
+
+		await screen.findByText(general.saved);
+		expect(api.patch).toHaveBeenCalledWith("/settings/general", {
+			notificationRefreshSeconds: 60,
+			notificationRetentionDays: null,
+		});
+		expect(client.getQueryData<Me>(queryKeys.me)?.hub.notificationRefreshSeconds).toBe(60);
+	});
+
+	it("says why when the hub refuses", async () => {
+		vi.mocked(api.patch).mockRejectedValue(new ApiError(400, "hub_invalid_request", "hubName: too long"));
+		renderSettings("admin", "/settings/general");
+		const field = await nameField();
+		await waitFor(() => expect(field.value).toBe("Acme bugs"));
+
+		fireEvent.change(field, { target: { value: "Shop team" } });
+		fireEvent.click(screen.getByRole("button", { name: general.save }));
+
+		await waitFor(() => expect(screen.getByRole("alert").textContent).not.toBe(""));
+		expect(screen.queryByText(general.saved)).toBeNull();
 	});
 });
 
@@ -133,5 +220,37 @@ describe("PreferencesPage", () => {
 		fireEvent.click(box);
 		await waitFor(() => expect(box.checked).toBe(false));
 		expect(screen.getByRole("alert").textContent).toBe(messages.errors.hub_csrf_invalid);
+	});
+});
+
+describe("TeamPage invitation links", () => {
+	const invitation = {
+		id: 7,
+		email: "nora@example.com",
+		role: "admin" as const,
+		access: null,
+		invitedBy: "Ada",
+		createdAt: new Date().toISOString(),
+		expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+	};
+
+	it.each([
+		[true, messages.team.linkEmailed("nora@example.com")],
+		[false, messages.team.linkIntro("nora@example.com")],
+	])("with emailed %s, says so and still offers the link to copy", async (emailed, intro) => {
+		vi.mocked(api.get).mockImplementation(async (path: string) => {
+			if (path === "/users") return { users: [] };
+			if (path === "/invitations") return { invitations: [invitation] };
+			if (path === "/projects") return { projects: [] };
+			return new Promise(() => {});
+		});
+		vi.mocked(api.post).mockResolvedValue({ invitation, link: "https://bugs.example.com/invitations/tok", emailed });
+		renderSettings("admin", "/settings/team");
+
+		fireEvent.click(await screen.findByRole("button", { name: messages.team.resendLabel("nora@example.com") }));
+
+		const dialog = await screen.findByRole("dialog", { name: messages.team.linkTitle });
+		expect(within(dialog).getByText(intro)).not.toBeNull();
+		expect(within(dialog).getByRole("button", { name: messages.team.copyLink })).not.toBeNull();
 	});
 });

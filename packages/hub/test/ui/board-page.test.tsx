@@ -70,7 +70,11 @@ const report = (id: number, projectId: number, status: string, extra: Partial<Re
 	assignee: null,
 	...extra,
 });
-const ME: Me = { user: { id: "u1", name: "Ada", email: "ada@example.com", role: "member" }, csrfToken: "t" };
+const ME: Me = {
+	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "member" },
+	csrfToken: "t",
+	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+};
 
 /** The hub's reports, which PATCH changes, so that reading a column again gives what the hub holds. */
 let stored: ReportSummary[] = [];

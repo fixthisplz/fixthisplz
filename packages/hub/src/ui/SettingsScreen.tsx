@@ -5,10 +5,14 @@ import { Screen } from "./Screen.js";
 import { SectionsLayout } from "./SectionsLayout.js";
 import { useMe } from "./session.js";
 
-// The mockup's settings: the hub-wide ones for admins (notifications, retention and e-mail join as their steps land),
-// then each person's own. Each project's statuses and priorities are a topic of its own page.
+// Spec §9: the hub-wide sections for admins, each one subject with one Save, then each person's own. Each project's
+// statuses and priorities are a topic of its own page.
 const sections = [
 	{ to: "/settings/team", label: messages.team.title, adminOnly: true },
+	{ to: "/settings/general", label: messages.generalSettings.title, adminOnly: true },
+	{ to: "/settings/email", label: messages.settings.email.title, adminOnly: true },
+	{ to: "/settings/webhooks", label: messages.settings.webhooks.title, adminOnly: true },
+	{ to: "/settings/jobs", label: messages.settings.jobs.title, adminOnly: true },
 	{ to: "/settings/preferences", label: messages.preferences.title, adminOnly: false },
 ];
 
@@ -30,6 +34,23 @@ export function SettingsScreen({ pageTitle, children }: { pageTitle: string; chi
 				{children}
 			</SectionsLayout>
 		</Screen>
+	);
+}
+
+/**
+ * A hub-wide section for admins (a member is sent to Preferences): the Settings screen with the section's `h2`, its
+ * intro, then its content.
+ */
+export function AdminSettingsPane({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
+	if (useMe().user.role !== "admin") return <Navigate to="/settings/preferences" replace />;
+	return (
+		<SettingsScreen pageTitle={title}>
+			<div className="pane-head">
+				<h2>{title}</h2>
+			</div>
+			<p className="pane-intro">{intro}</p>
+			{children}
+		</SettingsScreen>
 	);
 }
 

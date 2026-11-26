@@ -138,7 +138,11 @@ const ACTIVITY: ReportActivityEntry[] = [
 	},
 ];
 
-const ME: Me = { user: { id: "u1", name: "David", email: "david@example.com", role: "member" }, csrfToken: "t" };
+const ME: Me = {
+	user: { id: "u1", name: "David", email: "david@example.com", role: "member" },
+	csrfToken: "t",
+	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+};
 const MENTIONABLE = [...ASSIGNEES, { id: "u3", name: "Iris" }];
 
 function renderPane({

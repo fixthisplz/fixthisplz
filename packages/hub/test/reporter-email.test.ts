@@ -12,6 +12,12 @@ describe("reporterEmailCrypto", () => {
 		expect(crypto.decrypt(crypto.encrypt(EMAIL))).toBe(EMAIL);
 	});
 
+	it("still opens an address stored by an earlier version of the hub", () => {
+		const stored = "v1.fximHGZmRGKZKCp2BbDz6E7VDdqia5D0UTxpUgNXmKf6zJ96IcRaiYpQpSzboFbMVHZGJw";
+
+		expect(reporterEmailCrypto(Buffer.alloc(32, 7)).decrypt(stored)).toBe(EMAIL);
+	});
+
 	it("never stores the address in clear and starts with its format version", () => {
 		const stored = crypto.encrypt(EMAIL);
 

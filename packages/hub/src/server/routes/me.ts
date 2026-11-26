@@ -9,16 +9,21 @@ import {
 	sessionInfoSchema,
 } from "../../shared/account.js";
 import { hubErrors } from "../../shared/errors.js";
+import { notificationPrefsSchema, notificationPrefsUpdateSchema } from "../../shared/notifications.js";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "../../shared/passwords.js";
 import type { RouteDeps } from "../app.js";
 import { session, user } from "../db/schema/index.js";
+import { actorOf } from "../http/actor.js";
 import { csrfTokenFor } from "../http/browser-writes.js";
-import type { HubEnv } from "../http/env.js";
+import type { HubEnv, SignedIn } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
+import { enqueue } from "../jobs/queue.js";
+import { readNotificationPrefs, replaceNotificationPrefs } from "../notification-prefs.js";
 import { changePreferences, readPreferences } from "../preferences.js";
+import { readGeneralSettings } from "../settings.js";
 
-/** The `Me` answer for a user and the session they use now. */
+/** The `Me` answer for a user and the session they use now, with the hub's name and the bell's refresh interval. */
 export function describeMe({ db, csrfKey }: RouteDeps, userId: string, sessionToken: string): Me {
 	const row = db
 		.select({ id: user.id, name: user.name, email: user.email, role: user.role })
@@ -26,7 +31,12 @@ export function describeMe({ db, csrfKey }: RouteDeps, userId: string, sessionTo
 		.where(eq(user.id, userId))
 		.get();
 	if (!row) throw new Error("The session's user does not exist");
-	return { user: row, csrfToken: csrfTokenFor(csrfKey, sessionToken) };
+	const { hubName, notificationRefreshSeconds } = readGeneralSettings(db);
+	return {
+		user: row,
+		csrfToken: csrfTokenFor(csrfKey, sessionToken),
+		hub: { name: hubName, notificationRefreshSeconds },
+	};
 }
 
 /** A password field, with Better Auth's bounds. */
@@ -94,12 +104,67 @@ const patchPreferences = createRoute({
 	responses: { 200: preferencesResponse, 400: invalid, 401: signedOut, 403: refusedWrite },
 });
 
+const notificationsResponse = {
+	description: "One's choices in the hub and by e-mail, and whether e-mails are on",
+	content: { "application/json": { schema: notificationPrefsSchema } },
+};
+
+const getNotifications = createRoute({
+	method: "get",
+	path: "/api/v1/me/notifications",
+	tags: ["Me"],
+	summary:
+		"What one is told of, in the hub and by e-mail: new reports, assigned reports, mentions, status changes of one's reports",
+	description:
+		"Lists the projects whose reports one reads with their own choice for new reports; `hub` or `email` null follows the hub-wide choice.",
+	middleware: [requireSignedIn] as const,
+	responses: { 200: notificationsResponse, 401: signedOut },
+});
+
+const putNotifications = createRoute({
+	method: "put",
+	path: "/api/v1/me/notifications",
+	tags: ["Me"],
+	summary: "Replace one's notification choices",
+	description: "Projects left out, or given `null` on a channel, follow the hub-wide choice for new reports there.",
+	middleware: [requireSignedIn] as const,
+	request: {
+		body: {
+			content: {
+				"application/json": {
+					schema: notificationPrefsUpdateSchema.meta({
+						example: {
+							choices: {
+								newReports: { hub: true, email: false },
+								assigned: { hub: true, email: true },
+								mentioned: { hub: true, email: true },
+								statusChanged: { hub: true, email: false },
+							},
+							projects: [{ projectId: 3, hub: null, email: true }],
+						},
+					}),
+				},
+			},
+			required: true,
+		},
+	},
+	responses: {
+		200: notificationsResponse,
+		400: errorResponse(
+			"Invalid body, or a project whose reports one does not read, whether it exists or not (`hub_invalid_request`)",
+		),
+		401: signedOut,
+		403: refusedWrite,
+	},
+});
+
 const changePassword = createRoute({
 	method: "post",
 	path: "/api/v1/me/password",
 	tags: ["Me"],
 	summary: "Change one's password; every other session ends",
-	description: "Answers the new session of this browser, with its new CSRF token.",
+	description:
+		"Answers the new session of this browser, with its new CSRF token. With SMTP, the account's owner is told by e-mail.",
 	middleware: [requireSignedIn] as const,
 	request: {
 		body: {
@@ -152,9 +217,12 @@ const revokeSession = createRoute({
 	},
 });
 
-/** The profile API (spec §6.3, §7.2): every user manages their own name, password, sessions and dashboard options. */
+/**
+ * The profile API (spec §6.3, §7.2): every user manages their own name, password, sessions, notification choices and
+ * dashboard options.
+ */
 export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
-	const { db, auth } = deps;
+	const { db, auth, mailers, queue } = deps;
 
 	app.openapi(getMe, (c) => {
 		const { user: me, session: current } = c.var.signedIn;
@@ -174,6 +242,20 @@ export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(patchPreferences, (c) => c.json(changePreferences(db, c.var.signedIn.user.id, c.req.valid("json")), 200));
 
+	const notificationsOf = (signedIn: SignedIn) => ({
+		emailEnabled: mailers.current() !== undefined,
+		...readNotificationPrefs(db, actorOf(db, signedIn)),
+	});
+
+	app.openapi(getNotifications, (c) => c.json(notificationsOf(c.var.signedIn), 200));
+
+	app.openapi(putNotifications, (c) => {
+		const refused = replaceNotificationPrefs(db, actorOf(db, c.var.signedIn), c.req.valid("json"));
+		if (refused)
+			return fail(c, hubErrors.invalidRequest, "projects: one does not exist, or its reports are not yours to read.");
+		return c.json(notificationsOf(c.var.signedIn), 200);
+	});
+
 	app.openapi(changePassword, async (c) => {
 		const { currentPassword, newPassword } = c.req.valid("json");
 		try {
@@ -183,6 +265,11 @@ export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 				returnHeaders: true,
 			});
 			for (const cookie of headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
+			if (mailers.current()) {
+				const userId = response.user.id;
+				db.transaction((tx) => enqueue(tx, { kind: "email.send", payload: { template: "passwordChanged", userId } }));
+				queue.poke();
+			}
 			// With revokeOtherSessions, Better Auth always answers the new session's token.
 			return c.json(describeMe(deps, response.user.id, response.token as string), 200);
 		} catch (error) {

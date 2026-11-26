@@ -49,8 +49,9 @@ export function createApiClient(fetchFn: typeof fetch = fetch, base = API_BASE):
 		});
 
 		if (!response.ok) throw await toApiError(response);
-		if (response.status === 204) return undefined as T;
-		return (await response.json()) as T;
+		// 204, and a 202 that only says the request was taken (an e-mailed link), carry no body.
+		const text = await response.text();
+		return (text ? JSON.parse(text) : undefined) as T;
 	}
 
 	return {

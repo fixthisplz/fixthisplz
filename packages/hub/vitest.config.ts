@@ -1,4 +1,4 @@
-import { defineProject } from "vitest/config";
+import { configDefaults, defineProject } from "vitest/config";
 
 export default defineProject({
 	// The schema package's source, so the tests do not need its build.
@@ -7,5 +7,6 @@ export default defineProject({
 			{ find: /^@fixthisplz\/schema$/, replacement: new URL("../schema/src/index.ts", import.meta.url).pathname },
 		],
 	},
-	test: { name: "hub", environment: "node" },
+	// e2e/ holds the Playwright tests (playwright.config.ts).
+	test: { name: "hub", environment: "node", exclude: [...configDefaults.exclude, "e2e/**"] },
 });

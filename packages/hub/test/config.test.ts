@@ -27,6 +27,7 @@ describe("loadConfig", () => {
 			smtpUrl: undefined,
 			smtpFrom: "FixThisPlz <no-reply@bugs.example.com>",
 			trustProxy: false,
+			allowLocalWebhooks: false,
 		});
 	});
 
@@ -39,6 +40,7 @@ describe("loadConfig", () => {
 			SMTP_URL: "smtps://user:pass@mail.example.com:465",
 			SMTP_FROM: "Bugs <bugs@example.com>",
 			FIXTHISPLZ_TRUST_PROXY: "true",
+			FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS: "true",
 		});
 
 		expect(config).toMatchObject({
@@ -48,6 +50,7 @@ describe("loadConfig", () => {
 			smtpUrl: "smtps://user:pass@mail.example.com:465",
 			smtpFrom: "Bugs <bugs@example.com>",
 			trustProxy: true,
+			allowLocalWebhooks: true,
 		});
 	});
 
@@ -89,6 +92,7 @@ describe("loadConfig", () => {
 		["PORT", "http"],
 		["PORT", "70000"],
 		["FIXTHISPLZ_TRUST_PROXY", "maybe"],
+		["FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS", "yes please"],
 	])("refuses %s=%s", (name, value) => {
 		const error = errorOf({ ...required, [name]: value });
 

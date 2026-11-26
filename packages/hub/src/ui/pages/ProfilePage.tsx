@@ -12,14 +12,16 @@ import { queryKeys } from "../query-client.js";
 import { Screen } from "../Screen.js";
 import { SectionsLayout } from "../SectionsLayout.js";
 import { useMe, useSessionActions } from "../session.js";
+import { NotificationsTopic } from "./profile/NotificationsTopic.js";
 
 const text = messages.profile;
 
-// Spec §9, one route each under `/profile/`; two-factor, notifications and API keys join as their steps land.
+// Spec §9, one route each under `/profile/`; two-factor and API keys join as their steps land.
 const topics = [
 	{ path: "account", label: text.topics.account, Pane: AccountTopic },
 	{ path: "password", label: text.topics.password, Pane: PasswordTopic },
 	{ path: "sessions", label: text.topics.sessions, Pane: SessionsTopic },
+	{ path: "notifications", label: text.topics.notifications, Pane: NotificationsTopic },
 ] as const;
 const links = topics.map(({ path, label }) => ({ to: `/profile/${path}`, label }));
 

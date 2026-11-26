@@ -410,11 +410,14 @@ function RemoveDialog({
 	);
 }
 
-/** The invitation link, shown once after creating or resending: the hub keeps only a hash of its token. */
+/**
+ * The invitation link, shown once after creating or resending: the hub keeps only a hash of its token. With SMTP the
+ * hub also e-mailed it, which the dialog says; the link stays, in case the e-mail is lost (spec §6.4).
+ */
 function LinkDialog({ answer, onClose }: { answer: InvitationLink; onClose: () => void }) {
 	return (
 		<Dialog title={text.linkTitle} onClose={onClose}>
-			<p>{text.linkIntro(answer.invitation.email)}</p>
+			<p>{answer.emailed ? text.linkEmailed(answer.invitation.email) : text.linkIntro(answer.invitation.email)}</p>
 			<div className="key">
 				<span className="mono">
 					<span className="sr">{text.linkLabel}: </span>

@@ -6,6 +6,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import type { HubDatabase } from "../db/database.js";
 import { priorities, reportActivity, reports } from "../db/schema/index.js";
 import { describeError, type Log } from "../log.js";
+import { queueReportCreated } from "../notify/events.js";
 import type { ReporterEmailCrypto } from "../reporter-email.js";
 import { topOfColumn } from "../reports.js";
 import { SCREENSHOTS_FOLDER, screenshotPath } from "../screenshots.js";
@@ -30,7 +31,8 @@ export type StoredReport = { id: number; number: string };
  * Stores a checked submission as a `new` report of the project (spec §5.1), with the project's default priority, at
  * the top of its board column. The screenshot is written under a
  * temporary name first, then takes the report's id once the row is committed, so no row ever names a missing file
- * and a failed insert leaves no file. The number, the row and its `created` activity are written in one transaction.
+ * and a failed insert leaves no file. The number, the row, its `created` activity and its `report.created` event are
+ * written in one transaction.
  * A screenshot that cannot be written or renamed answers `fixthisplz_store_failed`, a row that cannot be inserted
  * `fixthisplz_save_failed`, as in the plugin; both are logged without the report's content.
  */
@@ -119,10 +121,10 @@ function insertReport({ db, reporterEmail }: StoreDeps, projectId: number, submi
 				priority: priority?.key ?? "",
 				boardPosition: topOfColumn(db, projectId, "new"),
 			})
-			.returning({ id: reports.id, number: reports.number })
+			.returning()
 			.get();
-		// Step 5 queues the `report.created` e-mails and webhooks here, in the same transaction.
 		tx.insert(reportActivity).values({ reportId: row.id, kind: "created" }).run();
-		return row;
+		queueReportCreated(db, row);
+		return { id: row.id, number: row.number };
 	});
 }

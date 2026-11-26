@@ -166,7 +166,10 @@ export function publicReportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): v
 				contentLength: c.req.header("content-length"),
 				body: c.req.raw.body,
 			});
-			return "refusal" in outcome ? refuse(c, outcome.refusal) : c.json(outcome.success, 201);
+			if ("refusal" in outcome) return refuse(c, outcome.refusal);
+			// Its `report.created` event is queued: the worker runs it now rather than at its next poll.
+			deps.queue.poke();
+			return c.json(outcome.success, 201);
 		} catch (error) {
 			log({ level: "error", message: "report not stored", error: describeError(error) });
 			return refuse(c, { error: errorCodes.saveFailed, message: "saveFailed" });

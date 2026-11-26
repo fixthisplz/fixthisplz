@@ -38,7 +38,7 @@ const json = <T extends z.ZodType>(schema: T, description: string) => ({
 });
 const linkResponse = json(
 	invitationLinkSchema,
-	"The invitation and its link, valid 7 days; shown this once, since the hub keeps only a hash of it",
+	"The invitation and its link, valid 7 days; shown this once, since the hub keeps only a hash of it. `emailed`: also sent to the invited e-mail (SMTP on)",
 );
 const signedOut = errorResponse("Not signed in (`hub_unauthenticated`)");
 const invalid = errorResponse("Invalid request (`hub_invalid_request`)");
@@ -152,13 +152,16 @@ function refuse(c: Context, refusal: InvitationRefusal) {
 
 /** Invitations (spec §6.4): admins invite, resend and cancel; the invited person opens and accepts the link. */
 export function invitationRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
-	const { db, auth, config } = deps;
+	const { db, auth, config, queue } = deps;
+	// The sealer of the invitation e-mails' jobs, only while e-mail is on: without a mail server none is queued.
+	const emailWith = () => (deps.mailers.current() ? deps.jobSealer : undefined);
 	const admin = (signedIn: SignedIn) => isAdmin(actorOf(db, signedIn));
 	const onlyAdmins = (c: Context) => fail(c, hubErrors.forbidden, "Only an admin manages the team.");
-	const answerLink = (id: number, token: string) => {
+	const answerLink = (id: number, token: string, emailed: boolean) => {
 		const entry = findOpenInvitation(db, id);
 		if (!entry) throw new Error("The invitation just written is not open");
-		return { invitation: describeInvitation(entry), link: invitationLink(config.url, token) };
+		queue.poke();
+		return { invitation: describeInvitation(entry), link: invitationLink(config.url, token), emailed };
 	};
 
 	// Registered before `/invitations/{id}/…`, so a token such as "resend" never reaches those routes.
@@ -192,21 +195,23 @@ export function invitationRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): voi
 
 	app.openapi(createInvitationRoute, (c) => {
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
-		const created = createInvitation(db, c.var.signedIn.user.id, c.req.valid("json"));
+		const sealer = emailWith();
+		const created = createInvitation(db, c.var.signedIn.user.id, c.req.valid("json"), sealer);
 		if (created === "unknown_project") return fail(c, hubErrors.invalidRequest, "A chosen project does not exist.");
 		if (created === "email_taken") return fail(c, hubErrors.emailTaken, "An account with this e-mail exists already.");
 		if (created === "invitation_exists") {
 			return fail(c, hubErrors.invitationExists, "This e-mail has an open invitation: resend or cancel it.");
 		}
-		return c.json(answerLink(created.id, created.token), 201);
+		return c.json(answerLink(created.id, created.token, sealer !== undefined), 201);
 	});
 
 	app.openapi(resendRoute, (c) => {
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
 		const { id } = c.req.valid("param");
-		const token = resendInvitation(db, id);
+		const sealer = emailWith();
+		const token = resendInvitation(db, id, sealer);
 		if (!token) return fail(c, hubErrors.notFound, "No such open invitation.");
-		return c.json(answerLink(id, token), 200);
+		return c.json(answerLink(id, token, sealer !== undefined), 200);
 	});
 
 	app.openapi(cancelRoute, (c) => {

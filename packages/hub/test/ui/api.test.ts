@@ -86,6 +86,12 @@ describe("createApiClient", () => {
 		await expect(api.delete("/reports/4")).resolves.toBeUndefined();
 	});
 
+	it("returns undefined for a 202 Accepted without a body", async () => {
+		const api = createApiClient(vi.fn(async () => new Response(null, { status: 202 })));
+
+		await expect(api.post("/password/forgot", { email: "ada@example.com" })).resolves.toBeUndefined();
+	});
+
 	it("maps a { code, message } error body to an ApiError", async () => {
 		const api = createApiClient(
 			vi.fn(async () => json({ code: "hub_forbidden", message: "You cannot change this report." }, { status: 403 })),

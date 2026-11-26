@@ -3,8 +3,10 @@ import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
 import type { MemberAccess } from "../../shared/access.js";
 import type { Invitation, NewInvitation } from "../../shared/team.js";
 import { replaceMemberAccess } from "../access.js";
+import type { Sealer } from "../crypto.js";
 import type { HubDatabase } from "../db/database.js";
 import { invitations, user } from "../db/schema/index.js";
+import { enqueue } from "../jobs/queue.js";
 import { missingProjects } from "../projects.js";
 import { hashPassword, insertAccount } from "./accounts.js";
 import type { HubAuth } from "./auth.js";
@@ -26,7 +28,7 @@ export function hashInvitationToken(token: string): string {
 	return createHash("sha256").update(token).digest("base64url");
 }
 
-/** The dashboard's page for an invitation token: the link shown once to the admin (sent by e-mail in step 5). */
+/** The dashboard's page for an invitation token: the link shown once to the admin, and e-mailed with SMTP. */
 export function invitationLink(hubUrl: string, token: string): string {
 	return `${hubUrl}/invitations/${token}`;
 }
@@ -38,6 +40,17 @@ function newToken(): { token: string; tokenHash: string } {
 }
 
 const expiry = () => new Date(Date.now() + INVITATION_LIFETIME_MS);
+
+/** Drizzle's transaction, or the database itself. */
+type Writer = Pick<HubDatabase, "insert">;
+
+// The invitation e-mail, queued in the transaction that made the token; the token is sealed while the job waits.
+function queueInvitationEmail(tx: Writer, invitationId: number, token: string, jobSealer: Sealer): void {
+	enqueue(tx, {
+		kind: "email.send",
+		payload: { template: "invitation", invitationId, sealedToken: jobSealer.seal(token) },
+	});
+}
 const isOpen = () => and(isNull(invitations.acceptedAt), isNull(invitations.cancelledAt));
 
 function entries(db: HubDatabase, where: SQL | undefined) {
@@ -54,24 +67,26 @@ const emailTaken = (db: HubDatabase, email: string) =>
 /**
  * Creates an invitation valid `INVITATION_LIFETIME_MS` and answers its token, which is stored only as a hash.
  * Refused for the e-mail of an existing account, of another open invitation, or when a chosen
- * project does not exist.
+ * project does not exist. With `jobSealer` (e-mails on), its e-mail is queued in the same transaction.
  */
 export function createInvitation(
 	db: HubDatabase,
 	invitedBy: string,
 	invite: NewInvitation,
+	jobSealer: Sealer | undefined,
 ): { id: number; token: string } | "email_taken" | "invitation_exists" | "unknown_project" {
 	const access = invite.role === "member" ? invite.access : null;
 	if (access && missingProjects(db, access).length > 0) return "unknown_project";
 	const { token, tokenHash } = newToken();
-	return db.transaction(() => {
+	return db.transaction((tx) => {
 		if (emailTaken(db, invite.email)) return "email_taken";
 		if (entries(db, and(eq(invitations.email, invite.email), isOpen())).get()) return "invitation_exists";
-		const { id } = db
+		const { id } = tx
 			.insert(invitations)
 			.values({ email: invite.email, role: invite.role, access, tokenHash, invitedBy, expiresAt: expiry() })
 			.returning({ id: invitations.id })
 			.get();
+		if (jobSealer) queueInvitationEmail(tx, id, token, jobSealer);
 		return { id, token };
 	});
 }
@@ -97,15 +112,23 @@ export function openInvitation(db: HubDatabase, token: string): InvitationEntry 
 	return entry;
 }
 
-/** Gives an open invitation a new token and a new expiry: the previous link stops working. Undefined when not open. */
-export function resendInvitation(db: HubDatabase, id: number): string | undefined {
+/**
+ * Gives an open invitation a new token and a new expiry: the previous link stops working. Undefined when not open.
+ * With `jobSealer` (e-mails on), the new link is e-mailed (queued in the same transaction); an e-mail of the old link
+ * still waiting is skipped when its turn comes.
+ */
+export function resendInvitation(db: HubDatabase, id: number, jobSealer: Sealer | undefined): string | undefined {
 	const { token, tokenHash } = newToken();
-	const { changes } = db
-		.update(invitations)
-		.set({ tokenHash, expiresAt: expiry() })
-		.where(and(eq(invitations.id, id), isOpen()))
-		.run();
-	return changes === 1 ? token : undefined;
+	return db.transaction((tx) => {
+		const { changes } = tx
+			.update(invitations)
+			.set({ tokenHash, expiresAt: expiry() })
+			.where(and(eq(invitations.id, id), isOpen()))
+			.run();
+		if (changes !== 1) return undefined;
+		if (jobSealer) queueInvitationEmail(tx, id, token, jobSealer);
+		return token;
+	});
 }
 
 /** Cancels an open invitation; false when it is not open. Its e-mail can be invited again. */

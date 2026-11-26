@@ -1,10 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me } from "../shared/account.js";
+import { EMAILED_LINK_PATHS } from "../shared/email-links.js";
 import { type ApiClient, ApiError, api } from "./api.js";
 import { forgetSignedInUser, queryKeys } from "./query-client.js";
 
 /** Where the invitation links lead: `invitationLink()` on the server builds `<FIXTHISPLZ_URL>/invitations/<token>`. */
 export const INVITATION_PATH = "/invitations/";
+
+/** The pages that e-mail a link (spec §6.2), public like the sign-in page. */
+export const LINK_REQUEST_PATHS = { passwordReset: "/forgot-password", signInLink: "/sign-in/email" } as const;
 
 /** What the routing guard knows about the visitor. */
 export interface GuardState {
@@ -16,13 +20,15 @@ export interface GuardState {
 /**
  * Where a visitor of `pathname` must go instead, or `null` to stay: everything leads to `/setup` while the hub needs
  * its first admin, to `/sign-in` when signed out, and the public pages lead to `/` once signed in. An invitation link
- * stays open either way: accepting it signs in as the invited person.
+ * and an e-mailed link stay open either way: using one signs in, or changes the password, of the person it was for.
  */
 export function guardTarget(pathname: string, { setupNeeded, signedIn }: GuardState): string | null {
 	if (setupNeeded) return pathname === "/setup" ? null : "/setup";
-	if (pathname.startsWith(INVITATION_PATH)) return null;
+	if ([INVITATION_PATH, ...Object.values(EMAILED_LINK_PATHS)].some((path) => pathname.startsWith(path))) return null;
 	if (pathname === "/setup") return signedIn ? "/" : "/sign-in";
-	if (pathname === "/sign-in") return signedIn ? "/" : null;
+	if (pathname === "/sign-in" || Object.values(LINK_REQUEST_PATHS).some((path) => path === pathname)) {
+		return signedIn ? "/" : null;
+	}
 	return signedIn ? null : "/sign-in";
 }
 

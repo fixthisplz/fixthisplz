@@ -19,6 +19,7 @@ describe("POST /api/v1/sign-in", () => {
 		expect(await response.json()).toEqual({
 			user: { id: expect.any(String), name: ADMIN.name, email: ADMIN.email, role: "admin" },
 			csrfToken: expect.any(String),
+			hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
 		});
 	});
 
@@ -41,7 +42,7 @@ describe("POST /api/v1/sign-in", () => {
 
 		const body = await (await signIn(app, ADMIN.password)).json();
 
-		expect(Object.keys(body).sort()).toEqual(["csrfToken", "user"]);
+		expect(Object.keys(body).sort()).toEqual(["csrfToken", "hub", "user"]);
 	});
 
 	it("refuses a wrong password with the same answer as an unknown e-mail", async () => {

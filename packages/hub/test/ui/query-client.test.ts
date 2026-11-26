@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../../src/ui/api.js";
 import { createQueryClient, queryKeys, shouldRetry } from "../../src/ui/query-client.js";
 
-const ME = { user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" }, csrfToken: "token-1" };
+const ME = {
+	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" },
+	csrfToken: "token-1",
+	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+};
 const expired = () => Promise.reject(new ApiError(401, "hub_unauthenticated", "Sign in first."));
 
 describe("shouldRetry", () => {

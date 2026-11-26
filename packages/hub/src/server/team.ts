@@ -103,12 +103,13 @@ function isLastAdmin(db: HubDatabase, userId: string): boolean {
 }
 
 // Unassigns the person from the reports of every project whose reports they no longer write (spec §6.3), each with
-// its history entry by `byUserId`.
+// its history entry by `byUserId`; a change of the system, which notifies nobody (spec §10).
 function unassignWithoutWrite(db: HubDatabase, userId: string, byUserId: string): void {
 	const person = loadActor(db, userId);
 	if (!person) throw new Error("The person just changed does not exist");
 	for (const row of db.select().from(reports).where(eq(reports.assigneeId, userId)).all()) {
-		if (!can(person, row.projectId, "reports", "write")) changeReport(db, row, byUserId, { assigneeId: null });
+		if (!can(person, row.projectId, "reports", "write"))
+			changeReport(db, row, byUserId, { assigneeId: null }, { notify: false });
 	}
 }
 

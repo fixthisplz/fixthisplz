@@ -97,7 +97,7 @@ const activityRoute = createRoute({
  * its readers; the author edits and deletes their own, an admin deletes any. Refusals follow the reports' (404 hidden,
  * 403 for a reader), then 404 for a note that is not on the report, then 403 for someone else's note.
  */
-export function noteRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
+export function noteRoutes(app: OpenAPIHono<HubEnv>, { db, queue }: RouteDeps): void {
 	const noSuchNote = (c: Context) => fail(c, hubErrors.notFound, "No such note.");
 	const notYours = (c: Context) => fail(c, hubErrors.forbidden, "Only the note's author may do this.");
 
@@ -105,7 +105,9 @@ export function noteRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
 		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
 		const entry = addReportNote(db, opened.row, opened.actor.id, c.req.valid("json"));
-		return entry === "mentions" ? fail(c, hubErrors.invalidRequest, badMention) : c.json(entry, 201);
+		if (entry === "mentions") return fail(c, hubErrors.invalidRequest, badMention);
+		queue.poke();
+		return c.json(entry, 201);
 	});
 
 	app.openapi(editRoute, (c) => {
@@ -116,7 +118,9 @@ export function noteRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
 		if (!note) return noSuchNote(c);
 		if (note.userId !== opened.actor.id) return notYours(c);
 		const entry = editReportNote(db, opened.row, note, c.req.valid("json"));
-		return entry === "mentions" ? fail(c, hubErrors.invalidRequest, badMention) : c.json(entry, 200);
+		if (entry === "mentions") return fail(c, hubErrors.invalidRequest, badMention);
+		queue.poke();
+		return c.json(entry, 200);
 	});
 
 	app.openapi(deleteRoute, (c) => {

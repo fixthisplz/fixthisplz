@@ -34,7 +34,11 @@ const PROJECT: Project = {
 	key: null,
 	masking: null,
 };
-const ME: Me = { user: { id: "u1", name: "Ada", email: "ada@example.com", role: "member" }, csrfToken: "t" };
+const ME: Me = {
+	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "member" },
+	csrfToken: "t",
+	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+};
 const detail = (id: number): ReportDetail => ({
 	id,
 	projectId: 1,

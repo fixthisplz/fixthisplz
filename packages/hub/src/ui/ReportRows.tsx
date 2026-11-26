@@ -187,6 +187,7 @@ function RowList({
 			<ul className="rows" ref={list} aria-label={label} aria-describedby="rows-hint" onKeyDown={move}>
 				{reports.map((report) => {
 					const project = projectsById.get(report.projectId);
+					const projectName = project?.name ?? messages.team.unknownProject(report.projectId);
 					const selectable = selection?.isSelectable(report) ?? false;
 					return (
 						<RowItem key={report.id}>
@@ -226,7 +227,9 @@ function RowList({
 									<PriorityLabel priority={report.priority} priorities={valuesOf(priorities, report.projectId)} />
 									<span className="row-project">
 										{project ? <ProjectDot color={project.color} /> : null}
-										{project?.name ?? messages.team.unknownProject(report.projectId)}
+										<span className="row-project-name" title={projectName}>
+											{projectName}
+										</span>
 									</span>
 									<span className="row-page">{pagePath(report.pageUrl)}</span>
 									<time dateTime={report.createdAt} title={formatDateTime(report.createdAt)}>

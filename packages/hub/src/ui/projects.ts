@@ -14,6 +14,10 @@ export interface ProjectPermissions {
 	delete: boolean;
 	/** Rename, reorder, add and delete its statuses and priorities (admin). */
 	editTracker: boolean;
+	/** See its webhooks and their deliveries: a notifications right and `reports: read`, since webhooks carry reports. */
+	readNotifications: boolean;
+	/** Add, change, test and delete webhooks, reveal and rotate their secrets, redeliver: `notifications: write` and `reports: read`. */
+	editNotifications: boolean;
 }
 
 export function projectPermissions(project: Project, role: Role): ProjectPermissions {
@@ -22,20 +26,27 @@ export function projectPermissions(project: Project, role: Role): ProjectPermiss
 		editSettings: project.rights.settings === "write",
 		delete: role === "admin",
 		editTracker: role === "admin",
+		readNotifications: project.rights.reports !== "none" && project.rights.notifications !== "none",
+		editNotifications: project.rights.reports !== "none" && project.rights.notifications === "write",
 	};
 }
 
 /** The topics of a project's page, each its own route under `/projects/:id/`, in the order of its sub-nav. */
-export type ProjectTopic = "general" | "widget" | "addresses" | "members" | "tracker";
+export type ProjectTopic = "general" | "widget" | "addresses" | "members" | "notifications" | "tracker";
 
 /**
  * The topics to offer: General to everyone who sees the project (read-only without `settings: write`), the next three
- * only when the answer carries the settings, the statuses and priorities to an admin. The first one is where
- * `/projects/:id` leads.
+ * only when the answer carries the settings, Notifications with any notifications right and `reports: read` (read-only
+ * without `notifications: write`),
+ * the statuses and priorities to an admin. The first one is where `/projects/:id` leads.
  */
 export function projectTopics(can: ProjectPermissions): ProjectTopic[] {
-	const topics: ProjectTopic[] = can.readSettings ? ["general", "widget", "addresses", "members"] : ["general"];
-	return can.editTracker ? [...topics, "tracker"] : topics;
+	return [
+		"general",
+		...(can.readSettings ? (["widget", "addresses", "members"] as const) : []),
+		...(can.readNotifications ? (["notifications"] as const) : []),
+		...(can.editTracker ? (["tracker"] as const) : []),
+	];
 }
 
 /** The caller's rights on a project in a few words: "Reports: read and write · Settings: read". */

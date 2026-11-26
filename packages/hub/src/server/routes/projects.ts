@@ -6,11 +6,12 @@ import { DEFAULT_PROJECT_COLOR, projectColors } from "../../shared/project-color
 import { maskingSchema, projectSchema } from "../../shared/projects.js";
 import { assigneeSchema } from "../../shared/reports.js";
 import { projectMemberSchema } from "../../shared/team.js";
-import { type Actor, can, isAdmin, projectRefusal } from "../access.js";
+import { type Actor, can, isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
 import { actorOf } from "../http/actor.js";
 import type { HubEnv, SignedIn } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
+import { openProjectFor, type ProjectAllowed, refuseProject } from "../http/project-access.js";
 import { requireSignedIn } from "../http/session.js";
 import { listMentionable } from "../notes.js";
 import {
@@ -18,7 +19,6 @@ import {
 	createProject,
 	deleteProject,
 	describeProject,
-	findProject,
 	listOrigins,
 	listVisibleProjects,
 	type ProjectRow,
@@ -262,29 +262,19 @@ const listMentionableRoute = createRoute({
 	},
 });
 
-type Allowed = (actor: Actor, projectId: number) => boolean;
-type Opened = { refusal: "hidden" | "forbidden" } | { refusal?: undefined; actor: Actor; row: ProjectRow };
-const settingsRead: Allowed = (actor, id) => can(actor, id, "settings", "read");
-const settingsWrite: Allowed = (actor, id) => can(actor, id, "settings", "write");
-const reportsRead: Allowed = (actor, id) => can(actor, id, "reports", "read");
-const reportsWrite: Allowed = (actor, id) => can(actor, id, "reports", "write");
+const settingsRead: ProjectAllowed = (actor, id) => can(actor, id, "settings", "read");
+const settingsWrite: ProjectAllowed = (actor, id) => can(actor, id, "settings", "write");
+const reportsRead: ProjectAllowed = (actor, id) => can(actor, id, "reports", "read");
+const reportsWrite: ProjectAllowed = (actor, id) => can(actor, id, "reports", "write");
 
 /** Projects, their origins, key, members, possible assignees and the people a note can mention (spec §7.2, §8): the rights of spec §6.3, 404 or 403 as `projectRefusal()` says. */
 export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const { db, config } = deps;
 
-	// The project and the caller, or why the caller may not act on it.
-	function openProject(signedIn: SignedIn, id: number, allowed: Allowed): Opened {
-		const actor = actorOf(db, signedIn);
-		const row = findProject(db, id);
-		if (!row) return { refusal: "hidden" };
-		const refusal = projectRefusal(actor, id, allowed(actor, id));
-		return refusal ? { refusal } : { actor, row };
-	}
+	const openProject = (signedIn: SignedIn, id: number, allowed: ProjectAllowed) =>
+		openProjectFor(db, signedIn, id, allowed);
 	const refuse = (c: Context, refusal: "hidden" | "forbidden") =>
-		refusal === "hidden"
-			? fail(c, hubErrors.notFound, "No such project.")
-			: fail(c, hubErrors.forbidden, "Your rights on this project do not allow this.");
+		refuseProject(c, refusal, "Your rights on this project do not allow this.");
 	const describe = (row: ProjectRow, actor: Actor) => describeProject(row, actor, config.url);
 
 	app.openapi(listProjectsRoute, (c) => {

@@ -20,3 +20,6 @@ export const MAX_TRACKER_LABEL = 40;
 
 /** The most people one note mentions. */
 export const MAX_MENTIONS = 20;
+
+/** The longest webhook URL accepted, in characters. */
+export const MAX_WEBHOOK_URL_LENGTH = 2048;

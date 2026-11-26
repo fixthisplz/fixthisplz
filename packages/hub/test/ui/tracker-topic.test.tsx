@@ -55,7 +55,11 @@ const PROJECT: Project = {
 	key: null,
 	masking: null,
 };
-const ADMIN: Me = { user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" }, csrfToken: "t" };
+const ADMIN: Me = {
+	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" },
+	csrfToken: "t",
+	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+};
 
 let statuses = STATUSES;
 

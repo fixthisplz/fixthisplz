@@ -61,6 +61,7 @@ describe("POST /api/v1/setup", () => {
 		expect(body).toEqual({
 			user: { id: expect.any(String), name: ADMIN.name, email: ADMIN.email, role: "admin" },
 			csrfToken: expect.any(String),
+			hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
 		});
 		expect(response.headers.getSetCookie().join("\n")).toMatch(/session_token=/);
 		expect(db.select().from(user).all()).toEqual([expect.objectContaining({ email: ADMIN.email, role: "admin" })]);

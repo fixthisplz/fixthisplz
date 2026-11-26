@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { initials } from "./format.js";
 import { unreadBadge } from "./inbox.js";
 import { messages } from "./messages.js";
+import { NotificationBell } from "./NotificationBell.js";
 import { useUnreadCount } from "./report-queries.js";
 import { useMe, useSessionActions } from "./session.js";
 import { ThemeSwitch } from "./ThemeSwitch.js";
@@ -18,7 +19,10 @@ const navigation = [
 	{ to: "/settings", label: messages.nav.settings },
 ];
 
-/** The app shell of the mockup: the dark rail (brand, navigation, the user, theme switch) and the main area. */
+/**
+ * The app shell of the mockup: the dark rail (brand and the bell, navigation, the user, theme switch) and the main
+ * area; on narrow screens the rail is a top bar.
+ */
 export function Shell() {
 	const me = useMe();
 	const { signedOut } = useSessionActions();
@@ -32,10 +36,13 @@ export function Shell() {
 				{messages.skipToContent}
 			</a>
 			<aside className="rail">
-				<Link className="brand" to="/">
-					<img src={brandIcon} alt="" />
-					<span className="brand-name">{messages.brand}</span>
-				</Link>
+				<div className="rail-head">
+					<Link className="brand" to="/">
+						<img src={brandIcon} alt="" />
+						<span className="brand-name">{me.hub.name}</span>
+					</Link>
+					<NotificationBell />
+				</div>
 				<div>
 					<h2 id="nav-triage">{messages.nav.triage}</h2>
 					<nav aria-labelledby="nav-triage">

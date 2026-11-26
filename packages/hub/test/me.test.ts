@@ -14,6 +14,7 @@ describe("GET /api/v1/me", () => {
 		expect(await response.json()).toEqual({
 			user: { id: expect.any(String), name: ADMIN.name, email: ADMIN.email, role: "admin" },
 			csrfToken: session.csrfToken,
+			hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
 		});
 	});
 

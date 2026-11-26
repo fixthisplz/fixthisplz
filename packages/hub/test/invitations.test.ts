@@ -16,7 +16,7 @@ import {
 } from "./helpers.js";
 
 type Hub = ReturnType<typeof testApp>;
-type LinkBody = { invitation: { id: number; email: string; expiresAt: string }; link: string };
+type LinkBody = { invitation: { id: number; email: string; expiresAt: string }; link: string; emailed: boolean };
 
 const READ: Rights = { reports: "read", settings: "none", notifications: "none" };
 const DAY = 24 * 60 * 60 * 1000;
@@ -55,7 +55,11 @@ describe("POST /api/v1/invitations", () => {
 		const projectId = await newProject(hub, session);
 		const access = { scope: "projects", projects: [{ projectId, rights: READ }] };
 
-		const { invitation, link } = await invite(hub, session, { email: "Nora@Example.com", role: "member", access });
+		const { invitation, link, emailed } = await invite(hub, session, {
+			email: "Nora@Example.com",
+			role: "member",
+			access,
+		});
 
 		expect(invitation).toEqual({
 			id: expect.any(Number),
@@ -67,6 +71,8 @@ describe("POST /api/v1/invitations", () => {
 			expiresAt: expect.any(String),
 		});
 		expect(link).toMatch(new RegExp(`^${HUB_URL}/invitations/[A-Za-z0-9_-]{43}$`));
+		// Without SMTP the link is only shown (e-mailed with it: email-job.test.ts).
+		expect(emailed).toBe(false);
 		const row = hub.db.select().from(invitations).get();
 		expect(row?.tokenHash).toBe(createHash("sha256").update(tokenOf(link)).digest("base64url"));
 		expect(JSON.stringify(row)).not.toContain(tokenOf(link));
@@ -261,6 +267,7 @@ describe("POST /api/v1/invitations/accept/{token}", () => {
 		expect(me).toEqual({
 			user: { id: expect.any(String), name: NEWCOMER.name, email: "nora@example.com", role: "member" },
 			csrfToken: expect.any(String),
+			hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
 		});
 		expect(hub.db.select().from(memberAccess).where(eq(memberAccess.userId, me.user.id)).all()).toEqual([
 			{ userId: me.user.id, projectId, ...READ },
@@ -376,6 +383,7 @@ describe("POST /api/v1/invitations/{id}/resend", () => {
 		expect(response.status).toBe(200);
 		const second = (await response.json()) as LinkBody;
 		expect(second.link).not.toBe(first.link);
+		expect(second.emailed).toBe(false);
 		expect(new Date(second.invitation.expiresAt).getTime()).toBeGreaterThan(Date.now() + 7 * DAY - 60_000);
 		expect((await preview(hub, first.link)).status).toBe(404);
 		vi.setSystemTime(Date.now() + 3 * DAY);

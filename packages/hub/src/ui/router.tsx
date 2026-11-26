@@ -1,20 +1,29 @@
 import { createBrowserRouter, Navigate } from "react-router";
+import { EMAILED_LINK_PATHS } from "../shared/email-links.js";
 import { Gate } from "./Gate.js";
 import { BoardPage } from "./pages/BoardPage.js";
+import { EmailSettingsPage } from "./pages/EmailSettingsPage.js";
+import { GeneralSettingsPage } from "./pages/GeneralSettingsPage.js";
 import { InboxPage } from "./pages/InboxPage.js";
 import { InvitationPage } from "./pages/InvitationPage.js";
+import { JobsSettingsPage } from "./pages/JobsSettingsPage.js";
+import { LinkRequestPage } from "./pages/LinkRequestPage.js";
 import { NotFoundPage } from "./pages/NotFoundPage.js";
+import { NotificationsPage } from "./pages/NotificationsPage.js";
 import { PreferencesPage } from "./pages/PreferencesPage.js";
 import { ProfilePage } from "./pages/ProfilePage.js";
 import { ProjectPage } from "./pages/ProjectPage.js";
 import { ProjectsPage } from "./pages/ProjectsPage.js";
 import { ReportsPage } from "./pages/ReportsPage.js";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage.js";
 import { SetupPage } from "./pages/SetupPage.js";
+import { SignInLinkPage } from "./pages/SignInLinkPage.js";
 import { SignInPage } from "./pages/SignInPage.js";
 import { TeamPage } from "./pages/TeamPage.js";
+import { WebhookSettingsPage } from "./pages/WebhookSettingsPage.js";
 import { SettingsIndex } from "./SettingsScreen.js";
 import { Shell } from "./Shell.js";
-import { INVITATION_PATH } from "./session.js";
+import { INVITATION_PATH, LINK_REQUEST_PATHS } from "./session.js";
 
 /** Every route of the dashboard behind the routing guard: the public pages, then the app inside its shell. */
 export const router = createBrowserRouter([
@@ -24,6 +33,10 @@ export const router = createBrowserRouter([
 			{ path: "/setup", Component: SetupPage },
 			{ path: "/sign-in", Component: SignInPage },
 			{ path: `${INVITATION_PATH}:token`, Component: InvitationPage },
+			{ path: LINK_REQUEST_PATHS.passwordReset, element: <LinkRequestPage kind="passwordReset" /> },
+			{ path: LINK_REQUEST_PATHS.signInLink, element: <LinkRequestPage kind="signInLink" /> },
+			{ path: `${EMAILED_LINK_PATHS.passwordReset}:token`, Component: ResetPasswordPage },
+			{ path: `${EMAILED_LINK_PATHS.signInLink}:token`, Component: SignInLinkPage },
 			{
 				path: "/",
 				Component: Shell,
@@ -35,12 +48,20 @@ export const router = createBrowserRouter([
 					{ path: "reports/:reportId?", Component: ReportsPage },
 					// The open report in the address, beside the board.
 					{ path: "board/:reportId?", Component: BoardPage },
+					// The bell's full page; `?unread=true` keeps the unread ones.
+					{ path: "notifications", Component: NotificationsPage },
 					{ path: "projects", Component: ProjectsPage },
+					// A webhook's delivery log, inside the project's Notifications topic.
+					{ path: "projects/:id/notifications/:webhookId", Component: ProjectPage },
 					// One route per topic; without one, or with one the caller may not see, the page picks the first.
 					{ path: "projects/:id/:topic?", Component: ProjectPage },
 					// Settings opens on the first section the user sees, as in the mockup.
 					{ path: "settings", Component: SettingsIndex },
 					{ path: "settings/team", Component: TeamPage },
+					{ path: "settings/general", Component: GeneralSettingsPage },
+					{ path: "settings/email", Component: EmailSettingsPage },
+					{ path: "settings/webhooks", Component: WebhookSettingsPage },
+					{ path: "settings/jobs", Component: JobsSettingsPage },
 					{ path: "settings/preferences", Component: PreferencesPage },
 					// One route per topic; without one, or with an unknown one, the page opens the first (account).
 					{ path: "profile/:topic?", Component: ProfilePage },

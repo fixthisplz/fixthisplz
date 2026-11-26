@@ -7,6 +7,7 @@ import { type Actor, can, loadActor, visibleProjects } from "./access.js";
 import { toCsv } from "./csv.js";
 import type { HubDatabase } from "./db/database.js";
 import { priorities, projects, reportActivity, reports, statuses, user } from "./db/schema/index.js";
+import { queueReportChanges } from "./notify/events.js";
 import type { ReporterEmailCrypto } from "./reporter-email.js";
 import { screenshotPath } from "./screenshots.js";
 import { searchQuery } from "./search.js";
@@ -360,6 +361,14 @@ export interface ReportChanges {
 }
 
 /**
+ * Whether a change tells the team (spec §10): `true` for what someone does (the reports routes), `false` for what the
+ * system does (an unassignment because rights changed, marking a report seen).
+ */
+export interface NotifyOption {
+	notify: boolean;
+}
+
+/**
  * Why a change is refused: the status or priority is not one of the report's project, or the assignee does not write
  * its reports.
  */
@@ -434,7 +443,8 @@ function writeChanges(db: HubDatabase, row: ReportRow, userId: string | null, re
  * dates it and puts it at the top of its new board column (`topOfColumn()`; the board's drop sets the place after,
  * `placeReport()`); leaving `new` sets the seen date once; reaching
  * a done status sets the done date (kept from one done status to another), leaving the done ones clears it. The
- * assignee must write the project's reports. A refused change writes nothing. `row` must have been read by the same
+ * assignee must write the project's reports. With `notify`, the status and assignment events are queued in the same
+ * transaction (`queueReportChanges()`). A refused change writes nothing. `row` must have been read by the same
  * synchronous handler.
  */
 export function changeReport(
@@ -442,22 +452,28 @@ export function changeReport(
 	row: ReportRow,
 	userId: string | null,
 	changes: ReportChanges,
+	{ notify }: NotifyOption,
 ): { row: ReportRow } | ChangeRefusal {
 	return db.transaction(() => {
 		const resolved = resolveChanges(db, row, changes);
-		return "unknown" in resolved ? resolved : { row: writeChanges(db, row, userId, resolved) };
+		if ("unknown" in resolved) return resolved;
+		const after = writeChanges(db, row, userId, resolved);
+		if (notify) queueReportChanges(db, userId, [{ before: row, after }]);
+		return { row: after };
 	});
 }
 
 /**
  * `changeReport()` on several reports in one transaction, all or nothing: every change is checked before anything
  * is written, so one refusal (an assignee who does not write one of the projects' reports) leaves every report as it was.
+ * With `notify`, one event per project and kind of change covers every report.
  */
 export function changeReports(
 	db: HubDatabase,
 	rows: ReportRow[],
 	userId: string | null,
 	changes: ReportChanges,
+	{ notify }: NotifyOption,
 ): { rows: ReportRow[] } | ChangeRefusal {
 	return db.transaction(() => {
 		const checked: { row: ReportRow; resolved: Resolved }[] = [];
@@ -466,7 +482,12 @@ export function changeReports(
 			if ("unknown" in resolved) return resolved;
 			checked.push({ row, resolved });
 		}
-		return { rows: checked.map(({ row, resolved }) => writeChanges(db, row, userId, resolved)) };
+		const written = checked.map(({ row, resolved }) => ({
+			before: row,
+			after: writeChanges(db, row, userId, resolved),
+		}));
+		if (notify) queueReportChanges(db, userId, written);
+		return { rows: written.map(({ after }) => after) };
 	});
 }
 
@@ -523,19 +544,22 @@ export interface ReportPlace {
  * A board drop, in one transaction: with another status, changes it as `changeReport()` does (history entry, dates,
  * top of the new column), then puts the card right after `after` (`moveReportAfter()`). The status must be one of the
  * project's (`{ unknown: "status" }`), checked first; `after` must be another report of the target column
- * (`"after"`). A refusal writes nothing. `row` must have been read by the same synchronous handler.
+ * (`"after"`). With `notify`, a status change queues its event. A refusal writes nothing. `row` must have been read by
+ * the same synchronous handler.
  */
 export function placeReport(
 	db: HubDatabase,
 	row: ReportRow,
 	userId: string | null,
 	{ after, status }: ReportPlace,
+	{ notify }: NotifyOption,
 ): ChangeRefusal | "after" | undefined {
 	return db.transaction(() => {
 		const resolved = resolveChanges(db, row, { status });
 		if ("unknown" in resolved) return resolved;
 		if (after !== null && !cardOfColumn(db, after, row, resolved.status?.key ?? row.status)) return "after";
 		const updated = writeChanges(db, row, userId, resolved);
+		if (notify) queueReportChanges(db, userId, [{ before: row, after: updated }]);
 		// A status change already put the card at the top.
 		if (after !== null || !resolved.status) moveReportAfter(db, updated, after);
 		return undefined;
@@ -560,11 +584,11 @@ export function deleteReports(db: HubDatabase, dataDir: string, rows: ReportRow[
 
 /**
  * Opening a `new` report makes it `seen` (spec §5.2), with its activity entry; any other report is left as it is,
- * so calling it again changes nothing.
+ * so calling it again changes nothing. Notifies nobody (spec §10).
  */
 export function markReportSeen(db: HubDatabase, row: ReportRow, userId: string | null): ReportRow {
 	if (row.status !== "new") return row;
-	const result = changeReport(db, row, userId, { status: "seen" });
+	const result = changeReport(db, row, userId, { status: "seen" }, { notify: false });
 	if ("unknown" in result) throw new Error("The locked status seen is missing");
 	return result.row;
 }

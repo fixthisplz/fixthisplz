@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +12,17 @@ import { createApp } from "../src/server/app.js";
 import { insertAccount } from "../src/server/auth/accounts.js";
 import { type Config, loadConfig } from "../src/server/config.js";
 import { type HubDatabase, openDatabase } from "../src/server/db/database.js";
+import { createLater } from "../src/server/http/later.js";
+import { jobHandlers } from "../src/server/jobs/handlers.js";
+import { createWorker, type Worker } from "../src/server/jobs/worker.js";
 import type { LogEntry } from "../src/server/log.js";
+import {
+	createMailers,
+	type MailError,
+	type OutgoingEmail,
+	type TransportOptions,
+} from "../src/server/notify/mailer.js";
+import type { Resolve } from "../src/server/notify/webhook-url.js";
 import type { MemberAccess } from "../src/shared/access.js";
 
 /** The committed Drizzle Kit migrations, as `main.ts` finds them. */
@@ -61,27 +73,165 @@ export const SETUP_CODE = "test-setup-code";
 export const ADMIN = { name: "Ada Admin", email: "ada@example.com", password: "correct horse battery" };
 
 /**
- * A hub on a temporary database, with its configuration and every line it logged; `uiFolder` serves a dashboard build,
- * `env` adds environment variables (`FIXTHISPLZ_TRUST_PROXY`…).
+ * A clock the test moves by hand, starting at `start`: by default ten minutes ahead of the real time, so the jobs
+ * queued with the real time during the test (`enqueue()`) are due on it, even on a loaded machine where signing in
+ * (scrypt) takes seconds.
  */
-export function testApp({ uiFolder, env = {} }: { uiFolder?: string; env?: Record<string, string> } = {}) {
+export function testClock(start = Date.now() + 600_000) {
+	let current = start;
+	return {
+		now: () => new Date(current),
+		advance: (ms: number) => {
+			current += ms;
+		},
+	};
+}
+
+export type TestClock = ReturnType<typeof testClock>;
+
+/**
+ * Moves the clock by `advanceMs`, then runs the queue until nothing is due: what the worker would have done by then.
+ * Tests never `start()` a worker.
+ */
+export async function runJobs(
+	{ worker, clock }: { worker: Worker; clock: TestClock },
+	{ advanceMs = 0 }: { advanceMs?: number } = {},
+): Promise<void> {
+	clock.advance(advanceMs);
+	while ((await worker.runDue()) > 0) {}
+}
+
+/** The `SMTP_URL` of a test hub with e-mail: never connected to, the hub sends through `memoryMailer()`. */
+export const TEST_SMTP_URL = "smtp://hub-user:smtp-password@mail.example.com:587";
+
+/**
+ * A mailer that keeps what it is given in `sent`, without a network; each error pushed on `failures` is thrown by one
+ * send, in order.
+ */
+export function memoryMailer() {
+	const sent: OutgoingEmail[] = [];
+	const failures: MailError[] = [];
+	return {
+		sent,
+		failures,
+		async send(email: OutgoingEmail) {
+			const failure = failures.shift();
+			if (failure) throw failure;
+			sent.push(email);
+		},
+	};
+}
+
+/** The public address `testApp()` resolves every host name to, so no test reaches the network's DNS. */
+export const PUBLIC_ADDRESS = "93.184.215.14";
+
+/** A resolver answering these addresses for every host. */
+export const resolvesTo =
+	(...addresses: string[]): Resolve =>
+	async () =>
+		addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
+
+/** One request a `webhookReceiver()` got. */
+export interface ReceivedWebhook {
+	headers: IncomingHttpHeaders;
+	body: string;
+}
+
+/**
+ * A local webhook receiver on 127.0.0.1 (a hub needs `FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS` to post to it), closed after
+ * the test: `received` lists what it got; `answer` (204 by default) answers each request, and can be replaced.
+ */
+export async function webhookReceiver() {
+	const receiver = {
+		url: "",
+		received: [] as ReceivedWebhook[],
+		answer: (_request: IncomingMessage, response: ServerResponse) => {
+			response.writeHead(204).end();
+		},
+	};
+	const server = createServer((request, response) => {
+		let body = "";
+		request.on("data", (chunk) => {
+			body += chunk;
+		});
+		request.on("end", () => {
+			receiver.received.push({ headers: request.headers, body });
+			receiver.answer(request, response);
+		});
+	});
+	cleanups.push(() => {
+		server.closeAllConnections();
+		server.close();
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	receiver.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
+	return receiver;
+}
+
+/**
+ * A hub on a temporary database, with its configuration, every line it logged, and its queue's worker on a clock of
+ * its own (`testClock()`; `runJobs()` runs the jobs its routes queue); `uiFolder` serves a dashboard
+ * build, `env` adds environment variables (`FIXTHISPLZ_TRUST_PROXY`…). With `email`, e-mails are on (`TEST_SMTP_URL`);
+ * without, they are off until a mail server is saved in Settings → E-mail. Either way they go to `mailer`
+ * (`memoryMailer()`), and `mailerBuilds` lists each mailer the hub built (its transport options and sender).
+ * Host names resolve with `resolve`, every one to `PUBLIC_ADDRESS` by default.
+ */
+export function testApp({
+	uiFolder,
+	env = {},
+	email = false,
+	resolve = resolvesTo(PUBLIC_ADDRESS),
+}: {
+	uiFolder?: string;
+	env?: Record<string, string>;
+	email?: boolean;
+	resolve?: Resolve;
+} = {}) {
 	const { db, dataDir } = testDatabase();
 	const config: Config = loadConfig({
 		FIXTHISPLZ_SECRET: randomBytes(32).toString("base64"),
 		FIXTHISPLZ_URL: HUB_URL,
 		FIXTHISPLZ_DATA_DIR: dataDir,
+		...(email && { SMTP_URL: TEST_SMTP_URL }),
 		...env,
 	});
 	const logs: LogEntry[] = [];
+	const log = (entry: LogEntry) => logs.push(entry);
+	const mailer = memoryMailer();
+	const mailerBuilds: { options: TransportOptions; from: string }[] = [];
+	const mailers = createMailers({
+		db,
+		config,
+		log,
+		build: (options, from) => {
+			mailerBuilds.push({ options, from });
+			return { send: mailer.send, close: () => {} };
+		},
+	});
+	const clock = testClock();
+	const handlers = jobHandlers({ db, config, mailers, resolve });
+	const worker = createWorker({
+		db,
+		handlers,
+		log,
+		now: clock.now,
+		random: () => 0.5,
+	});
+	const later = createLater(log);
 	const app = createApp({
 		db,
 		migrationsFolder,
 		config,
-		log: (entry) => logs.push(entry),
+		log,
 		setupCode: SETUP_CODE,
 		uiFolder,
+		mailers,
+		queue: worker,
+		handlers,
+		resolve,
+		later,
 	});
-	return { app, db, config, logs };
+	return { app, db, config, logs, worker, clock, mailer, mailerBuilds, handlers, later };
 }
 
 type TestApp = ReturnType<typeof testApp>["app"];

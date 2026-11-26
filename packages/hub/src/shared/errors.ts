@@ -4,7 +4,9 @@ import { z } from "zod";
 export const hubErrors = {
 	invalidRequest: { code: "hub_invalid_request", status: 400 },
 	passwordInvalid: { code: "hub_password_invalid", status: 400 },
+	linkInvalid: { code: "hub_link_invalid", status: 400 },
 	originInvalid: { code: "hub_origin_invalid", status: 400 },
+	webhookUrlInvalid: { code: "hub_webhook_url_invalid", status: 400 },
 	unauthenticated: { code: "hub_unauthenticated", status: 401 },
 	signInFailed: { code: "hub_sign_in_failed", status: 401 },
 	originRefused: { code: "hub_origin_refused", status: 403 },
@@ -20,11 +22,17 @@ export const hubErrors = {
 	trackerLimit: { code: "hub_tracker_limit", status: 409 },
 	statusLocked: { code: "hub_status_locked", status: 409 },
 	statusResolved: { code: "hub_status_resolved", status: 409 },
+	emailDisabled: { code: "hub_email_disabled", status: 409 },
+	emailFromEnvironment: { code: "hub_email_from_environment", status: 409 },
+	jobState: { code: "hub_job_state", status: 409 },
+	webhookLimit: { code: "hub_webhook_limit", status: 409 },
+	deliveryPending: { code: "hub_delivery_pending", status: 409 },
 	invitationExpired: { code: "hub_invitation_expired", status: 410 },
 	invitationUsed: { code: "hub_invitation_used", status: 410 },
 	invitationCancelled: { code: "hub_invitation_cancelled", status: 410 },
 	unsupportedMediaType: { code: "hub_unsupported_media_type", status: 415 },
 	signInLocked: { code: "hub_sign_in_locked", status: 429 },
+	rateLimited: { code: "hub_rate_limited", status: 429 },
 	internalError: { code: "hub_internal_error", status: 500 },
 } as const;
 

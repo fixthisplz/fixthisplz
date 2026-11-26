@@ -25,7 +25,7 @@
 - Roles: admin and member, member access per project or for every project (§6.3).
 - Projects: public key, allowed addresses, members (§8).
 - Tracker: inbox, list, board, report page, statuses and priorities per project, assignee, notes with mentions, history, bulk actions, CSV export (§9).
-- Notifications: e-mail and webhooks (generic signed JSON, Slack, Discord, Teams) through a retried job queue (§10).
+- Notifications: in the hub (the bell), by e-mail and by webhooks (generic signed JSON, Slack, Discord, Teams) through a retried job queue that admins can watch and act on; the mail server set in the dashboard or by `SMTP_URL` (§10).
 - Privacy: a per-project masking rule (on by default: the values of URL parameters whose names contain a listed word, e-mail addresses and tokens), applied by the widget before sending and again by the hub on reception; reporter e-mail encrypted at rest; retention and purge; export and erasure of one reporter's data (§11).
 - Management API v1 with OpenAPI documentation, used by the dashboard itself (§7.2).
 - Docker image, health checks, backups (§12).
@@ -49,7 +49,7 @@ Chosen with the maintainer: assembled libraries rather than a full framework, so
 | Authorisation | Our code: one table and `can()` (§6.3) | Our rights depend on data (per project), not on fixed roles |
 | Database | SQLite (`better-sqlite3` or `node:sqlite`, see §15) with Drizzle ORM and Drizzle Kit migrations | One file, no database server, typed queries |
 | E-mail | Nodemailer over SMTP | The standard; works with any provider |
-| Jobs | A `jobs` table and an in-process worker (§10.3) | Retries survive a restart without Redis |
+| Jobs | A `jobs` table and an in-process worker (§10.4) | Retries survive a restart without Redis |
 | Dashboard | React 19 + Vite, React Router, TanStack Query; plain CSS with the mockup's tokens | Interactive views (board drag and drop, bulk actions, live counts) talk to the same API as scripts |
 | Tests | Vitest, Playwright | Same tools as the widget |
 
@@ -67,8 +67,9 @@ packages/hub/
 │   │   ├── access.ts        # can(), the only place rights are decided
 │   │   ├── ingest/          # protocol v1: parse, validate, store
 │   │   ├── reports/         # tracker rules: statuses, triage, activity, export
-│   │   ├── notify/          # e-mail and webhook senders, payload formats
-│   │   ├── jobs.ts          # queue and worker
+│   │   ├── notify/          # events, e-mail and webhook senders, payload formats
+│   │   ├── jobs/            # queue, worker, recurring jobs
+│   │   ├── settings.ts      # hub settings: defaults, bounds, read and write
 │   │   └── routes/          # thin Hono handlers, one file per resource
 │   ├── shared/              # Zod schemas and types used by the server and the dashboard
 │   └── ui/                  # the React dashboard, built by Vite into dist/ui
@@ -76,7 +77,7 @@ packages/hub/
 └── CATALOGUE.md
 ```
 
-Business rules (`access.ts`, `ingest/`, `reports/`, `notify/`, `jobs.ts`) do not import Hono: handlers only translate HTTP to calls. This keeps the rules testable alone and the framework replaceable.
+Business rules (`access.ts`, `ingest/`, `reports/`, `notify/`, `jobs/`, `settings.ts`) do not import Hono: handlers only translate HTTP to calls. This keeps the rules testable alone and the framework replaceable.
 
 ## 4. Configuration (environment)
 
@@ -86,11 +87,12 @@ Business rules (`access.ts`, `ingest/`, `reports/`, `notify/`, `jobs.ts`) do not
 | `FIXTHISPLZ_URL` | none, required | Public base URL of the hub (`https://bugs.example.com`), used in links and cookies |
 | `FIXTHISPLZ_DATA_DIR` | `/data` | Folder of `fixthisplz.db`, `screenshots/` and `backups/` |
 | `PORT` | `3000` | Listening port |
-| `SMTP_URL` | none | `smtps://user:pass@host:465`. Without it, e-mails are off: invitations show a link to copy, sign-in links are hidden |
-| `SMTP_FROM` | `FixThisPlz <no-reply@host>` | Sender |
+| `SMTP_URL` | none | `smtps://user:pass@host:465` (TLS), or `smtp://…` (STARTTLS when the server offers it). When set, it wins over the mail server of Settings → E-mail, which then shows it read-only (§10.1). Without it and without a mail server in the settings, e-mails are off: no e-mail job is queued, invitations only show their link to copy, "Forgot your password?" and the sign-in link are hidden |
+| `SMTP_FROM` | `FixThisPlz <no-reply@host>` | Sender, with `SMTP_URL` only (the settings' mail server has its own sender) |
 | `FIXTHISPLZ_TRUST_PROXY` | `false` | Read the client address from `X-Forwarded-For` (behind a reverse proxy) |
+| `FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS` | `false` | Accept webhook URLs on `http` and on private or loopback addresses, for development and the end-to-end receiver. A warning is logged at start while it is on |
 
-Everything else (retention, statuses, notifications) is set in the dashboard and stored in the database.
+Everything else (hub name, mail server, retention, statuses, notifications) is set in the dashboard and stored in the database (§10.6).
 
 ## 5. Data
 
@@ -119,12 +121,21 @@ reports         (id, project_id, number, created_at, description, page_url,
 report_activity (id, report_id, at, user_id NULL, kind, from_value, to_value, body, edited_at NULL)
                 -- kind: created | status | priority | assignee | note | note_deleted
 note_mentions   (activity_id, user_id)                     -- the people a note mentions; deleted with either
-notification_prefs (user_id, project_id NULL, on_new, on_assigned)
+notification_prefs (user_id, project_id NULL,              -- NULL: the hub-wide row
+                    on_new NULL, on_assigned, on_mentioned, on_status_changed,            -- by e-mail
+                    hub_on_new NULL, hub_on_assigned, hub_on_mentioned, hub_on_status_changed)  -- in the hub
+                                                           -- a project row holds on_new and hub_on_new only
+notifications   (id, user_id, kind, project_id, report_id NULL, activity_id NULL,   -- the bell (§10.2)
+                 event_id, actor_id NULL, data_json, created_at, read_at NULL)
 user_preferences (user_id PRIMARY KEY,                     -- the dashboard's options of one person (§9)
                   close_report_on_click_outside INTEGER NOT NULL DEFAULT 0)
-webhooks        (id, project_id, url, format, events_json, secret_enc, enabled)
-jobs            (id, kind, payload_json, run_at, attempts, last_error, done_at)
-settings        (key, value_json)                           -- retention, hub name…
+webhooks        (id, project_id, url_enc, url_hint, format, events_json, secret_enc, enabled, created_at)
+webhook_deliveries (id, webhook_id, event_id, event, data_json, state, attempts,
+                    created_at, last_attempt_at, next_attempt_at,
+                    response_status, response_ms, response_excerpt, error)
+jobs            (id, kind, payload_json, dedupe_key NULL, run_at, attempts, locked_until NULL,
+                 last_error NULL, created_at, done_at NULL, failed_at NULL)
+settings        (key, value_json)                           -- hub name, mail server, the values of §10.6, retention…
 schema_version  -- Drizzle Kit's migrations table
 ```
 
@@ -135,6 +146,12 @@ schema_version  -- Drizzle Kit's migrations table
 - `reports.board_position` orders a board column (one project, one status), smallest first. A new report, and a report whose status changes, goes to the top of its column; moving a card within its column renumbers the cards after it. A card dropped on another column of the board changes status and lands at the place it was dropped, both in one transaction (§7.2). The list keeps its own sorts.
 - `user_preferences` holds one row per person who changed an option; without a row, every option has its default (all off). One column per option, so each is typed and has its own default; a new option is a new column with a default, in a new migration.
 - A note can be edited by its author (`edited_at` is set and the dashboard shows "edited") and deleted by its author or an admin: the note and its mentions go, and a `note_deleted` entry by whoever deleted it takes their place in the history.
+- `notification_prefs`: two channels per event, by e-mail and in the hub. Without a row: by e-mail, "new reports" is on for admins and off for members, "assigned" and "mentioned" are on, "status changes of my reports" is off; in the hub, all four are on. A project row overrides the hub-wide "new reports" for that project, each channel on its own (`NULL`: follow). Partial unique indexes keep one hub-wide row and one row per project, as for `member_access`. The in-hub columns came with migration `0012`, with these defaults, so rows written before keep their e-mail choices.
+- `notifications`: one row per person and event (unique `(user_id, event_id)`, so a fan-out run again adds none twice); `kind` one of `assigned`, `mentioned`, `new_report`, `status_changed`; `report_id` the report when the event is about one (deleted with it), `NULL` for a bulk change; `activity_id` the note of a mention (deleted with it); `data_json` what the text needs as it was (report ids and numbers, the status labels of a change), never a description or reporter data; `actor_id` `ON DELETE SET NULL` ("Former member"). Deleted with the person or the project; older ones pruned daily (§10.6).
+- `webhooks.url_enc` is the URL encrypted with AES-256-GCM, since chat URLs are bearer secrets; `url_hint` (`hooks.slack.com/…/a1b2`) is what lists show. Both the URL and `secret_enc` are decrypted only to send and for `notifications: write`.
+- `webhook_deliveries`: one row per delivery of an event to a webhook, `state` one of `pending`, `retrying`, `succeeded`, `failed`, `skipped`; `data_json` is the generic payload without its timestamp; `response_excerpt` at most 500 characters; `error` never holds the URL. Deleted with the webhook.
+- `jobs`: a job is due when `run_at` has passed and its lease (`locked_until`) has not; `dedupe_key` is unique among jobs neither done nor failed. Secret fields of `payload_json` (invitation, password reset and sign-in link tokens) are sealed (AES-256-GCM, a key of their own). Only non-secret fields stay once a job is done; a dead job keeps its sealed payload, so an admin can retry it (§10.5), until the daily job deletes it.
+- `settings`: one row per value an admin changed, keyed `<group>.<name>` (`general.hubName`, `delivery.maxAttempts`…); without a row, the value is its default (§10.6). Every value is validated against its bounds before it is written. The mail server is one row, `email.server`, its password sealed with a key of its own and never answered by the API. Migration `0011` renamed the step 5 keys `notifications.*` to `delivery.*`, since "notifications" now names the bell.
 - Deleting a person (§6.4) deletes their account, sessions, passwords, access rows, notification preferences, dashboard preferences and personal API keys (cascade). Every other column that points at a user (`invitations.invited_by`, `reports.assignee_id`, `report_activity.user_id`, the audit entries) is nullable with `ON DELETE SET NULL`, so what they did stays; the dashboard shows such a user as "Former member" ("—" for an invitation's author).
 
 ### 5.2 Statuses and priorities
@@ -161,11 +178,12 @@ When the `user` table is empty, every page redirects to `/setup`. The form needs
 ### 6.2 Signing in
 
 - **Password**: at least 12 characters, checked against the breached-password list with the k-anonymity range API only when the admin turns it on (it calls an outside service). Better Auth hashes with scrypt.
-- **Sign-in link** by e-mail (Better Auth's magic-link plugin), when SMTP is set.
+- **Sign-in link** by e-mail (Better Auth's magic-link plugin, sign-up disabled), when e-mail is on: "E-mail me a sign-in link" on the sign-in page. Built in the package that follows step 5 (§14), on step 5's queue and mailer.
+- **Both e-mailed links** (sign-in link, password reset): the e-mail goes through the queue, its token sealed in the job's payload; the link is valid for the link lifetime of §10.6 (default 30 minutes) and works once; the page asking for it always answers "If an account uses this address, we sent it a link", whether the address exists or not, and the hub queues nothing for an unknown address; the link is issued only once that answer is sent, so its time does not tell either; at most 3 requests per address and 10 per client address in 15 minutes (in memory, as the sign-in limits; beyond that the address is silently ignored, the client answered `429 hub_rate_limited`). Both are hidden while e-mail is off.
 - **Two-factor (TOTP)**: available to everyone; an admin can require it for admins.
 - **Sessions**: `HttpOnly`, `Secure`, `SameSite=Lax` cookie, 7 days rolling, renewed at sign-in; changing a password ends the other sessions.
 - **Limits**: 5 failed sign-ins per address and per account in 15 minutes, then a 15-minute lock; every failure is logged without the password.
-- **Password reset** by e-mail; without SMTP, an admin generates a reset link to hand over.
+- **Password reset** by e-mail (Better Auth's reset flow): "Forgot your password?" on the sign-in page, then a page from the link to choose a new password; it ends the person's other sessions and sends "password changed". Without e-mail, an admin generates a reset link to hand over (not in the package after step 5). Same package as the sign-in link.
 
 ### 6.3 Roles and rights
 
@@ -176,7 +194,9 @@ When the `user` table is empty, every page redirects to `/setup`. The form needs
   |---|---|---|
   | Reports | See reports, screenshots, history; CSV export | Triage: status, priority, assignee, notes, bulk actions, delete |
   | Project settings | See the key, addresses, members | Change addresses, replace the key |
-  | Notifications | See the project's webhooks | Add, change, test, remove webhooks |
+  | Notifications | See the project's webhooks and their deliveries | Add, change, test, remove webhooks; reveal and rotate their secrets; redeliver |
+
+  Webhooks carry the project's reports, so both levels of Notifications also need **reports: read**: without it, the project's Notifications topic is hidden entirely and the server refuses every webhook route (list, detail, deliveries, and every write) with `403 hub_forbidden`, after the usual `404` for a project the caller has no right on. Nobody sees a webhook's URL or its hint without reports: read.
 
   The member gets either **every project** (one set of rights, also valid for projects created later) or **chosen projects** (one set of rights per project; other projects are invisible). The invitation form asks this as an explicit choice; an empty selection never means "everything".
 
@@ -184,11 +204,12 @@ When the `user` table is empty, every page redirects to `/setup`. The form needs
 - Only users with `reports: write` on a project can be assigned its reports. Removing someone from a project, or lowering their reports right below `write`, unassigns them from its reports, each with a history entry by whoever changed the rights.
 - **People shown follow access**, and the server enforces the same rules: the assignee choices of a report (its page, its row menu, the bulk bar) are the people who write its project's reports; the assignee filter offers those of the filtered project or, without one, of the projects the caller reads, never anyone of a project they cannot see; a note can mention only people who read the project's reports.
 - Notes: whoever writes a project's reports adds notes; the author edits and deletes their own; an admin deletes any.
-- A member always manages their own profile, password, two-factor, notification preferences, dashboard preferences (§9) and API keys.
+- A member always manages their own profile, password, two-factor, notification preferences, in-hub notifications (§10.2), dashboard preferences (§9) and API keys. Their notification preferences list only the projects whose reports they read.
+- Hub settings (Settings → Team, General, E-mail, Webhooks, Jobs, §9 and §10.6) are for admins only; every signed-in user sees the hub name and the bell's refresh interval.
 
 ### 6.4 Invitations
 
-An admin enters an e-mail, the role and, for a member, the access. The hub sends a link valid 7 days (or shows it to copy without SMTP). The invited person sets their name and password. Pending invitations can be resent or cancelled. Rights can be changed later from the team page.
+An admin enters an e-mail, the role and, for a member, the access. The hub gives a link valid 7 days: with SMTP it e-mails it and still shows it once to copy, in case the e-mail is lost (`emailed: true`); without SMTP it only shows it. The invited person sets their name and password. Pending invitations can be resent or cancelled. Rights can be changed later from the team page.
 
 Removing a person deletes the account; there is no disabled state. Their sessions, password, access rows and personal API keys go with it, and the invitations they still had open are cancelled first. What they created or did stays and is detached from them (§5.1): an invitation they sent shows no author, and once reports exist (steps 3-4), the history entries they wrote show "Former member" as their author. When that person has assigned reports, the delete dialog offers to reassign them to another user who can be assigned the project's reports, or to leave them unassigned. Their e-mail can be invited again afterwards. An admin cannot delete their own account, and the last admin cannot be demoted, so the hub always keeps one.
 
@@ -233,9 +254,13 @@ Under `/api/v1`, JSON, authenticated by the session cookie (dashboard, with a CS
 |---|---|
 | Reports | `GET /reports` filter (a status or priority is a key, or `{projectId}:{key}` for one project's), search, sort (`newest`, `oldest`, `priority`, `board`), cursor pagination (reports:read); `GET /reports/{id}`, `/reports/{id}/screenshot.jpg`, `/reports/{id}/activity`; `PATCH /reports/{id}` status, priority, assignee; `PUT /reports/{id}/position` `{ after, status? }` places a card in its board column right after `after` (null: the top), or, with another `status` of its project, moves it to that column at that place: the status changes with the rules of `PATCH` (history entry, status, seen and done dates) and the place is set in the same transaction (`400` for an unknown status or an `after` that is not another card of the target column, after the report's own `404`/`403`; nothing written on a refusal); `POST /reports/{id}/notes` with mentions, `PATCH`/`DELETE /reports/{id}/notes/{noteId}` (author; an admin may delete); `POST /reports/bulk`; `DELETE /reports/{id}` (reports:write); `GET /reports.csv` (reports:read) |
 | Projects | `GET /projects` (any right on the project); `POST /projects`, `DELETE /projects/{id}` (admin); `PATCH /projects/{id}`, origins, `POST /projects/{id}/key` to replace it (settings:write); `GET /projects/{id}/assignees` (reports:read), `/projects/{id}/mentionable` (reports:write) |
-| Webhooks | `GET/POST/PATCH/DELETE /projects/{id}/webhooks`, `POST …/{wid}/test` (notifications) |
-| Team | `GET/POST /invitations`, `GET/PATCH/DELETE /users/{id}` (admin) |
-| Me | `GET/PATCH /me`, notification preferences, `GET/PATCH /me/preferences` (the dashboard's options, every option answered with its value or default; a `PATCH` sends only the options it changes), `GET/POST/DELETE /me/keys` |
+| Webhooks | `GET/POST /projects/{id}/webhooks`, `GET/PATCH/DELETE …/webhooks/{wid}` (notifications: read to list and see, write to change; never the URL or secret in lists); `POST …/{wid}/test` sends at once and answers `{ ok, status, error }`; `GET …/{wid}/secret` reveals it, `POST …/{wid}/secret` rotates it; `GET …/{wid}/deliveries` (cursor pagination; read), `POST …/{wid}/deliveries/{did}/redeliver` (`202`, same event id, new timestamp and signature); test, secret and redeliver need notifications: write; **every** webhook route also needs reports: read (§6.3). Order: `404` without any right on the project, then `403 hub_forbidden` without reports: read or without the notifications level; a webhook of another project, or a delivery of another webhook, is `404`. `400 hub_webhook_url_invalid` (scheme, private, unresolvable), `409 hub_webhook_limit`, `409 hub_delivery_pending` |
+| Team | `GET/POST /invitations`, `POST /invitations/{id}/resend` (answer the link and `emailed`), `GET/PATCH/DELETE /users/{id}` (admin) |
+| Me | `GET/PATCH /me` (`GET` also answers the hub name, the bell's refresh interval and whether e-mail is on), `GET/PUT /me/notifications` (the choices of §10.2, per event and channel; new reports per visible project), `GET/PATCH /me/preferences` (the dashboard's options, every option answered with its value or default; a `PATCH` sends only the options it changes), `GET/POST/DELETE /me/keys` |
+| Bell | `GET /notifications?unread=&cursor=` (the caller's, newest first, 30 a page, `{ notifications, next, unread }`), `GET /notifications/unread` (`{ count }`, what the dashboard polls), `POST /notifications/{id}/read` (`204`; another person's is `404`), `POST /notifications/read-all` (`204`). Only rows of projects whose reports the caller still reads are answered or counted |
+| Hub settings | `GET/PATCH /settings/general` (hub name, bell refresh and retention), `GET/PATCH /settings/delivery` (the values of the E-mail, Webhooks and Jobs sections, §10.6, every one answered; a `PATCH` sends those it changes, checked against their bounds once merged), `GET /settings/email` (on or off and why: `environment`, `settings` or `none`; the server as stored or as read from `SMTP_URL`, `hasPassword`, never the password, nor the user of `SMTP_URL`), `PUT /settings/email` (the mail server: host, port, security `none`/`starttls`/`tls`, user, password (left out: kept; `null`: removed), from; applied at once), `DELETE /settings/email` (turns e-mail off), both `409 hub_email_from_environment` while `SMTP_URL` is set; `POST /settings/email/test` (sends to the caller at once; `409 hub_email_disabled` while e-mail is off) (admin) |
+| Jobs | `GET /jobs?state=&kind=&cursor=` (`{ counts, jobs, next, recurring }`: the count per state with the kind filter applied, 50 jobs a page newest first, each with a secret-free summary; the recurring jobs and their next run apart), `POST /jobs/{id}/retry` (dead or retry scheduled; runs at once), `POST /jobs/{id}/cancel` (pending only) (admin; `404` unknown job, `409 hub_job_state` when its state no longer allows it, recurring jobs included) |
+| Auth links | `GET /sign-in/options` (public: `{ emailLinks }`), `POST /sign-in/link` `{ email }` and `POST /password/forgot` `{ email }` (public, always `202` while e-mail is on, `409 hub_email_disabled` otherwise, `429 hub_rate_limited`), `POST /sign-in/link/verify` `{ token }` (signs in: answers `Me` and the cookie), `POST /password/reset` `{ token, password }` (`204`); an expired, used or unknown token is `400 hub_link_invalid` |
 | Tracker settings | `GET /statuses`, `/priorities`: the lists of every project where the caller reads reports, each entry with its `projectId`; `POST/PATCH/DELETE /projects/{id}/statuses[/{key}]`, `PUT …/statuses/order`, the same for `priorities` (admin) |
 | Privacy | `GET /privacy/reporter?email=` export, `DELETE /privacy/reporter` erase (admin); the e-mail goes in a `POST` body, never in a URL (§11) |
 
@@ -255,51 +280,116 @@ The [mockup](../design/hub-v1-mockup.html) is the reference for layout, tokens a
 | List | Filters (project, status, priority, assignee, date), search (SQLite FTS5 on description and page), sort, 50 per page; a select-all box, and once a report is chosen the bulk actions: status, priority and assignee when a project is filtered, delete always; without a project filter, a project choice next to Delete, with a short hint, sets the project filter (the same one as the filter bar, in the address) and unchecks the chosen reports of other projects, which unlocks status, priority and assignee; a ⋮ menu per row with the same actions for that report (reports:write). List and report side by side as in the inbox |
 | Board | The list's reports shown as columns, for exactly one project (without one it asks to pick it): one column per status of that project, 50 cards per column then "show more". Same filters as the list but the status, shared with it in the address, so switching view keeps them; same selection, bulk bar and ⋮ menu. Drag and drop (reports:write), with keyboard moves too, within a column and between columns, the card landing where it is dropped: the pointer shows a line where it will go, in its own column or another; by keyboard, Space picks it up, Left/Right choose the column, Up/Down its place there, Enter drops, Escape cancels, each step said in a live region. A move shows at once and is undone if the hub refuses it. The board takes the whole width while no report is open |
 | Report | Description, reporter, annotated screenshot, element, page, browser, viewport, locale, metadata, console and network entries, raw context; status track, priority, assignee; activity in its own scrolling area, newest at the bottom, with tabs All / Activity / Notes and the note composer under it; notes with @mentions, edited and deleted by their author. Beside the list, inbox or board, it closes with ✕ or Escape, and with a click outside it only for people who turned on that preference (Settings → Preferences; off by default); the focus then goes back to the row or card that opened it; a click on another row switches it |
-| Projects | Its own rail item: list and creation; one page per project with a second sidebar of topics, each its own route: General (name, colour, archive, delete), Widget (key and snippet), Allowed addresses, Members and their rights, Statuses and priorities (admin: the resolved status and the default priority are each a chip on their row, moved to another row by clicking its chip), webhooks; topics the user has no right to are hidden or read-only |
-| Team | People, roles, access, pending invitations (admin, a section of Settings) |
-| Settings | In the rail for everyone, opening on the first section the user can see. Preferences (everyone): the person's own dashboard options, stored on the hub (§5.1); retention, e-mail delivery test, hub name (admin) |
-| Profile | Name, password, two-factor, sign-in sessions, notification preferences, API keys |
-| Sign in, setup, invitation, reset | Public pages |
+| Projects | Its own rail item: list and creation; one page per project with a second sidebar of topics, each its own route: General (name, colour, archive, delete), Widget (key and snippet), Allowed addresses, Members and their rights, Statuses and priorities (admin: the resolved status and the default priority are each a chip on their row, moved to another row by clicking its chip), Notifications (with any notifications right and reports: read, otherwise hidden entirely; read-only without notifications: write): the project's webhooks (URL hint, format, events, on or off, last delivery), a form to add or change one (URL, format, events, on or off; for generic JSON the secret, revealed, copied or rotated; a Test button with its result in place), and one page per webhook listing its deliveries (event, time, state, status code, attempts, next try, error or response excerpt, Redeliver); topics the user has no right to are hidden or read-only |
+| Team | People, roles, access, pending invitations (admin, a section of Settings). With SMTP, a new or resent invitation says it was e-mailed and still offers its link to copy |
+| Settings | In the rail for everyone. Sections, each one subject with one Save, in this order: **Team**, **General** (hub name; the bell's refresh interval and how long its notifications are kept), **E-mail** (the mail server: host, port, security, user, password (never shown again, only replaced), sender; read-only with a note when `SMTP_URL` sets it; Send a test with its result in place; e-mails per minute, e-mail excerpt; the e-mailed links' lifetime from the package after step 5), **Webhooks** (webhooks per project, excerpt, timeout, delivery log kept by count and by days, each with keep forever), **Jobs** (the queue view of §10.5, then attempts, the delays following attempts, concurrent jobs, finished jobs kept with keep forever), **Preferences** (everyone: the person's own dashboard options, stored on the hub, §5.1). Admins land on Team, members see Preferences only. Each value is a row: label on the left and field on the right on a wide screen, stacked on a phone; a one-line help; the bounds and default shown compactly ("1-20 · default 6"); Restore the default; Keep forever where it applies. Retention of reports joins with step 6 |
+| Bell | At the top of the rail (in the top bar on narrow screens), for everyone: "Notifications" with the unread count; opens a small panel (full screen on phones), newest first: an icon per kind, a text such as "Ada assigned you #12 · Shop", the age, an unread dot; clicking one opens the report (or the list for a bulk change) and marks it read; "Mark all as read" and "See all", a full page `/notifications` with an All / Unread filter. "Inbox" keeps its meaning: reports to triage |
+| Profile | Name, password, two-factor, sign-in sessions, **Notifications** (a table of the events (new reports, reports assigned to me, mentions, status changes of reports assigned to me), two columns each, **In the hub** and **By e-mail**; new reports per project, both channels, for the projects whose reports the person reads; the e-mail column disabled with "E-mail delivery is off" while e-mail is off, the hub column working without it), API keys |
+| Sign in, setup, invitation, reset | Public pages. Sign-in offers "Forgot your password?" and "E-mail me a sign-in link" while e-mail is on; a reset page (`/reset-password/:token`) and a sign-in link page (`/sign-in/link/:token`) |
 
+- **Hub name**: shown at the top of the rail in place of "FixThisPlz", and used in e-mail subjects and webhook payloads; the public pages keep "FixThisPlz".
 - **Choices**: open-ended lists (projects, people, the statuses and priorities of every project) are searchable selects; short fixed lists (the sort, one project's statuses and priorities) are plain dropdowns. A report's #number sits next to its title in rows and cards.
 - **Languages**: English and French from V1 (one messages module, locale from the profile, then the browser).
 - **Preferences**: a plain list of options, each a checkbox with a one-line hint, saved as soon as it changes and shown at once (put back if the hub refuses). V1 starts with one: *Close the report when I click outside it* (off). Keyboard shortcut options and the like join the same list later; options that need more than on/off get their own control in the same list.
 - **Tips**: short good-practice notes (triage first, one owner per bug), each can be dismissed; a profile switch hides them all.
+- **Responsive**: every screen works at 390, 768 and 1280 pixels wide and in between: no horizontal page scroll (wide tables scroll inside their own box), no text overflowing its box, controls large enough to use by touch. The end-to-end suite visits every page at those three widths and fails on a horizontal page overflow (§13).
 - **Accessibility**: keyboard use everywhere, including the board; visible focus; WCAG 2.2 AA contrast in both themes; reduced motion respected.
 - **Security headers**: strict CSP without inline scripts (`default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`), `X-Content-Type-Options`, `Referrer-Policy: same-origin`, `Permissions-Policy`. The context is shown as text, never as HTML; page links are clickable only for `http(s)`.
 
 ## 10. Notifications and jobs
 
+A domain change that notifies (a new report, a triage change, a note) queues one **event** in its own transaction: `{ id: "evt_…", type, at, actor, project, reports, change }` with the labels and excerpt of that moment. A refused change queues nothing. The worker then works out, as rights stand at that time, the in-hub notifications, e-mails and webhook deliveries it gives: the notifications are written in that same run, each e-mail and delivery is a job of its own. System-driven changes (a deleted status moving its reports, an unassignment because rights changed) and `new` → `seen` notify nobody.
+
 ### 10.1 E-mail
 
 | Event | Who |
 |---|---|
-| New report | Users who can read the project's reports and turned "new reports" on (default: admins) |
-| Assigned | The new assignee, unless they assigned themselves |
-| Mentioned | Each person a note mentions ("Ada mentioned you on report #12"), unless they wrote it, only while they still read the project's reports; an edited note notifies only the people it newly mentions. Mentions are stored from step 4; this e-mail comes with step 5 |
-| Invitation, sign-in link, password reset, password changed | The person concerned |
+| New report | Users who can read the project's reports and turned "new reports" by e-mail on for it (default: admins) |
+| Assigned | The new assignee, unless they assigned themselves; a bulk assignment sends one e-mail per assignee listing the reports |
+| Mentioned | Each person a note mentions ("Ada mentioned you on report #12"), unless they wrote it, only while they still read the project's reports; an edited note notifies only the people it newly mentions |
+| Status changed | The assignee of a report whose status changed, unless they changed it, while they still read the project's reports and turned it on (default off); a bulk change sends one e-mail per assignee listing the reports |
+| Invitation, password changed | The person concerned |
+| Sign-in link, password reset | The person concerned, from the package after step 5 (§6.2, §14) |
 
-Plain and HTML parts, in the recipient's language, with a link to the report. No reporter e-mail in the body, only "a visitor" or the e-mail when the recipient can read the report anyway.
+- Plain and HTML parts with a link to the report, the hub name in the subject (`[Hub name] New report #12 · Shop`), and the description cut at the e-mail excerpt length (§10.6). The reporter is always "a visitor": their e-mail never appears in a team e-mail.
+- Who receives a team e-mail is checked again when it is sent: someone who lost the right, was unassigned, or whose mention was deleted in the meantime gets nothing.
+- Team e-mails carry `List-Unsubscribe` to Profile → Notifications; invitation and password e-mails have no opt-out.
+- English in step 5; the texts sit in one messages object shaped like the dashboard's, so French comes with step 7.
+- At most the hub-wide e-mails per minute of §10.6; the others wait their turn without using an attempt.
+- **Mail server**: `SMTP_URL` when set (§4); otherwise the one of Settings → E-mail: host, port (1-65535), security (`none`, `starttls` (required), `tls`), user and password (optional, the password sealed in `settings` and never answered again, only replaced or removed; it is kept only while the host, port, security and user stay the same, so it must be typed again to change them and never follows the server elsewhere), sender (`Name <address>` or an address). Saving it rebuilds the mailer at once, without a restart: the next e-mail job and the next test use it, and the hub checks the server once and logs `smtp ready` or `smtp unreachable` (never the password). Removing it turns e-mail off. *Send a test* sends to the admin at once and shows the SMTP code of a failure, never the server's text. With `security: none` the screen warns that the password travels in clear.
+- Turning e-mail off (or a restart without it) fails the e-mails still queued with "E-mail is off"; they stay retryable from Settings → Jobs.
+- **V2**: e-mailing the reporter when their report reaches the resolved status. It needs the reporter's recorded consent (a protocol change), a one-click unsubscribe and reporter-language texts. Step 5 only says `isResolved` in `report.status_changed`.
 
-### 10.2 Webhooks
+### 10.2 In-hub notifications (the bell)
 
-Ported from the plugin, per project, up to 5:
+| Kind | Who | Text |
+|---|---|---|
+| `assigned` | The new assignee, unless they assigned themselves | "Ada assigned you #12 · Shop" (a bulk: "Ada assigned you 3 reports · Shop") |
+| `mentioned` | Each person a note mentions, unless they wrote it (an edit: the newly mentioned only) | "Ada mentioned you on #12 · Shop" |
+| `new_report` | Those who read the project's reports and want new reports in the hub for it | "New report #12 · Shop" |
+| `status_changed` | The assignee of a report whose status changed, unless they changed it (not New → Seen) | "Ada moved #12 to Fixed · Shop" (a bulk: "Ada moved 3 of your reports to Fixed · Shop") |
 
-- **Formats**: generic JSON, Slack, Discord, Teams (incoming webhook URLs).
-- **Events**: `report.created`, `report.status_changed` (not New → Seen), `report.assigned`, `test`.
-- **Generic JSON** carries `X-FixThisPlz-Event` and `X-FixThisPlz-Signature: sha256=<HMAC of the body>` with the webhook's own secret, plus a timestamp in the body so receivers can refuse replays.
-- **Payload**: report id, number, project, status, priority, page, link; **no personal data** (no reporter e-mail, no description beyond 140 characters, no screenshot).
-- **URL checks**: `https` only (or `http` on `localhost` in development); addresses that resolve to private, loopback or link-local ranges are refused, at save time and again at send time (SSRF).
-- 5-second timeout; any non-2xx answer is a failure.
+- Written by the same fan-out that decides the e-mail recipients, with the same rights check, the in-hub choice of each person (§5.1: all on by default) instead of the e-mail one. They work without a mail server.
+- When read, a notification of a project whose reports the person no longer reads is left out (and not counted); one whose report or note was deleted is gone with it.
+- The dashboard asks for the unread count every refresh interval of §10.6 (default 30 seconds) while the page is visible, and reads the list when the panel opens or the count changes. Opening one marks it read; "Mark all as read" marks every one.
+- Kept for the retention of §10.6 (default 90 days, or forever), read or not, then deleted by the daily job.
 
-### 10.3 Queue
+### 10.3 Webhooks
 
-E-mails and webhooks are jobs in the `jobs` table, run by a worker inside the server process:
+Ported from the plugin, per project, up to the maximum of §10.6:
 
-- Retries after 1 min, 5 min, 30 min, 2 h, 12 h, then the job is marked failed. The webhook's page shows the last deliveries and their errors.
-- A job is claimed in one transaction, so a crash never sends twice from the same claim; receivers get an event id to deduplicate.
-- Finished jobs are deleted after 30 days.
-- The daily maintenance (retention, session clean-up, backup) is also a job.
+- **Formats**: generic JSON, Slack, Discord, Teams (incoming webhook URLs). A bulk action sends one signed event per report in generic JSON and one summary message in the chat formats.
+- **Events**: `report.created`, `report.status_changed` (not New → Seen), `report.assigned` (not an unassignment, which e-mails nobody either), each chosen per webhook; `test` from the Test button.
+- **Generic JSON** carries `X-FixThisPlz-Event`, `X-FixThisPlz-Delivery`, `X-FixThisPlz-Webhook-Version: 1` and `X-FixThisPlz-Signature: sha256=<HMAC of the body>` with the webhook's own secret, plus the event `id` and a `timestamp` in the body so receivers can drop duplicates and refuse replays. Fields may be added within version 1; removing or renaming one is version 2.
+- **Payload**: the hub name and URL; the project; the report's id, number, link, page, status (with `isDone` and `isResolved`), priority, assignee name; the change; the actor's name; the description cut at the webhook excerpt length (§10.6). **No reporter data**: no e-mail, no screenshot, no context.
+- **URL checks**: `https` only, without a user or password in it; every address the host resolves to must be public (private, loopback, link-local, multicast and reserved ranges refused, IPv4-mapped forms included), at save time and again when connecting, on the address actually used (no DNS rebinding). `FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS` lifts both for development (§4). URLs are stored encrypted (§5.1).
+- Redirects are not followed; the timeout is the webhook timeout of §10.6; any non-2xx answer is a failure; the answer is read up to 4 KiB.
+- **Delivery log**: every delivery and each of its attempts is recorded (§5.1) and shown on the webhook's page; a finished delivery can be redelivered.
+- **Rights**: webhooks are seen and changed only with reports: read on the project as well (§6.3).
+
+### 10.4 Queue
+
+E-mails, webhooks and the fan-out of events are jobs in the `jobs` table, run by a worker inside the server process:
+
+- A job is claimed in one statement with a lease, so two workers never run it at once and a job cut off by a crash or a stop runs again once its lease ends. Delivery is therefore **at least once**: a crash between a successful send and its record sends again, and receivers deduplicate with the event id.
+- A failed attempt is retried after the next delay of §10.6; once it has failed the maximum number of attempts, it is dead and shown as failed. A permanent failure (SMTP 5xx, HTTP 4xx other than 408 and 429, a URL that now resolves to a private address) is dead at once; `Retry-After` on 429 and 503 is followed, capped at the longest retry delay.
+- The worker runs the concurrent jobs of §10.6 and reads the settings again before each run, so a change applies without a restart.
+- Finished jobs, delivery rows and in-hub notifications are deleted by a daily job as §10.6 says. The daily maintenance of step 6 (retention, session clean-up, backup) joins that job.
+- On `SIGTERM` or `SIGINT` the worker stops claiming and waits 10 seconds for the jobs in flight, then the server and the database close.
+
+### 10.5 Jobs view
+
+Settings → Jobs, for admins, shows the queue as it is:
+
+- **States**, each a counter that filters the list: *pending* (waiting for its first run, or for its turn), *running* (leased now), *retry scheduled* (failed at least once, next attempt set), *dead* (failed for good, or cancelled). Done jobs are not listed.
+- **List**, 50 a page, newest first, filtered by state and by kind (*E-mail*, *Webhook*, *Event*, *Maintenance*): a summary without any secret ("E-mail · Assigned → Ada", "E-mail · Invitation", "Webhook Slack · Shop · report.created", "Event · report.created · Shop"), the attempts, the last error, the next attempt. Never an address, a URL, a token or a description.
+- **Actions**: *Retry now* on a dead job (it runs at once with a fresh count of attempts; a webhook's delivery shows retrying again) or a retry scheduled (its next attempt moves to now); *Cancel* on a pending job (it becomes dead, "Cancelled"; a webhook's delivery becomes skipped). A job that changed state meanwhile answers `409 hub_job_state`.
+- **Recurring jobs** (the daily maintenance) are shown apart with their next run, without actions.
+- It replaces step 5's "recent failures" of e-mails: that is the *dead* and *E-mail* filters.
+
+### 10.6 Adjustable values
+
+Set by an admin in Settings and stored in `settings`; the API refuses a value outside its bounds (`400 hub_invalid_request`). Only the queue's inner mechanics stay fixed: the lease (2 minutes, longer than any timeout), the idle poll (1 second) and the stop grace (10 seconds); so do safety limits that are not behaviour a team tunes: the sign-in lockout and the e-mailed links' request limits (§6.2), the SMTP timeouts (30 s), the 4 KiB webhook answer, and page sizes.
+
+| Section | Value | Default | Bounds |
+|---|---|---|---|
+| General | Hub name | "FixThisPlz" | 1-60 characters |
+| General | Bell refresh interval | 30 s | 10-600 s |
+| General | Notifications kept | 90 days | 1-365 days, or forever |
+| E-mail | E-mails per minute, hub-wide | 60 | 1-1000 |
+| E-mail | E-mail excerpt | 300 characters | 0-1000 (0: no description) |
+| E-mail | E-mailed links valid for (package after step 5) | 30 min | 5-1440 min |
+| Webhooks | Webhooks per project | 5 | 1-50; lowering it keeps the existing ones but refuses new ones |
+| Webhooks | Webhook excerpt | 140 characters | 0-500 (0: no description) |
+| Webhooks | Webhook timeout | 5 s | 1-30 s |
+| Webhooks | Deliveries kept per webhook | 100 | 10-1000, or all |
+| Webhooks | Delivery log kept | 30 days | 1-365 days, or forever |
+| Jobs | Attempts before a job is dead | 6 | 1-20 |
+| Jobs | Retry delays | 1 min, 5 min, 30 min, 2 h, 12 h | Each 10 s-48 h; exactly one fewer than the attempts, so changing the attempts adds delays (a copy of the last one) or drops the last ones |
+| Jobs | Concurrent jobs | 4 | 1-16 |
+| Jobs | Finished jobs kept | 30 days | 1-365 days, or forever |
+
+The mail server (E-mail) is stored the same way (§10.1), without bounds of its own beyond its validation.
 
 ## 11. Privacy and security
 
@@ -308,7 +398,7 @@ E-mails and webhooks are jobs in the `jobs` table, run by a worker inside the se
 - **No IP address** is stored; rate limits keep addresses in memory only.
 - **Retention**: done reports and their screenshots are deleted after N months (setting, default off, as in the plugin), by the daily job.
 - **Reporter's rights**: an admin finds every report of an e-mail (through the hash), exports them as JSON, or erases them.
-- **Logs**: structured JSON lines; never passwords, keys, tokens, reporter e-mails or descriptions.
+- **Logs**: structured JSON lines; never passwords (the mail server's included), keys, tokens, reporter e-mails, descriptions, e-mail addresses of recipients or of people asking for a link, or webhook URLs.
 - **Audit**: sign-ins, failed sign-ins, role and access changes, key creation and removal, deletions and exports are recorded in an `audit` list readable by admins.
 
 ## 12. Running it
@@ -322,9 +412,9 @@ E-mails and webhooks are jobs in the `jobs` table, run by a worker inside the se
 
 ## 13. Tests
 
-- **Unit**: `can()` with every role, area, level and scope (full coverage); protocol rules and every error code; status rules; payload formats and signatures; retry schedule; SSRF checks; encryption round trip; config validation.
-- **Integration** (Vitest, `app.request()`, a temporary SQLite file): every route signed out, with each right, and with a personal key (normal and read-only); setup code; invitations; lockout; CSRF and `Origin` refusals; CORS per project; key replacement grace period; retention job; jobs surviving a restart.
-- **End to end** (Playwright, Chromium and Firefox): start the hub on a temporary folder, set up the admin, create a project, send a report from `examples/basic` with a screenshot, find it in the inbox, triage it on the board, check a member with "chosen projects" sees only theirs, receive the webhook on a local test receiver.
+- **Unit**: `can()` with every role, area, level and scope (full coverage); protocol rules and every error code; status rules; payload formats and signatures; retry schedule; SSRF checks; every setting's bounds and default; encryption round trip; config validation; the job states and their summaries; who gets each in-hub notification.
+- **Integration** (Vitest, `app.request()`, a temporary SQLite file): every route signed out, with each right, and with a personal key (normal and read-only); setup code; invitations; lockout; CSRF and `Origin` refusals; CORS per project; key replacement grace period; retention job; jobs surviving a restart; who receives each e-mail and in-hub notification as rights stand when it is sent; a settings change applied by the next run; a mail server saved in the settings used by the next e-mail without a restart, and `SMTP_URL` winning over it; webhook routes refused without reports: read; retrying and cancelling jobs; the e-mailed links never telling whether an address exists, expiring, working once and rate-limited.
+- **End to end** (Playwright, Chromium and Firefox): start the hub on a temporary folder, set up the admin, create a project, send a report from `examples/basic` with a screenshot, find it in the inbox, triage it on the board, check a member with "chosen projects" sees only theirs, receive the webhook on a local test receiver. The hub's own suite (`packages/hub/e2e`) starts the built hub that way with local webhooks allowed; step 5 adds its webhook scenario (a project, its address, a signed generic webhook added in the dashboard, a report to the public endpoint, the signed delivery checked on the receiver and shown delivered in the log), a responsive check (`e2e/responsive.spec.ts`) visits every page of the dashboard (sign-in, setup, inbox, list, report, board, projects and each topic, a webhook's log, each settings section, the profile and each topic, the bell's panel and page) at 390, 768 and 1280 pixels wide and fails when the page scrolls sideways (`scrollWidth` above `clientWidth` of the document); step 7 the rest.
 - CI runs them all, as for the widget.
 
 ## 14. Work order
@@ -335,7 +425,8 @@ Each step is reviewed before the next one. Steps 1 to 3 give a usable hub.
 2. **Projects and access**: projects, origins, keys, `member_access`, `can()`, invitations, team page.
 3. **Endpoint and reports**: protocol v1 endpoint, report storage, inbox, list, report page, statuses and priorities.
 4. **Tracker**: board, bulk actions, notes and history, assignees, search, CSV export, settings for statuses and priorities; then, after review, per-project statuses and priorities, the resolved status, row menus, board filters and reordering, note mentions, editing and deletion; then, after a second review, the bulk bar's project choice, the report's side kept on the list and the inbox, closing on a click outside as a preference (Settings → Preferences), board drops at a chosen place in another column, and the default priority as a chip.
-5. **Jobs and notifications**: queue, e-mail, webhooks and their delivery log.
+5. **Jobs and notifications**: hub settings (General, Notifications), queue, e-mail to the team, per-project webhooks and their delivery log, the screens for them (Settings, Profile → Notifications, the project's Notifications topic). Not in it: widget customisation, keyboard shortcuts.
+   Then, after review, in four passes: (1) webhook rights tied to reports: read, the settings in sections (Team, General, E-mail, Webhooks, Jobs, Preferences), the mail server in the dashboard, and the jobs view; (2) in-hub notifications (the bell) with two channels in Profile → Notifications; (3) as a small package of its own, the sign-in link and password reset e-mails, on the queue and mailer; (4) a responsive pass on every screen at 390, 768 and 1280 pixels, with its end-to-end check.
 6. **Privacy and operations**: encryption, retention, reporter export and erasure, audit list, backups, Docker image, health checks.
 7. **Finish**: API keys and OpenAPI page, French, tips, the end-to-end suite, README (quick start becomes real; roadmap), Tududi notes.
 
