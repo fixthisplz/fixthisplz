@@ -1,11 +1,12 @@
 import { DEFAULT_MASKING } from "@fixthisplz/schema";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { projects } from "../src/server/db/schema/index.js";
+import { priorities, projects, statuses } from "../src/server/db/schema/index.js";
 import {
 	addOrigin,
 	createProject,
 	createPublicKey,
+	deleteProject,
 	listOrigins,
 	PUBLIC_KEY_GRACE_MS,
 	projectForPublicKey,
@@ -17,6 +18,8 @@ import {
 	updateProject,
 	widgetSettingsUrl,
 } from "../src/server/projects.js";
+import { projectPriorities, projectStatuses } from "../src/server/reports.js";
+import { DEFAULT_PRIORITIES, DEFAULT_STATUSES } from "../src/server/tracker.js";
 import { testDatabase } from "./helpers.js";
 
 const GRACE = { grace: true };
@@ -201,5 +204,25 @@ describe("projectHoldingKey", () => {
 
 		expect(projectHoldingKey(db, "pk_unknown")).toBeUndefined();
 		expect(projectHoldingKey(db, project.publicKey)).toBeUndefined();
+	});
+});
+
+describe("createProject() and deleteProject()", () => {
+	it("give a new project the default statuses and priorities, and take them away with it", () => {
+		const { db, dataDir } = testDatabase();
+		const project = createProject(db, { name: "Site", color: "purple" });
+		const other = createProject(db, { name: "Other", color: "green" });
+
+		expect(projectStatuses(db, project.id).map((entry) => entry.key)).toEqual(
+			DEFAULT_STATUSES.map((entry) => entry.key),
+		);
+		expect(projectPriorities(db, project.id).map((entry) => entry.key)).toEqual(
+			DEFAULT_PRIORITIES.map((entry) => entry.key),
+		);
+		deleteProject(db, dataDir, project.id);
+
+		expect(db.select().from(statuses).where(eq(statuses.projectId, project.id)).all()).toEqual([]);
+		expect(db.select().from(priorities).where(eq(priorities.projectId, project.id)).all()).toEqual([]);
+		expect(projectStatuses(db, other.id)).toHaveLength(DEFAULT_STATUSES.length);
 	});
 });

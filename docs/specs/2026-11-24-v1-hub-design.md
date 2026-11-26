@@ -24,7 +24,7 @@
 - Accounts: first-run setup, invitations, password and sign-in link, sessions, personal API keys (§6).
 - Roles: admin and member, member access per project or for every project (§6.3).
 - Projects: public key, allowed addresses, members (§8).
-- Tracker: inbox, list, board, report page, statuses and priorities, assignee, notes, history, bulk actions, CSV export (§9).
+- Tracker: inbox, list, board, report page, statuses and priorities per project, assignee, notes with mentions, history, bulk actions, CSV export (§9).
 - Notifications: e-mail and webhooks (generic signed JSON, Slack, Discord, Teams) through a retried job queue (§10).
 - Privacy: a per-project masking rule (on by default: the values of URL parameters whose names contain a listed word, e-mail addresses and tokens), applied by the widget before sending and again by the hub on reception; reporter e-mail encrypted at rest; retention and purge; export and erasure of one reporter's data (§11).
 - Management API v1 with OpenAPI documentation, used by the dashboard itself (§7.2).
@@ -107,16 +107,21 @@ project_origins (project_id, origin)                       -- e.g. https://www.e
 member_access   (user_id, project_id NULL,                 -- NULL means every project
                  reports, settings, notifications)          -- 'none' | 'read' | 'write'
 invitations     (id, email, role, access_json, token_hash, invited_by NULL, expires_at, accepted_at, cancelled_at)
-statuses        (key, label, color, position, is_done, is_locked)   -- hub-wide, like the plugin
-priorities      (key, label, color, position, is_default)
+statuses        (project_id, key, label, color, position,       -- per project (§5.2), key unique in its project
+                 is_done, is_locked, is_resolved)
+priorities      (project_id, key, label, color, position, is_default)
 reports         (id, project_id, number, created_at, description, page_url,
                  context_json, has_screenshot,
                  reporter_email_enc, reporter_email_hash,
-                 status, priority, assignee_id NULL,
+                 status, priority, assignee_id NULL,                -- (project_id, status) and (project_id, priority)
+                 board_position,                                    --   point at the project's own lists
                  seen_at, status_changed_at, done_at)
-report_activity (id, report_id, at, user_id NULL, kind, from_value, to_value, body)
-                -- kind: created | status | priority | assignee | note
+report_activity (id, report_id, at, user_id NULL, kind, from_value, to_value, body, edited_at NULL)
+                -- kind: created | status | priority | assignee | note | note_deleted
+note_mentions   (activity_id, user_id)                     -- the people a note mentions; deleted with either
 notification_prefs (user_id, project_id NULL, on_new, on_assigned)
+user_preferences (user_id PRIMARY KEY,                     -- the dashboard's options of one person (§9)
+                  close_report_on_click_outside INTEGER NOT NULL DEFAULT 0)
 webhooks        (id, project_id, url, format, events_json, secret_enc, enabled)
 jobs            (id, kind, payload_json, run_at, attempts, last_error, done_at)
 settings        (key, value_json)                           -- retention, hub name…
@@ -126,12 +131,22 @@ schema_version  -- Drizzle Kit's migrations table
 - `reports.number` counts per project (`#128` in project A and `#128` in project B), so a client never sees another client's volume. The API addresses reports by `id`.
 - Screenshots go to `screenshots/<id>.jpg`, written under a temporary name and renamed once the row is committed.
 - `member_access`: a member has either one row with `project_id NULL`, or one row per chosen project, never both. A partial unique index and a check in the code enforce it.
-- Deleting a project deletes its reports, screenshots, origins, webhooks and access rows.
-- Deleting a person (§6.4) deletes their account, sessions, passwords, access rows, notification preferences and personal API keys (cascade). Every other column that points at a user (`invitations.invited_by`, `reports.assignee_id`, `report_activity.user_id`, the audit entries) is nullable with `ON DELETE SET NULL`, so what they did stays; the dashboard shows such a user as "Former member" ("—" for an invitation's author).
+- Deleting a project deletes its reports, screenshots, origins, webhooks, access rows, statuses and priorities.
+- `reports.board_position` orders a board column (one project, one status), smallest first. A new report, and a report whose status changes, goes to the top of its column; moving a card within its column renumbers the cards after it. A card dropped on another column of the board changes status and lands at the place it was dropped, both in one transaction (§7.2). The list keeps its own sorts.
+- `user_preferences` holds one row per person who changed an option; without a row, every option has its default (all off). One column per option, so each is typed and has its own default; a new option is a new column with a default, in a new migration.
+- A note can be edited by its author (`edited_at` is set and the dashboard shows "edited") and deleted by its author or an admin: the note and its mentions go, and a `note_deleted` entry by whoever deleted it takes their place in the history.
+- Deleting a person (§6.4) deletes their account, sessions, passwords, access rows, notification preferences, dashboard preferences and personal API keys (cascade). Every other column that points at a user (`invitations.invited_by`, `reports.assignee_id`, `report_activity.user_id`, the audit entries) is nullable with `ON DELETE SET NULL`, so what they did stays; the dashboard shows such a user as "Former member" ("—" for an invitation's author).
 
 ### 5.2 Statuses and priorities
 
-As in the plugin: `new`, `seen` (both locked), `confirmed`, `in_progress`, `fixed`, `wont_fix`, `duplicate`; the last three count as done. Renamable, colourable, reorderable, up to 20; deleting one moves its reports to another. Priorities: `low`, `normal` (default), `high`, `critical`, up to 10. Opening a `new` report makes it `seen`.
+Each project has its own lists, since teams name urgency their own way (a company may want *Manager*, *Direction*, *Board*). A new project starts with the plugin's: `new`, `seen` (both locked), `confirmed`, `in_progress`, `fixed`, `wont_fix`, `duplicate`; the last three count as done, and `fixed` is the resolved one. Priorities: `low`, `normal` (default), `high`, `critical`.
+
+- An admin renames, recolours, reorders, adds and deletes them in the project's settings: up to 20 statuses and 10 priorities per project; deleting one moves its reports to another of the same project. Keys are made from the label, unique in the project, and never change.
+- `new` and `seen` exist in every project and stay locked (never done, never deleted, never resolved): the inbox and the unread count read them across projects. Opening a `new` report makes it `seen`.
+- "Counts as done" stays a flag of each status, so each project chooses its own done statuses; a report gets its done date on reaching one (retention, §11, reads it).
+- Exactly one status per project is **resolved**: it is always a done one, and reaching it is what will tell the reporter that the report is fixed (V2, see §2). Marking another status resolved moves the flag (and makes it done); the resolved status cannot stop being done, and deleting it names the status that becomes resolved, as deleting the default priority names the new default.
+- The upgrade to per-project lists copies the hub-wide lists of step 4 into every existing project, keeps each report on the same keys, and marks resolved each project's first done status (`fixed` unless renamed away); a hub with no done status gets `fixed` back.
+- Across projects (the list without a project filter), values are told apart by their project: "Shop - Normal". Sorting by priority uses each priority's position in its own project.
 
 ### 5.3 Why SQLite only
 
@@ -154,7 +169,7 @@ When the `user` table is empty, every page redirects to `/setup`. The form needs
 
 ### 6.3 Roles and rights
 
-- **Admin**: every right on everything, including the team, statuses and priorities, retention, e-mail delivery and hub settings.
+- **Admin**: every right on everything, including the team, each project's statuses and priorities, retention, e-mail delivery and hub settings.
 - **Member**: rights in three areas, each `none`, `read`, or `read and write`:
 
   | Area | Read | Write |
@@ -166,8 +181,10 @@ When the `user` table is empty, every page redirects to `/setup`. The form needs
   The member gets either **every project** (one set of rights, also valid for projects created later) or **chosen projects** (one set of rights per project; other projects are invisible). The invitation form asks this as an explicit choice; an empty selection never means "everything".
 
 - **`can(user, projectId, area, level)`** in `access.ts` is the only function that decides. Every route calls it, the list queries filter on the projects it allows, and it has full test coverage.
-- Only users with `reports: write` on a project can be assigned its reports.
-- A member always manages their own profile, password, two-factor, notification preferences and API keys.
+- Only users with `reports: write` on a project can be assigned its reports. Removing someone from a project, or lowering their reports right below `write`, unassigns them from its reports, each with a history entry by whoever changed the rights.
+- **People shown follow access**, and the server enforces the same rules: the assignee choices of a report (its page, its row menu, the bulk bar) are the people who write its project's reports; the assignee filter offers those of the filtered project or, without one, of the projects the caller reads, never anyone of a project they cannot see; a note can mention only people who read the project's reports.
+- Notes: whoever writes a project's reports adds notes; the author edits and deletes their own; an admin deletes any.
+- A member always manages their own profile, password, two-factor, notification preferences, dashboard preferences (§9) and API keys.
 
 ### 6.4 Invitations
 
@@ -214,12 +231,12 @@ Under `/api/v1`, JSON, authenticated by the session cookie (dashboard, with a CS
 
 | Resource | Routes (rights) |
 |---|---|
-| Reports | `GET /reports` filter, search, sort, cursor pagination (reports:read); `GET /reports/{id}`, `/reports/{id}/screenshot.jpg`, `/reports/{id}/activity`; `PATCH /reports/{id}` status, priority, assignee; `POST /reports/{id}/notes`; `POST /reports/bulk`; `DELETE /reports/{id}` (reports:write); `GET /reports.csv` (reports:read) |
-| Projects | `GET /projects` (any right on the project); `POST /projects`, `DELETE /projects/{id}` (admin); `PATCH /projects/{id}`, origins, `POST /projects/{id}/key` to replace it (settings:write) |
+| Reports | `GET /reports` filter (a status or priority is a key, or `{projectId}:{key}` for one project's), search, sort (`newest`, `oldest`, `priority`, `board`), cursor pagination (reports:read); `GET /reports/{id}`, `/reports/{id}/screenshot.jpg`, `/reports/{id}/activity`; `PATCH /reports/{id}` status, priority, assignee; `PUT /reports/{id}/position` `{ after, status? }` places a card in its board column right after `after` (null: the top), or, with another `status` of its project, moves it to that column at that place: the status changes with the rules of `PATCH` (history entry, status, seen and done dates) and the place is set in the same transaction (`400` for an unknown status or an `after` that is not another card of the target column, after the report's own `404`/`403`; nothing written on a refusal); `POST /reports/{id}/notes` with mentions, `PATCH`/`DELETE /reports/{id}/notes/{noteId}` (author; an admin may delete); `POST /reports/bulk`; `DELETE /reports/{id}` (reports:write); `GET /reports.csv` (reports:read) |
+| Projects | `GET /projects` (any right on the project); `POST /projects`, `DELETE /projects/{id}` (admin); `PATCH /projects/{id}`, origins, `POST /projects/{id}/key` to replace it (settings:write); `GET /projects/{id}/assignees` (reports:read), `/projects/{id}/mentionable` (reports:write) |
 | Webhooks | `GET/POST/PATCH/DELETE /projects/{id}/webhooks`, `POST …/{wid}/test` (notifications) |
 | Team | `GET/POST /invitations`, `GET/PATCH/DELETE /users/{id}` (admin) |
-| Me | `GET/PATCH /me`, notification preferences, `GET/POST/DELETE /me/keys` |
-| Tracker settings | `GET /statuses`, `/priorities` (any signed-in user); changes (admin) |
+| Me | `GET/PATCH /me`, notification preferences, `GET/PATCH /me/preferences` (the dashboard's options, every option answered with its value or default; a `PATCH` sends only the options it changes), `GET/POST/DELETE /me/keys` |
+| Tracker settings | `GET /statuses`, `/priorities`: the lists of every project where the caller reads reports, each entry with its `projectId`; `POST/PATCH/DELETE /projects/{id}/statuses[/{key}]`, `PUT …/statuses/order`, the same for `priorities` (admin) |
 | Privacy | `GET /privacy/reporter?email=` export, `DELETE /privacy/reporter` erase (admin); the e-mail goes in a `POST` body, never in a URL (§11) |
 
 Errors: `{ "code": "…", "message": "…" }` with codes of the form `hub_*`, listed in `shared/`. A missing right answers `404` for a resource the caller cannot see and `403` for one they can see but not change, so ids do not leak.
@@ -234,17 +251,19 @@ The [mockup](../design/hub-v1-mockup.html) is the reference for layout, tokens a
 
 | Screen | Content |
 |---|---|
-| Inbox | Reports to triage (`new`, `seen`) across the projects the user can see, with the unread count in the rail; list and report side by side on a wide screen |
-| List | Filters (project, status, priority, assignee, date), search (SQLite FTS5 on description and page), sort, 50 per page, bulk status/priority/assignee/delete |
-| Board | One column per status, 50 cards per column then "show more", drag and drop (reports:write) with keyboard moves too |
-| Report | Description, reporter, annotated screenshot, element, page, browser, viewport, locale, metadata, console and network entries, raw context; status track, priority, assignee, notes and history; delete |
-| Projects | Its own rail item: list and creation; one page per project with a second sidebar of topics, each its own route: General (name, colour, archive, delete), Widget (key and snippet), Allowed addresses, Members and their rights, webhooks; topics the user has no right to are hidden or read-only |
+| Inbox | Reports to triage (`new`, `seen`) across the projects the user can see, with the unread count in the rail; list and report side by side on a wide screen, the report's side inviting to choose a report while none is open |
+| List | Filters (project, status, priority, assignee, date), search (SQLite FTS5 on description and page), sort, 50 per page; a select-all box, and once a report is chosen the bulk actions: status, priority and assignee when a project is filtered, delete always; without a project filter, a project choice next to Delete, with a short hint, sets the project filter (the same one as the filter bar, in the address) and unchecks the chosen reports of other projects, which unlocks status, priority and assignee; a ⋮ menu per row with the same actions for that report (reports:write). List and report side by side as in the inbox |
+| Board | The list's reports shown as columns, for exactly one project (without one it asks to pick it): one column per status of that project, 50 cards per column then "show more". Same filters as the list but the status, shared with it in the address, so switching view keeps them; same selection, bulk bar and ⋮ menu. Drag and drop (reports:write), with keyboard moves too, within a column and between columns, the card landing where it is dropped: the pointer shows a line where it will go, in its own column or another; by keyboard, Space picks it up, Left/Right choose the column, Up/Down its place there, Enter drops, Escape cancels, each step said in a live region. A move shows at once and is undone if the hub refuses it. The board takes the whole width while no report is open |
+| Report | Description, reporter, annotated screenshot, element, page, browser, viewport, locale, metadata, console and network entries, raw context; status track, priority, assignee; activity in its own scrolling area, newest at the bottom, with tabs All / Activity / Notes and the note composer under it; notes with @mentions, edited and deleted by their author. Beside the list, inbox or board, it closes with ✕ or Escape, and with a click outside it only for people who turned on that preference (Settings → Preferences; off by default); the focus then goes back to the row or card that opened it; a click on another row switches it |
+| Projects | Its own rail item: list and creation; one page per project with a second sidebar of topics, each its own route: General (name, colour, archive, delete), Widget (key and snippet), Allowed addresses, Members and their rights, Statuses and priorities (admin: the resolved status and the default priority are each a chip on their row, moved to another row by clicking its chip), webhooks; topics the user has no right to are hidden or read-only |
 | Team | People, roles, access, pending invitations (admin, a section of Settings) |
-| Settings | Statuses, priorities, retention, e-mail delivery test, hub name (admin) |
+| Settings | In the rail for everyone, opening on the first section the user can see. Preferences (everyone): the person's own dashboard options, stored on the hub (§5.1); retention, e-mail delivery test, hub name (admin) |
 | Profile | Name, password, two-factor, sign-in sessions, notification preferences, API keys |
 | Sign in, setup, invitation, reset | Public pages |
 
+- **Choices**: open-ended lists (projects, people, the statuses and priorities of every project) are searchable selects; short fixed lists (the sort, one project's statuses and priorities) are plain dropdowns. A report's #number sits next to its title in rows and cards.
 - **Languages**: English and French from V1 (one messages module, locale from the profile, then the browser).
+- **Preferences**: a plain list of options, each a checkbox with a one-line hint, saved as soon as it changes and shown at once (put back if the hub refuses). V1 starts with one: *Close the report when I click outside it* (off). Keyboard shortcut options and the like join the same list later; options that need more than on/off get their own control in the same list.
 - **Tips**: short good-practice notes (triage first, one owner per bug), each can be dismissed; a profile switch hides them all.
 - **Accessibility**: keyboard use everywhere, including the board; visible focus; WCAG 2.2 AA contrast in both themes; reduced motion respected.
 - **Security headers**: strict CSP without inline scripts (`default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`), `X-Content-Type-Options`, `Referrer-Policy: same-origin`, `Permissions-Policy`. The context is shown as text, never as HTML; page links are clickable only for `http(s)`.
@@ -257,6 +276,7 @@ The [mockup](../design/hub-v1-mockup.html) is the reference for layout, tokens a
 |---|---|
 | New report | Users who can read the project's reports and turned "new reports" on (default: admins) |
 | Assigned | The new assignee, unless they assigned themselves |
+| Mentioned | Each person a note mentions ("Ada mentioned you on report #12"), unless they wrote it, only while they still read the project's reports; an edited note notifies only the people it newly mentions. Mentions are stored from step 4; this e-mail comes with step 5 |
 | Invitation, sign-in link, password reset, password changed | The person concerned |
 
 Plain and HTML parts, in the recipient's language, with a link to the report. No reporter e-mail in the body, only "a visitor" or the e-mail when the recipient can read the report anyway.
@@ -314,7 +334,7 @@ Each step is reviewed before the next one. Steps 1 to 3 give a usable hub.
 1. **Base**: package, config, Drizzle schema and migrations, Better Auth, setup, sign-in, profile, catalogue.
 2. **Projects and access**: projects, origins, keys, `member_access`, `can()`, invitations, team page.
 3. **Endpoint and reports**: protocol v1 endpoint, report storage, inbox, list, report page, statuses and priorities.
-4. **Tracker**: board, bulk actions, notes and history, assignees, search, CSV export, settings for statuses and priorities.
+4. **Tracker**: board, bulk actions, notes and history, assignees, search, CSV export, settings for statuses and priorities; then, after review, per-project statuses and priorities, the resolved status, row menus, board filters and reordering, note mentions, editing and deletion; then, after a second review, the bulk bar's project choice, the report's side kept on the list and the inbox, closing on a click outside as a preference (Settings → Preferences), board drops at a chosen place in another column, and the default priority as a chip.
 5. **Jobs and notifications**: queue, e-mail, webhooks and their delivery log.
 6. **Privacy and operations**: encryption, retention, reporter export and erasure, audit list, backups, Docker image, health checks.
 7. **Finish**: API keys and OpenAPI page, French, tips, the end-to-end suite, README (quick start becomes real; roadmap), Tududi notes.

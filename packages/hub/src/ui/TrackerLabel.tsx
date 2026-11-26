@@ -1,7 +1,9 @@
+import type { Project } from "../shared/projects.js";
 import type { Priority, Status } from "../shared/reports.js";
 import { trackerLabel } from "./inbox.js";
 import { messages } from "./messages.js";
 import type { SelectOption } from "./Select.js";
+import { scopedValues } from "./tracker-values.js";
 
 function TrackerLabel({
 	value,
@@ -36,11 +38,25 @@ export function PriorityLabel({ priority, priorities }: { priority: string; prio
 	);
 }
 
-/** The hub's priorities as `Select` options, each with its square dot. */
-export function priorityOptions(priorities: Priority[]): SelectOption[] {
-	return priorities.map((priority) => ({
-		value: priority.key,
-		label: trackerLabel(priority, messages.priorities),
-		icon: <span className={`dot square dot-${priority.color}`} aria-hidden="true" />,
-	}));
+/**
+ * Statuses (round dots) or priorities (square dots) as options, each with its dot: one project's valued by their keys,
+ * or with `projectsById` every project's, valued `{projectId}:{key}` and named "Project - Value" (`scopedValues()`).
+ */
+export function trackerOptions(
+	entries: (Status | Priority)[],
+	kind: "status" | "priority",
+	projectsById?: Map<number, Project>,
+): SelectOption[] {
+	const names = kind === "status" ? messages.statuses : messages.priorities;
+	const icon = (color: string) => (
+		<span className={`dot${kind === "priority" ? " square" : ""} dot-${color}`} aria-hidden="true" />
+	);
+	if (projectsById) {
+		return scopedValues(entries, projectsById, names).map(({ value, label, entry }) => ({
+			value,
+			label,
+			icon: icon(entry.color),
+		}));
+	}
+	return entries.map((entry) => ({ value: entry.key, label: trackerLabel(entry, names), icon: icon(entry.color) }));
 }

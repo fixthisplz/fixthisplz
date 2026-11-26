@@ -12,6 +12,7 @@ import { actorOf } from "../http/actor.js";
 import type { HubEnv, SignedIn } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
+import { listMentionable } from "../notes.js";
 import {
 	addOrigin,
 	createProject,
@@ -244,13 +245,31 @@ const listAssigneesRoute = createRoute({
 	},
 });
 
+const listMentionableRoute = createRoute({
+	method: "get",
+	path: "/api/v1/projects/{id}/mentionable",
+	tags,
+	summary: "Who a note on the project's reports can mention (reports: write)",
+	description: "The admins and the members who read the project's reports, with their name only.",
+	middleware: [requireSignedIn] as const,
+	request: { params },
+	responses: {
+		200: json(z.object({ people: z.array(assigneeSchema) }), "The people, admins first, by name"),
+		400: invalid,
+		401: signedOut,
+		403: errorResponse("The caller sees the project but may not write its reports (`hub_forbidden`)"),
+		404: hidden,
+	},
+});
+
 type Allowed = (actor: Actor, projectId: number) => boolean;
 type Opened = { refusal: "hidden" | "forbidden" } | { refusal?: undefined; actor: Actor; row: ProjectRow };
 const settingsRead: Allowed = (actor, id) => can(actor, id, "settings", "read");
 const settingsWrite: Allowed = (actor, id) => can(actor, id, "settings", "write");
 const reportsRead: Allowed = (actor, id) => can(actor, id, "reports", "read");
+const reportsWrite: Allowed = (actor, id) => can(actor, id, "reports", "write");
 
-/** Projects, their origins, key, members and possible assignees (spec §7.2, §8): the rights of spec §6.3, 404 or 403 as `projectRefusal()` says. */
+/** Projects, their origins, key, members, possible assignees and the people a note can mention (spec §7.2, §8): the rights of spec §6.3, 404 or 403 as `projectRefusal()` says. */
 export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const { db, config } = deps;
 
@@ -340,6 +359,13 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const opened = openProject(c.var.signedIn, id, reportsRead);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		return c.json({ assignees: listAssignees(db, id) }, 200);
+	});
+
+	app.openapi(listMentionableRoute, (c) => {
+		const { id } = c.req.valid("param");
+		const opened = openProject(c.var.signedIn, id, reportsWrite);
+		if (opened.refusal) return refuse(c, opened.refusal);
+		return c.json({ people: listMentionable(db, id) }, 200);
 	});
 
 	app.openapi(replaceKeyRoute, (c) => {

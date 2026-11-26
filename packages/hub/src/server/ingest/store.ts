@@ -7,6 +7,7 @@ import type { HubDatabase } from "../db/database.js";
 import { priorities, reportActivity, reports } from "../db/schema/index.js";
 import { describeError, type Log } from "../log.js";
 import type { ReporterEmailCrypto } from "../reporter-email.js";
+import { topOfColumn } from "../reports.js";
 import { SCREENSHOTS_FOLDER, screenshotPath } from "../screenshots.js";
 import type { Refusal } from "./messages.js";
 import type { Submission } from "./submission.js";
@@ -26,7 +27,8 @@ const SAVE_FAILED: Refusal = { error: errorCodes.saveFailed, message: "saveFaile
 export type StoredReport = { id: number; number: string };
 
 /**
- * Stores a checked submission as a `new` report of the project (spec §5.1). The screenshot is written under a
+ * Stores a checked submission as a `new` report of the project (spec §5.1), with the project's default priority, at
+ * the top of its board column. The screenshot is written under a
  * temporary name first, then takes the report's id once the row is committed, so no row ever names a missing file
  * and a failed insert leaves no file. The number, the row and its `created` activity are written in one transaction.
  * A screenshot that cannot be written or renamed answers `fixthisplz_store_failed`, a row that cannot be inserted
@@ -95,10 +97,11 @@ function insertReport({ db, reporterEmail }: StoreDeps, projectId: number, submi
 			.from(reports)
 			.where(eq(reports.projectId, projectId))
 			.get();
-		// The default priority; without one (step 4 lets admins edit them), the lowest.
+		// The project's default priority; without one, its lowest.
 		const priority = tx
 			.select({ key: priorities.key })
 			.from(priorities)
+			.where(eq(priorities.projectId, projectId))
 			.orderBy(desc(priorities.isDefault), asc(priorities.position))
 			.limit(1)
 			.get();
@@ -114,6 +117,7 @@ function insertReport({ db, reporterEmail }: StoreDeps, projectId: number, submi
 				reporterEmailEnc: email === undefined ? null : reporterEmail.encrypt(email),
 				reporterEmailHash: email === undefined ? null : reporterEmail.hash(email),
 				priority: priority?.key ?? "",
+				boardPosition: topOfColumn(db, projectId, "new"),
 			})
 			.returning({ id: reports.id, number: reports.number })
 			.get();

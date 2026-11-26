@@ -3,22 +3,16 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { hubErrors } from "../../shared/errors.js";
 import { reportSorts } from "../../shared/inbox.js";
-import { MAX_BULK_REPORTS, MAX_NOTE_LENGTH, MAX_SEARCH_LENGTH } from "../../shared/limits.js";
-import {
-	prioritySchema,
-	reportActivityEntrySchema,
-	reportDetailSchema,
-	reportSummarySchema,
-	statusSchema,
-} from "../../shared/reports.js";
+import { MAX_BULK_REPORTS, MAX_SEARCH_LENGTH } from "../../shared/limits.js";
+import { prioritySchema, reportDetailSchema, reportSummarySchema, statusSchema } from "../../shared/reports.js";
 import { type Actor, can } from "../access.js";
 import type { RouteDeps } from "../app.js";
+import type { HubDatabase } from "../db/database.js";
 import { actorOf } from "../http/actor.js";
 import type { HubEnv, SignedIn } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
 import {
-	addReportNote,
 	type ChangeRefusal,
 	changeReport,
 	changeReports,
@@ -31,10 +25,10 @@ import {
 	findReport,
 	findReports,
 	listPriorities,
-	listReportActivity,
 	listReports,
 	listStatuses,
 	markReportSeen,
+	placeReport,
 	REPORTS_PAGE_SIZE,
 	type ReportChanges,
 	type ReportRow,
@@ -42,7 +36,7 @@ import {
 import { screenshotPath } from "../screenshots.js";
 
 const tags = ["Reports"];
-const params = z.object({ id: z.coerce.number().int().positive() });
+export const params = z.object({ id: z.coerce.number().int().positive() });
 // A query parameter given once arrives as a string, given several times as an array.
 const oneOrMany = (description: string) =>
 	z
@@ -52,8 +46,12 @@ const oneOrMany = (description: string) =>
 		.describe(description);
 const filterQuery = z.object({
 	project: z.coerce.number().int().positive().optional().describe("Only this project's reports"),
-	status: oneOrMany("Only reports in one of these statuses (repeat the parameter for several)"),
-	priority: oneOrMany("Only reports with one of these priorities (repeat the parameter for several)"),
+	status: oneOrMany(
+		"Only reports in one of these statuses: a key (that status in any project) or `{projectId}:{key}` (that project's); repeat the parameter for several",
+	).openapi({ example: ["fixed", "3:in_progress"] }),
+	priority: oneOrMany(
+		"Only reports with one of these priorities: a key or `{projectId}:{key}`, as `status`; repeat the parameter for several",
+	).openapi({ example: ["3:high"] }),
 	inbox: z.enum(["true", "false"]).optional().describe("`true`: only the reports to triage (`new` and `seen`)"),
 	from: z.iso.datetime({ offset: true }).optional().describe("Created at or after this date-time"),
 	to: z.iso.datetime({ offset: true }).optional().describe("Created before this date-time"),
@@ -71,15 +69,20 @@ const filterQuery = z.object({
 		.optional()
 		.describe("Only the reports assigned to this user id, or `none` for the unassigned ones")
 		.openapi({ example: "none" }),
-	sort: z.enum(reportSorts).default("newest").describe("Newest or oldest first, or highest priority first"),
+	sort: z
+		.enum(reportSorts)
+		.default("newest")
+		.describe(
+			"Newest or oldest first, highest priority first (each priority's position in its project), or a board column's order (`board`)",
+		),
 });
 const listQuery = filterQuery.extend({
 	cursor: z.string().max(200).optional().describe("The `nextCursor` of the previous page, with the same sort"),
 	limit: z.coerce.number().int().min(1).max(REPORTS_PAGE_SIZE).default(REPORTS_PAGE_SIZE),
 });
 const key = z.string().max(100);
-const statusKey = key.describe("A status key (`GET /statuses`)");
-const priorityKey = key.describe("A priority key (`GET /priorities`)");
+const statusKey = key.describe("A status key of the report's project (`GET /statuses`)");
+const priorityKey = key.describe("A priority key of the report's project (`GET /priorities`)");
 const assigneeId = key
 	.nullable()
 	.describe("A user who writes the project's reports (`GET /projects/{id}/assignees`), or null to unassign");
@@ -91,9 +94,17 @@ const changesSchema = z
 	})
 	.refine((changes) => Object.keys(changes).length > 0, { message: "Change at least one field" })
 	.openapi({ example: { status: "confirmed", priority: "high", assigneeId: "Xq3nL0b2c9AaKk1mPzR8sT4u" } });
-const noteSchema = z
-	.strictObject({ body: z.string().trim().min(1).max(MAX_NOTE_LENGTH).describe("The note, trimmed") })
-	.openapi({ example: { body: "Reproduced on Firefox 140." } });
+const positionSchema = z
+	.strictObject({
+		after: z
+			.number()
+			.int()
+			.positive()
+			.nullable()
+			.describe("The report of the target column it goes right after, or null for the top"),
+		status: statusKey.optional().describe("The target column's status; the report's own when left out"),
+	})
+	.openapi({ example: { after: 12, status: "confirmed" } });
 const ids = z
 	.array(z.number().int().positive())
 	.min(1)
@@ -109,18 +120,18 @@ const bulkSchema = z
 	])
 	.openapi({ example: { ids: [12, 13], action: "status", value: "fixed" } });
 
-const json = <T extends z.ZodType>(schema: T, description: string) => ({
+export const json = <T extends z.ZodType>(schema: T, description: string) => ({
 	description,
 	content: { "application/json": { schema } },
 });
 const detailResponse = json(reportDetailSchema, "The report");
-const signedOut = errorResponse("Not signed in (`hub_unauthenticated`)");
-const invalid = errorResponse("Invalid request (`hub_invalid_request`)");
-const hidden = errorResponse("No such report, or none the caller may read (`hub_not_found`)");
-const forbiddenWrite = errorResponse(
+export const signedOut = errorResponse("Not signed in (`hub_unauthenticated`)");
+export const invalid = errorResponse("Invalid request (`hub_invalid_request`)");
+export const hidden = errorResponse("No such report, or none the caller may read (`hub_not_found`)");
+export const forbiddenWrite = errorResponse(
 	"The caller reads the report but may not change it (`hub_forbidden`), or the write is not from the hub's pages",
 );
-const jsonBody = <T extends z.ZodType>(schema: T) => ({
+export const jsonBody = <T extends z.ZodType>(schema: T) => ({
 	content: { "application/json": { schema } },
 	required: true,
 });
@@ -234,13 +245,13 @@ const patchRoute = createRoute({
 	tags,
 	summary: "Change a report's status, priority and assignee (reports: write)",
 	description:
-		"Each field that changes gets a history entry with its old and new value (user ids for the assignee). The assignee must write the project's reports.",
+		"Each field that changes gets a history entry with its old and new value (user ids for the assignee). The status and priority are keys of the report's project; a new status puts it at the top of that board column. The assignee must write the project's reports.",
 	middleware: [requireSignedIn] as const,
 	request: { params, body: jsonBody(changesSchema) },
 	responses: {
 		200: detailResponse,
 		400: errorResponse(
-			"Invalid body, no such status or priority, or an assignee who does not write the project's reports (`hub_invalid_request`)",
+			"Invalid body, no such status or priority in the report's project, or an assignee who does not write the project's reports (`hub_invalid_request`)",
 		),
 		401: signedOut,
 		403: forbiddenWrite,
@@ -258,17 +269,20 @@ const deleteRoute = createRoute({
 	responses: { 204: { description: "Deleted" }, 400: invalid, 401: signedOut, 403: forbiddenWrite, 404: hidden },
 });
 
-const noteRoute = createRoute({
-	method: "post",
-	path: "/api/v1/reports/{id}/notes",
+const positionRoute = createRoute({
+	method: "put",
+	path: "/api/v1/reports/{id}/position",
 	tags,
-	summary: "Add an internal note to a report's history (reports: write)",
-	description: `The note is trimmed; empty or longer than ${MAX_NOTE_LENGTH} characters, it is refused. Never shown to the reporter.`,
+	summary: "Move a report's card on its board, within its column or to another one (reports: write)",
+	description:
+		"A column is the report's project and a status (`GET /reports?project=…&status=…&sort=board`); the other cards keep their order. Without `status`, or with the report's own, moves the card within its column. With another status of its project, moves it to that column right after `after` (null: the top): the status changes as with `PATCH` (history entry, status, seen and done dates) and the place is set in the same transaction.",
 	middleware: [requireSignedIn] as const,
-	request: { params, body: jsonBody(noteSchema) },
+	request: { params, body: jsonBody(positionSchema) },
 	responses: {
-		201: json(reportActivityEntrySchema, "The history entry of the note"),
-		400: invalid,
+		204: { description: "Moved" },
+		400: errorResponse(
+			"Invalid body, `status` is not one of the project's, or `after` is not another report of the target column (`hub_invalid_request`)",
+		),
 		401: signedOut,
 		403: forbiddenWrite,
 		404: hidden,
@@ -281,34 +295,19 @@ const bulkRoute = createRoute({
 	tags,
 	summary: "Change the status, priority or assignee of several reports, or delete them (reports: write)",
 	description:
-		"All or nothing, in one transaction: nothing changes unless the caller writes every report's project and the value fits every report. Each report that changes gets its history entry.",
+		"All or nothing, in one transaction: nothing changes unless the caller writes every report's project and the value fits every report (a status or priority key of each report's project). Each report that changes gets its history entry.",
 	middleware: [requireSignedIn] as const,
 	request: { body: jsonBody(bulkSchema) },
 	responses: {
 		204: { description: "Done" },
 		400: errorResponse(
-			"Invalid body, no such status or priority, or an assignee who does not write one of the projects' reports (`hub_invalid_request`)",
+			"Invalid body, a status or priority missing from one report's project, or an assignee who does not write one of the projects' reports (`hub_invalid_request`)",
 		),
 		401: signedOut,
 		403: errorResponse(
 			"The caller reads every report but may not change one of them (`hub_forbidden`), or the write is not from the hub's pages",
 		),
 		404: errorResponse("One of the reports does not exist or is not one the caller may read (`hub_not_found`)"),
-	},
-});
-
-const activityRoute = createRoute({
-	method: "get",
-	path: "/api/v1/reports/{id}/activity",
-	tags,
-	summary: "A report's history, oldest first (reports: read)",
-	middleware: [requireSignedIn] as const,
-	request: { params },
-	responses: {
-		200: json(z.object({ activity: z.array(reportActivityEntrySchema) }), "The history"),
-		400: invalid,
-		401: signedOut,
-		404: hidden,
 	},
 });
 
@@ -335,7 +334,9 @@ const statusesRoute = createRoute({
 	method: "get",
 	path: "/api/v1/statuses",
 	tags: ["Tracker settings"],
-	summary: "The hub's statuses in board order (anyone signed in)",
+	summary: "The statuses of every project where the caller reads reports, by project, each in board order",
+	description:
+		"Each with its `projectId`; keys are unique within a project only. Changed under `/projects/{id}/statuses`.",
 	middleware: [requireSignedIn] as const,
 	responses: { 200: json(z.object({ statuses: z.array(statusSchema) }), "The statuses"), 401: signedOut },
 });
@@ -344,7 +345,9 @@ const prioritiesRoute = createRoute({
 	method: "get",
 	path: "/api/v1/priorities",
 	tags: ["Tracker settings"],
-	summary: "The hub's priorities, lowest first (anyone signed in)",
+	summary: "The priorities of every project where the caller reads reports, by project, each lowest first",
+	description:
+		"Each with its `projectId`; keys are unique within a project only. Changed under `/projects/{id}/priorities`.",
 	middleware: [requireSignedIn] as const,
 	responses: { 200: json(z.object({ priorities: z.array(prioritySchema) }), "The priorities"), 401: signedOut },
 });
@@ -364,7 +367,7 @@ function filtersOf(query: z.infer<typeof filterQuery>): ExportFilters {
 	};
 }
 
-type Refusal = "hidden" | "forbidden";
+export type Refusal = "hidden" | "forbidden";
 type Opened = { refusal: Refusal } | { refusal?: undefined; actor: Actor; row: ReportRow };
 
 // Hidden (404) from whoever cannot read the project's reports; forbidden (403) to a reader when `level` is write.
@@ -373,32 +376,37 @@ function refusalOn(actor: Actor, row: ReportRow, level: "read" | "write"): Refus
 	return can(actor, row.projectId, "reports", level) ? undefined : "forbidden";
 }
 
+/** The report and the caller, or why the caller may not act on it: `refusalOn()` at this level. */
+export function openReportFor(db: HubDatabase, signedIn: SignedIn, id: number, level: "read" | "write"): Opened {
+	const actor = actorOf(db, signedIn);
+	const row = findReport(db, id);
+	if (!row) return { refusal: "hidden" };
+	const refusal = refusalOn(actor, row, level);
+	return refusal ? { refusal } : { actor, row };
+}
+
+export const hiddenReport = (c: Context) => fail(c, hubErrors.notFound, "No such report.");
+
+/** Answers a refusal: 404 `hub_not_found` when hidden, 403 `hub_forbidden` otherwise. */
+export const refuseReport = (c: Context, refusal: Refusal) =>
+	refusal === "hidden"
+		? hiddenReport(c)
+		: fail(c, hubErrors.forbidden, "Your rights on this project do not allow this.");
+
 const refusedChange: Record<ChangeRefusal["unknown"], string> = {
-	status: "status: no such status.",
-	priority: "priority: no such priority.",
+	status: "status: no such status in the report's project.",
+	priority: "priority: no such priority in the report's project.",
 	assignee: "assigneeId: not someone who writes this project's reports.",
 };
 
 /**
- * Reports, their history, notes, screenshot, bulk actions and deletion, and the tracker's statuses and priorities (spec §7.2). A report is hidden
+ * Reports, their screenshot, board position, bulk actions and deletion, and the lists of statuses and
+ * priorities the caller reads (spec §7.2). A report is hidden
  * (404) from whoever cannot read its project's reports, even with other rights there, so its id does not leak; a
  * reader who may not change it gets 403.
  */
 export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const { db, config, reporterEmail } = deps;
-
-	function openReport(signedIn: SignedIn, id: number, level: "read" | "write"): Opened {
-		const actor = actorOf(db, signedIn);
-		const row = findReport(db, id);
-		if (!row) return { refusal: "hidden" };
-		const refusal = refusalOn(actor, row, level);
-		return refusal ? { refusal } : { actor, row };
-	}
-	const hiddenReport = (c: Context) => fail(c, hubErrors.notFound, "No such report.");
-	const refuse = (c: Context, refusal: Refusal) =>
-		refusal === "hidden"
-			? hiddenReport(c)
-			: fail(c, hubErrors.forbidden, "Your rights on this project do not allow this.");
 
 	app.openapi(listRoute, (c) => {
 		const actor = actorOf(db, c.var.signedIn);
@@ -429,36 +437,41 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	app.openapi(unreadRoute, (c) => c.json({ count: countUnread(db, actorOf(db, c.var.signedIn)) }, 200));
 
 	app.openapi(getRoute, (c) => {
-		const opened = openReport(c.var.signedIn, c.req.valid("param").id, "read");
+		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
 		return c.json(describeReport(opened.row, reporterEmail), 200);
 	});
 
 	app.openapi(seenRoute, (c) => {
-		const opened = openReport(c.var.signedIn, c.req.valid("param").id, "read");
+		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
 		return c.json(describeReport(markReportSeen(db, opened.row, opened.actor.id), reporterEmail), 200);
 	});
 
 	app.openapi(patchRoute, (c) => {
-		const opened = openReport(c.var.signedIn, c.req.valid("param").id, "write");
-		if (opened.refusal) return refuse(c, opened.refusal);
+		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
+		if (opened.refusal) return refuseReport(c, opened.refusal);
 		const result = changeReport(db, opened.row, opened.actor.id, c.req.valid("json"));
 		if ("unknown" in result) return fail(c, hubErrors.invalidRequest, refusedChange[result.unknown]);
 		return c.json(describeReport(result.row, reporterEmail), 200);
 	});
 
 	app.openapi(deleteRoute, (c) => {
-		const opened = openReport(c.var.signedIn, c.req.valid("param").id, "write");
-		if (opened.refusal) return refuse(c, opened.refusal);
+		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
+		if (opened.refusal) return refuseReport(c, opened.refusal);
 		deleteReports(db, config.dataDir, [opened.row]);
 		return c.body(null, 204);
 	});
 
-	app.openapi(noteRoute, (c) => {
-		const opened = openReport(c.var.signedIn, c.req.valid("param").id, "write");
-		if (opened.refusal) return refuse(c, opened.refusal);
-		return c.json(addReportNote(db, opened.row.id, opened.actor.id, c.req.valid("json").body), 201);
+	app.openapi(positionRoute, (c) => {
+		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
+		if (opened.refusal) return refuseReport(c, opened.refusal);
+		const result = placeReport(db, opened.row, opened.actor.id, c.req.valid("json"));
+		if (result === "after") {
+			return fail(c, hubErrors.invalidRequest, "after: not another report of the target board column.");
+		}
+		if (result) return fail(c, hubErrors.invalidRequest, refusedChange[result.unknown]);
+		return c.body(null, 204);
 	});
 
 	app.openapi(bulkRoute, (c) => {
@@ -468,7 +481,7 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const refusals = rows.map((row) => refusalOn(actor, row, "write"));
 		// A missing id is hidden too, and hidden wins over forbidden, so nothing about other projects leaks.
 		if (rows.length < body.ids.length || refusals.includes("hidden")) return hiddenReport(c);
-		if (refusals.includes("forbidden")) return refuse(c, "forbidden");
+		if (refusals.includes("forbidden")) return refuseReport(c, "forbidden");
 		if (body.action === "delete") {
 			deleteReports(db, config.dataDir, rows);
 			return c.body(null, 204);
@@ -484,14 +497,8 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		return c.body(null, 204);
 	});
 
-	app.openapi(activityRoute, (c) => {
-		const opened = openReport(c.var.signedIn, c.req.valid("param").id, "read");
-		if (opened.refusal) return hiddenReport(c);
-		return c.json({ activity: listReportActivity(db, opened.row.id) }, 200);
-	});
-
 	app.openapi(screenshotRoute, async (c) => {
-		const opened = openReport(c.var.signedIn, c.req.valid("param").id, "read");
+		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
 		if (!opened.row.hasScreenshot) return fail(c, hubErrors.notFound, "This report has no screenshot.");
 		const bytes = await readFile(screenshotPath(config.dataDir, opened.row.id));
@@ -502,7 +509,7 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		});
 	});
 
-	app.openapi(statusesRoute, (c) => c.json({ statuses: listStatuses(db) }, 200));
+	app.openapi(statusesRoute, (c) => c.json({ statuses: listStatuses(db, actorOf(db, c.var.signedIn)) }, 200));
 
-	app.openapi(prioritiesRoute, (c) => c.json({ priorities: listPriorities(db) }, 200));
+	app.openapi(prioritiesRoute, (c) => c.json({ priorities: listPriorities(db, actorOf(db, c.var.signedIn)) }, 200));
 }

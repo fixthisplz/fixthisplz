@@ -9,6 +9,7 @@ import { type Actor, can, effectiveRights, visibleProjects } from "./access.js";
 import type { HubDatabase } from "./db/database.js";
 import { projectOrigins, projects, reports } from "./db/schema/index.js";
 import { screenshotPath } from "./screenshots.js";
+import { seedTracker } from "./tracker.js";
 
 /** A `projects` row. */
 export type ProjectRow = typeof projects.$inferSelect;
@@ -36,12 +37,17 @@ export function projectMasking(row: ProjectRow): MaskingSettings {
 	return { enabled: row.maskingEnabled, keys: row.maskedParams };
 }
 
+/** Creates a project with the default statuses and priorities (`seedTracker()`). */
 export function createProject(db: HubDatabase, values: { name: string; color: ProjectColor }): ProjectRow {
-	return db
-		.insert(projects)
-		.values({ ...values, publicKey: createPublicKey() })
-		.returning()
-		.get();
+	return db.transaction(() => {
+		const row = db
+			.insert(projects)
+			.values({ ...values, publicKey: createPublicKey() })
+			.returning()
+			.get();
+		seedTracker(db, row.id);
+		return row;
+	});
 }
 
 export function findProject(db: HubDatabase, id: number): ProjectRow | undefined {
@@ -81,7 +87,7 @@ export function updateProject(
 }
 
 /**
- * Deletes a project (spec §5.1): its origins, access rows and reports (with their history) go with it by foreign
+ * Deletes a project (spec §5.1): its origins, access rows, statuses, priorities and reports (with their history) go with it by foreign
  * keys, then the screenshot files of those reports, read before the row goes, are removed once it is committed.
  */
 export function deleteProject(db: HubDatabase, dataDir: string, id: number): void {

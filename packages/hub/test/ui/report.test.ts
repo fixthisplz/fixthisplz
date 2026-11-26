@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Priority, ReportActivityEntry, Status } from "../../src/shared/reports.js";
 import {
+	activityOfTab,
 	activityText,
 	describeElement,
 	formatViewport,
@@ -10,7 +11,8 @@ import {
 } from "../../src/ui/report.js";
 
 function status(key: string, position: number, isDone = false): Status {
-	return { key, label: null, color: "grey", position, isDone, isLocked: key === "new" || key === "seen" };
+	const isLocked = key === "new" || key === "seen";
+	return { projectId: 1, key, label: null, color: "grey", position, isDone, isLocked, isResolved: key === "fixed" };
 }
 
 const STATUSES: Status[] = [
@@ -24,8 +26,8 @@ const STATUSES: Status[] = [
 ];
 
 const PRIORITIES: Priority[] = [
-	{ key: "normal", label: null, color: "grey", position: 1, isDefault: true },
-	{ key: "high", label: "Urgent", color: "red", position: 2, isDefault: false },
+	{ projectId: 1, key: "normal", label: null, color: "grey", position: 1, isDefault: true },
+	{ projectId: 1, key: "high", label: "Urgent", color: "red", position: 2, isDefault: false },
 ];
 
 const states = (steps: { status: Status; state: string }[]) =>
@@ -141,6 +143,8 @@ describe("activityText", () => {
 		fromValue: null,
 		toValue: null,
 		body: null,
+		editedAt: null,
+		mentions: [],
 		...fields,
 	});
 	const alice = { id: "u1", name: "Alice" };
@@ -188,9 +192,37 @@ describe("activityText", () => {
 		});
 	});
 
+	it("tells where a deleted note was", () => {
+		const deleted = entry({ kind: "note_deleted", user: alice });
+		expect(activityText(deleted, STATUSES, PRIORITIES, [])).toEqual({ author: "Alice", text: "Note deleted" });
+	});
+
 	it("keeps a key the hub no longer has", () => {
 		const changed = entry({ kind: "status", user: alice, fromValue: "gone", toValue: "seen" });
 		expect(activityText(changed, STATUSES, PRIORITIES, []).text).toBe("Status: gone → Seen");
+	});
+});
+
+describe("activityOfTab", () => {
+	const entries = (["created", "status", "note", "note_deleted", "note"] as const).map(
+		(kind, index): ReportActivityEntry => ({
+			id: index + 1,
+			at: "2026-11-25T10:00:00.000Z",
+			kind,
+			user: null,
+			fromValue: null,
+			toValue: null,
+			body: null,
+			editedAt: null,
+			mentions: [],
+		}),
+	);
+	const ids = (tab: "all" | "activity" | "notes") => activityOfTab(entries, tab).map(({ id }) => id);
+
+	it("keeps every entry on All, the notes on Notes, the rest on Activity, in their order", () => {
+		expect(ids("all")).toEqual([1, 2, 3, 4, 5]);
+		expect(ids("notes")).toEqual([3, 5]);
+		expect(ids("activity")).toEqual([1, 2, 4]);
 	});
 });
 

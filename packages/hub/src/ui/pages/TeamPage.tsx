@@ -29,7 +29,7 @@ type Opened =
 /** Spec §6.3, §6.4, §9: the people of the hub, their role and access, and the pending invitations (admin). */
 export function TeamPage() {
 	const me = useMe();
-	if (me.user.role !== "admin") return <Navigate to="/projects" replace />;
+	if (me.user.role !== "admin") return <Navigate to="/settings/preferences" replace />;
 	return <Team />;
 }
 

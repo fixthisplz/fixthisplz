@@ -1,7 +1,13 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { APIError } from "better-auth";
 import { and, asc, eq, gt } from "drizzle-orm";
-import { type Me, meSchema, sessionInfoSchema } from "../../shared/account.js";
+import {
+	type Me,
+	meSchema,
+	preferencesPatchSchema,
+	preferencesSchema,
+	sessionInfoSchema,
+} from "../../shared/account.js";
 import { hubErrors } from "../../shared/errors.js";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "../../shared/passwords.js";
 import type { RouteDeps } from "../app.js";
@@ -10,6 +16,7 @@ import { csrfTokenFor } from "../http/browser-writes.js";
 import type { HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
+import { changePreferences, readPreferences } from "../preferences.js";
 
 /** The `Me` answer for a user and the session they use now. */
 export function describeMe({ db, csrfKey }: RouteDeps, userId: string, sessionToken: string): Me {
@@ -52,6 +59,39 @@ const patchMe = createRoute({
 	middleware: [requireSignedIn] as const,
 	request: { body: { content: { "application/json": { schema: z.object({ name: nameSchema }) } }, required: true } },
 	responses: { 200: meResponse, 400: invalid, 401: signedOut, 403: refusedWrite },
+});
+
+const preferencesResponse = {
+	description: "Every option of the signed-in user, stored or default",
+	content: { "application/json": { schema: preferencesSchema } },
+};
+
+const getPreferences = createRoute({
+	method: "get",
+	path: "/api/v1/me/preferences",
+	tags: ["Me"],
+	summary: "One's dashboard options, each with its stored value or its default",
+	middleware: [requireSignedIn] as const,
+	responses: { 200: preferencesResponse, 401: signedOut },
+});
+
+const patchPreferences = createRoute({
+	method: "patch",
+	path: "/api/v1/me/preferences",
+	tags: ["Me"],
+	summary: "Change some of one's dashboard options; the others are kept",
+	middleware: [requireSignedIn] as const,
+	request: {
+		body: {
+			content: {
+				"application/json": {
+					schema: preferencesPatchSchema.meta({ example: { closeReportOnClickOutside: true } }),
+				},
+			},
+			required: true,
+		},
+	},
+	responses: { 200: preferencesResponse, 400: invalid, 401: signedOut, 403: refusedWrite },
 });
 
 const changePassword = createRoute({
@@ -112,7 +152,7 @@ const revokeSession = createRoute({
 	},
 });
 
-/** The profile API (spec §6.3, §7.2): every user manages their own name, password and sessions. */
+/** The profile API (spec §6.3, §7.2): every user manages their own name, password, sessions and dashboard options. */
 export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const { db, auth } = deps;
 
@@ -129,6 +169,10 @@ export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 			.run();
 		return c.json(describeMe(deps, me.id, current.token), 200);
 	});
+
+	app.openapi(getPreferences, (c) => c.json(readPreferences(db, c.var.signedIn.user.id), 200));
+
+	app.openapi(patchPreferences, (c) => c.json(changePreferences(db, c.var.signedIn.user.id, c.req.valid("json")), 200));
 
 	app.openapi(changePassword, async (c) => {
 		const { currentPassword, newPassword } = c.req.valid("json");

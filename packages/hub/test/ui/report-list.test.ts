@@ -8,6 +8,7 @@ import {
 	NO_LIST_FILTERS,
 	parseListFilters,
 	toggleStatus,
+	withProject,
 } from "../../src/ui/report-list.js";
 
 const FILTERS: ListFilters = {
@@ -142,5 +143,31 @@ describe("toggleStatus", () => {
 	it("adds a status that is not chosen and removes one that is, keeping the others", () => {
 		expect(toggleStatus(["new"], "fixed")).toEqual(["new", "fixed"]);
 		expect(toggleStatus(["new", "fixed"], "new")).toEqual(["fixed"]);
+	});
+});
+
+describe("withProject", () => {
+	const scoped = { ...NO_LIST_FILTERS, statuses: ["3:fixed", "4:seen", "new"], priority: "3:high" };
+
+	it("keeps the chosen project's values as its keys and drops the other projects' ones", () => {
+		expect(withProject(scoped, 3)).toEqual({
+			...NO_LIST_FILTERS,
+			project: 3,
+			statuses: ["fixed", "new"],
+			priority: "high",
+		});
+		expect(withProject(scoped, 5)).toEqual({ ...NO_LIST_FILTERS, project: 5, statuses: ["new"], priority: null });
+	});
+
+	it("turns a project's keys back into its values once the project filter is cleared", () => {
+		const filters = { ...NO_LIST_FILTERS, project: 3, statuses: ["fixed"], priority: "high" };
+
+		expect(withProject(filters, null)).toEqual({ ...NO_LIST_FILTERS, statuses: ["3:fixed"], priority: "3:high" });
+	});
+
+	it("drops a project's keys when another project is chosen", () => {
+		const filters = { ...NO_LIST_FILTERS, project: 3, statuses: ["fixed"], priority: "high" };
+
+		expect(withProject(filters, 4)).toEqual({ ...NO_LIST_FILTERS, project: 4 });
 	});
 });

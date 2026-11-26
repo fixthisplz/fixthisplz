@@ -2,8 +2,9 @@ import { useSearchParams } from "react-router";
 import { INBOX_STATUSES } from "../../shared/inbox.js";
 import { type InboxFilters, inboxSearch, parseInboxFilters } from "../inbox.js";
 import { messages } from "../messages.js";
-import { EmptyReports, ReportBrowser, ReportRows } from "../ReportBrowser.js";
+import { ReportBrowser } from "../ReportBrowser.js";
 import { ProjectFilter } from "../ReportFilters.js";
+import { EmptyReports, ReportRows } from "../ReportRows.js";
 import { useInboxReports } from "../report-queries.js";
 
 const text = messages.inbox;
@@ -23,6 +24,7 @@ export function InboxPage() {
 			basePath="/inbox"
 			search={query}
 			backLabel={text.back}
+			invite={messages.reportList.chooseReport}
 			filters={<Filters filters={filters} onChange={setFilters} />}
 		>
 			<ReportRows

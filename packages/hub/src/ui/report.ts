@@ -100,7 +100,18 @@ export function activityText(
 			};
 		case "note":
 			return { author, text: entry.body ?? "" };
+		case "note_deleted":
+			return { author, text: text.noteDeleted };
 	}
+}
+
+/** The report pane's history tabs: every entry, the changes (and deleted notes), or the notes. */
+export type ActivityTab = "all" | "activity" | "notes";
+
+/** The history entries a tab shows, in their order. */
+export function activityOfTab(entries: ReportActivityEntry[], tab: ActivityTab): ReportActivityEntry[] {
+	if (tab === "all") return entries;
+	return entries.filter(({ kind }) => (kind === "note") === (tab === "notes"));
 }
 
 /**

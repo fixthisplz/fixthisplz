@@ -9,6 +9,8 @@ export const queryKeys = {
 	me: ["me"],
 	/** `{ needed }` from `GET /setup`. */
 	setup: ["setup"],
+	/** `GET /me/preferences`, the signed-in person's dashboard options. */
+	preferences: ["preferences"],
 	/** The profile's sign-in sessions. */
 	sessions: ["sessions"],
 	/** `GET /projects`; one project, its origins and its members sit under the same prefix. */
@@ -18,6 +20,8 @@ export const queryKeys = {
 	members: (id: number) => ["projects", id, "members"] as const,
 	/** `GET /projects/{id}/assignees`, who can be given the project's reports. */
 	assignees: (id: number) => ["projects", id, "assignees"] as const,
+	/** `GET /projects/{id}/mentionable`, who a note on the project's reports can mention. */
+	mentionable: (id: number) => ["projects", id, "mentionable"] as const,
 	/** `GET /users`, the team page's people (admin). */
 	team: ["team"],
 	/** `GET /invitations`, the open invitations (admin). */

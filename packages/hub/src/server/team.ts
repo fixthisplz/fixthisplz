@@ -2,11 +2,12 @@ import { asc, eq, isNull, or } from "drizzle-orm";
 import type { MemberAccess } from "../shared/access.js";
 import type { Assignee } from "../shared/reports.js";
 import type { Assignment, ProjectMember, TeamUser } from "../shared/team.js";
-import { type AccessGrant, type Actor, can, effectiveRights, replaceMemberAccess } from "./access.js";
+import { type AccessGrant, type Actor, can, effectiveRights, loadActor, replaceMemberAccess } from "./access.js";
 import { cancelInvitationsBy } from "./auth/invitations.js";
 import type { HubDatabase } from "./db/database.js";
-import { memberAccess, user } from "./db/schema/index.js";
+import { memberAccess, reports, user } from "./db/schema/index.js";
 import { missingProjects } from "./projects.js";
+import { changeReport } from "./reports.js";
 
 const columns = {
 	id: user.id,
@@ -101,12 +102,24 @@ function isLastAdmin(db: HubDatabase, userId: string): boolean {
 	return admins.length === 1 && admins[0]?.id === userId;
 }
 
+// Unassigns the person from the reports of every project whose reports they no longer write (spec §6.3), each with
+// its history entry by `byUserId`.
+function unassignWithoutWrite(db: HubDatabase, userId: string, byUserId: string): void {
+	const person = loadActor(db, userId);
+	if (!person) throw new Error("The person just changed does not exist");
+	for (const row of db.select().from(reports).where(eq(reports.assigneeId, userId)).all()) {
+		if (!can(person, row.projectId, "reports", "write")) changeReport(db, row, byUserId, { assigneeId: null });
+	}
+}
+
 /**
- * Gives a person a role and, for a member, replaces their access, in one transaction (an admin keeps no access row).
+ * Gives a person a role and, for a member, replaces their access, in one transaction (an admin keeps no access row);
+ * they are unassigned from the reports of the projects whose reports they no longer write, each change by `byUserId`.
  * Refused for the last admin, and when a chosen project does not exist; nothing changes then.
  */
 export function assignUser(
 	db: HubDatabase,
+	byUserId: string,
 	userId: string,
 	assignment: Assignment,
 ): "assigned" | "unknown_user" | "unknown_project" | "last_admin" {
@@ -117,6 +130,7 @@ export function assignUser(
 		db.update(user).set({ role: assignment.role }).where(eq(user.id, userId)).run();
 		if (assignment.role === "member") replaceMemberAccess(db, userId, assignment.access);
 		else db.delete(memberAccess).where(eq(memberAccess.userId, userId)).run();
+		unassignWithoutWrite(db, userId, byUserId);
 		return "assigned";
 	});
 }

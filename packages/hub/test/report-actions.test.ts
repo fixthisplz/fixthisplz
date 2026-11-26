@@ -147,6 +147,8 @@ describe("POST /api/v1/reports/{id}/notes", () => {
 			fromValue: null,
 			toValue: null,
 			body: "Reproduced on Firefox.",
+			editedAt: null,
+			mentions: [],
 		});
 		expect(kinds(hub, inA)).toEqual(["created", "note"]);
 	});
@@ -304,9 +306,13 @@ describe("POST /api/v1/reports/bulk", () => {
 	});
 
 	it("changes nothing when the value does not fit one of the reports", async () => {
-		const { hub, admin, inA, inB, rita } = await threeReports(only("reports", "write"));
+		const { hub, admin, a, inA, inB, rita } = await threeReports(only("reports", "write"));
+		// Only A has these: B's reports refuse them.
+		await send(hub, "POST", `/api/v1/projects/${a.id}/statuses`, admin, { label: "Blocked", color: "red" });
+		await send(hub, "POST", `/api/v1/projects/${a.id}/priorities`, admin, { label: "Urgent", color: "red" });
 
 		for (const body of [
+			{ ids: [inA, inB], action: "status", value: "blocked" },
 			{ ids: [inA, inB], action: "assignee", value: rita },
 			{ ids: [inA, inB], action: "status", value: "closed" },
 			{ ids: [inA, inB], action: "priority", value: "urgent" },
@@ -397,8 +403,15 @@ describe("the OpenAPI document", () => {
 			document.paths[path][method].requestBody.content["application/json"].schema;
 
 		expect(bodyOf("/api/v1/reports/bulk", "post").example).toEqual({ ids: [12, 13], action: "status", value: "fixed" });
-		expect(bodyOf("/api/v1/reports/{id}/notes", "post").example).toEqual({ body: "Reproduced on Firefox 140." });
+		expect(bodyOf("/api/v1/reports/{id}/notes", "post").example).toEqual({
+			body: "Reproduced on Firefox 140.",
+			mentions: [],
+		});
 		expect(bodyOf("/api/v1/reports/{id}", "patch").example).toEqual(expect.objectContaining({ status: "confirmed" }));
+		expect(bodyOf("/api/v1/reports/{id}/position", "put").example).toEqual({ after: 12, status: "confirmed" });
+		expect(bodyOf("/api/v1/me/preferences", "patch").example).toEqual({ closeReportOnClickOutside: true });
+		expect(document.paths["/api/v1/me/preferences"].get.tags).toEqual(["Me"]);
+		expect(document.paths["/api/v1/me/preferences"].patch.tags).toEqual(["Me"]);
 		expect(document.paths["/api/v1/reports/{id}"].delete).toBeDefined();
 		expect(document.paths["/api/v1/projects/{id}/assignees"].get).toBeDefined();
 	});

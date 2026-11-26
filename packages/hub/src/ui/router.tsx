@@ -4,6 +4,7 @@ import { BoardPage } from "./pages/BoardPage.js";
 import { InboxPage } from "./pages/InboxPage.js";
 import { InvitationPage } from "./pages/InvitationPage.js";
 import { NotFoundPage } from "./pages/NotFoundPage.js";
+import { PreferencesPage } from "./pages/PreferencesPage.js";
 import { ProfilePage } from "./pages/ProfilePage.js";
 import { ProjectPage } from "./pages/ProjectPage.js";
 import { ProjectsPage } from "./pages/ProjectsPage.js";
@@ -11,7 +12,7 @@ import { ReportsPage } from "./pages/ReportsPage.js";
 import { SetupPage } from "./pages/SetupPage.js";
 import { SignInPage } from "./pages/SignInPage.js";
 import { TeamPage } from "./pages/TeamPage.js";
-import { TrackerPage } from "./pages/TrackerPage.js";
+import { SettingsIndex } from "./SettingsScreen.js";
 import { Shell } from "./Shell.js";
 import { INVITATION_PATH } from "./session.js";
 
@@ -37,10 +38,10 @@ export const router = createBrowserRouter([
 					{ path: "projects", Component: ProjectsPage },
 					// One route per topic; without one, or with one the caller may not see, the page picks the first.
 					{ path: "projects/:id/:topic?", Component: ProjectPage },
-					// Settings opens on its first section, as in the mockup.
-					{ path: "settings", element: <Navigate to="/settings/team" replace /> },
+					// Settings opens on the first section the user sees, as in the mockup.
+					{ path: "settings", Component: SettingsIndex },
 					{ path: "settings/team", Component: TeamPage },
-					{ path: "settings/tracker", Component: TrackerPage },
+					{ path: "settings/preferences", Component: PreferencesPage },
 					// One route per topic; without one, or with an unknown one, the page opens the first (account).
 					{ path: "profile/:topic?", Component: ProfilePage },
 					{ path: "*", Component: NotFoundPage },

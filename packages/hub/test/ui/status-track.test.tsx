@@ -8,12 +8,14 @@ import { StatusTrack } from "../../src/ui/StatusTrack.js";
 afterEach(cleanup);
 
 const status = (key: string, position: number, isDone = false): Status => ({
+	projectId: 1,
 	key,
 	label: key,
 	color: "purple",
 	position,
 	isDone,
 	isLocked: false,
+	isResolved: false,
 });
 const STATUSES = [status("new", 0), status("seen", 1), status("confirmed", 2), status("fixed", 3, true)];
 

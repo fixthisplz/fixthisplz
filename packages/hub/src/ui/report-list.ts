@@ -1,11 +1,12 @@
-import { type ReportSort, reportSorts } from "../shared/inbox.js";
+import { listSorts, type ReportSort } from "../shared/inbox.js";
 import { MAX_SEARCH_LENGTH } from "../shared/limits.js";
 import { API_BASE } from "./api.js";
 
 /**
  * The reports list's filters, kept in the address: one project, any of several statuses, one priority, the days
  * of creation (`YYYY-MM-DD`, both included), the search as typed, one assignee (a user id, or `UNASSIGNED`), and
- * the order. Null or empty (a blank search too) means not filtered.
+ * the order (one of `listSorts` in the address; `board` only for a board column). Null or empty (a blank search too)
+ * means not filtered.
  */
 export interface ListFilters {
 	project: number | null;
@@ -65,7 +66,7 @@ export function parseListFilters(search: URLSearchParams): ListFilters {
 		project: Number.isSafeInteger(project) && project > 0 ? project : null,
 		statuses: [...new Set(statuses)],
 		priority: keyOrNull(search.get("priority")),
-		sort: reportSorts.find((key) => key === sort) ?? "newest",
+		sort: listSorts.find((key) => key === sort) ?? "newest",
 		from: dayOrNull(search.get("from")),
 		to: dayOrNull(search.get("to")),
 		q: (search.get("q") ?? "").slice(0, MAX_SEARCH_LENGTH),
@@ -136,4 +137,26 @@ export function isListFiltered(filters: ListFilters): boolean {
 /** The chosen statuses with this one added, or removed when it was chosen. */
 export function toggleStatus(statuses: string[], status: string): string[] {
 	return statuses.includes(status) ? statuses.filter((key) => key !== status) : [...statuses, status];
+}
+
+/**
+ * The filters once the project filter becomes `project`: a project's statuses and priority are its keys while it is
+ * filtered, and `{projectId}:{key}` values without a project filter. The chosen project's values become its keys,
+ * a key of the project left becomes its value, and other projects' values are dropped (a key with no project stays).
+ */
+export function withProject(filters: ListFilters, project: number | null): ListFilters {
+	const scoped = (value: string) =>
+		filters.project === null || value.includes(":") ? value : `${filters.project}:${value}`;
+	const kept = (value: string): string | null => {
+		const token = scoped(value);
+		if (project === null || !token.includes(":")) return token;
+		const prefix = `${project}:`;
+		return token.startsWith(prefix) ? token.slice(prefix.length) : null;
+	};
+	return {
+		...filters,
+		project,
+		statuses: filters.statuses.flatMap((status) => kept(status) ?? []),
+		priority: filters.priority === null ? null : kept(filters.priority),
+	};
 }

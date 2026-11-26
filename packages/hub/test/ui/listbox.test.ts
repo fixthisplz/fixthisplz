@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { searchable, typeAheadIndex } from "../../src/ui/listbox.js";
+import { optionsToPick, searchable, typeAheadIndex } from "../../src/ui/listbox.js";
 
 const LABELS = ["Newest first", "Oldest first", "Highest priority first", "Normal"];
 
@@ -28,5 +28,26 @@ describe("typeAheadIndex", () => {
 	it("ignores case and accents, and gives null when nothing starts with the text", () => {
 		expect(typeAheadIndex(["Basse", "Élevée"], "E", 0)).toBe(1);
 		expect(typeAheadIndex(LABELS, "x", 0)).toBeNull();
+	});
+});
+
+describe("optionsToPick", () => {
+	const option = (value: string, label: string) => ({ value, label });
+	const OPTIONS = [option("1", "Boulangerie Martin"), option("2", "Docs"), option("3", "Café Élan")];
+	const values = (list: { value: string }[]) => list.map((entry) => entry.value);
+
+	it("offers every option not chosen yet, in the list's order, while nothing is typed", () => {
+		expect(values(optionsToPick(OPTIONS, ["2"], ""))).toEqual(["1", "3"]);
+		expect(values(optionsToPick(OPTIONS, [], "  "))).toEqual(["1", "2", "3"]);
+	});
+
+	it("keeps the options whose label contains the typed text, ignoring case, accents and outer spaces", () => {
+		expect(values(optionsToPick(OPTIONS, [], " MARTIN "))).toEqual(["1"]);
+		expect(values(optionsToPick(OPTIONS, [], "cafe el"))).toEqual(["3"]);
+		expect(values(optionsToPick(OPTIONS, [], "o"))).toEqual(["1", "2"]);
+	});
+
+	it("never offers a chosen option, even when its label matches", () => {
+		expect(optionsToPick(OPTIONS, ["2"], "docs")).toEqual([]);
 	});
 });

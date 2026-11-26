@@ -5,7 +5,6 @@ import { messages } from "../../src/ui/messages.js";
 import {
 	matchesProjectName,
 	projectPermissions,
-	projectsToPick,
 	projectTopics,
 	rightsSummary,
 	widgetSnippets,
@@ -36,6 +35,7 @@ describe("projectPermissions", () => {
 			readSettings: true,
 			editSettings: true,
 			delete: true,
+			editTracker: true,
 		});
 	});
 
@@ -44,6 +44,7 @@ describe("projectPermissions", () => {
 			readSettings: true,
 			editSettings: true,
 			delete: false,
+			editTracker: false,
 		});
 	});
 
@@ -53,6 +54,7 @@ describe("projectPermissions", () => {
 			readSettings: true,
 			editSettings: false,
 			delete: false,
+			editTracker: false,
 		});
 	});
 
@@ -62,6 +64,7 @@ describe("projectPermissions", () => {
 			readSettings: false,
 			editSettings: false,
 			delete: false,
+			editTracker: false,
 		});
 	});
 });
@@ -74,6 +77,16 @@ describe("projectTopics", () => {
 			"widget",
 			"addresses",
 			"members",
+		]);
+	});
+
+	it("adds the statuses and priorities, last, for an admin", () => {
+		expect(projectTopics(projectPermissions(project(ALL_WRITE), "admin"))).toEqual([
+			"general",
+			"widget",
+			"addresses",
+			"members",
+			"tracker",
 		]);
 	});
 
@@ -128,26 +141,5 @@ describe("matchesProjectName", () => {
 	it("refuses anything else, including another case", () => {
 		expect(matchesProjectName("boulangerie martin", "Boulangerie Martin")).toBe(false);
 		expect(matchesProjectName("", "Boulangerie Martin")).toBe(false);
-	});
-});
-
-describe("projectsToPick", () => {
-	const named = (id: number, name: string): Project => ({ ...project(ALL_WRITE), id, name });
-	const projects = [named(1, "Boulangerie Martin"), named(2, "Docs"), named(3, "Café Élan")];
-	const ids = (list: Project[]) => list.map((entry) => entry.id);
-
-	it("offers every project not chosen yet, in the list's order, while nothing is typed", () => {
-		expect(ids(projectsToPick(projects, [2], ""))).toEqual([1, 3]);
-		expect(ids(projectsToPick(projects, [], "  "))).toEqual([1, 2, 3]);
-	});
-
-	it("keeps the projects whose name contains the typed text, ignoring case, accents and outer spaces", () => {
-		expect(ids(projectsToPick(projects, [], " MARTIN "))).toEqual([1]);
-		expect(ids(projectsToPick(projects, [], "cafe el"))).toEqual([3]);
-		expect(ids(projectsToPick(projects, [], "o"))).toEqual([1, 2]);
-	});
-
-	it("never offers a chosen project, even when its name matches", () => {
-		expect(projectsToPick(projects, [2], "docs")).toEqual([]);
 	});
 });

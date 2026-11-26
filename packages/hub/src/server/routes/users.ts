@@ -55,7 +55,8 @@ const patchRoute = createRoute({
 	path: "/api/v1/users/{id}",
 	tags,
 	summary: "Give a person a role and, for a member, replace their access (admin)",
-	description: "The role and the access change together in one transaction and apply to the person's next request.",
+	description:
+		"The role and the access change together in one transaction and apply to the person's next request. The person is unassigned from the reports of every project whose reports they no longer write, each with a history entry by the caller.",
 	middleware: [requireSignedIn] as const,
 	request: { params, body: { content: { "application/json": { schema: assignmentSchema } }, required: true } },
 	responses: {
@@ -109,7 +110,7 @@ export function userRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
 	app.openapi(patchRoute, (c) => {
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
 		const { id } = c.req.valid("param");
-		const result = assignUser(db, id, c.req.valid("json"));
+		const result = assignUser(db, c.var.signedIn.user.id, id, c.req.valid("json"));
 		if (result === "unknown_user") return noSuchUser(c);
 		if (result === "unknown_project") return fail(c, hubErrors.invalidRequest, "A chosen project does not exist.");
 		if (result === "last_admin") return keepAnAdmin(c);

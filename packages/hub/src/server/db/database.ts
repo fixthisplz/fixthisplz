@@ -16,7 +16,9 @@ export type HubDatabase = BetterSQLite3Database<typeof schema> & { $client: Data
 
 /**
  * Opens `<dataDir>/fixthisplz.db` (creating the folder and the file when missing) in WAL mode with foreign keys on, then applies the pending migrations in one
- * transaction, after copying an existing database to `backups/` (spec §12).
+ * transaction, after copying an existing database to `backups/` (spec §12). The migrations run with foreign keys off, as
+ * SQLite's table rebuilds need (dropping a rebuilt table would otherwise cascade), and are checked afterwards: a
+ * migration that leaves a broken reference throws, and the backup stays.
  */
 export function openDatabase(dataDir: string, migrationsFolder: string): HubDatabase {
 	const file = join(dataDir, DATABASE_FILE);
@@ -24,11 +26,14 @@ export function openDatabase(dataDir: string, migrationsFolder: string): HubData
 	mkdirSync(dataDir, { recursive: true });
 	const sqlite = new Database(file);
 	sqlite.pragma("journal_mode = WAL");
-	sqlite.pragma("foreign_keys = ON");
 
 	if (existed && pendingMigrations(sqlite, migrationsFolder) > 0) backUp(sqlite, dataDir);
 	const db = drizzle({ client: sqlite, schema });
+	sqlite.pragma("foreign_keys = OFF");
 	migrate(db, { migrationsFolder, migrationsTable: MIGRATIONS_TABLE });
+	const broken = sqlite.pragma("foreign_key_check") as unknown[];
+	if (broken.length > 0) throw new Error(`The migrations broke foreign keys: ${JSON.stringify(broken)}`);
+	sqlite.pragma("foreign_keys = ON");
 	return db;
 }
 

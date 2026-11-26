@@ -527,6 +527,14 @@ input[type="checkbox"]:disabled {
 	max-width: 360px;
 }
 
+/* Settings → Preferences: one option per item, wider than a form's fields for their hints. */
+.preferences {
+	max-width: 560px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
 .actions {
 	display: flex;
 	align-items: center;
@@ -1608,6 +1616,15 @@ input[aria-invalid="true"] {
 	outline: none;
 }
 
+/* With no report open, the board takes the whole width; the list and the inbox keep the invite to open one. */
+.inbox.board-view:not([data-open]) {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.inbox.board-view:not([data-open]) .inbox-list {
+	border-right: 0;
+}
+
 /* Beside the list, the report needs no way back to it. */
 .inbox-back {
 	display: none;
@@ -1818,7 +1835,7 @@ a.btn {
 .row {
 	position: relative;
 	display: grid;
-	grid-template-columns: 8px minmax(0, 1fr) auto;
+	grid-template-columns: 8px minmax(0, 1fr);
 	gap: 4px 10px;
 	padding: 12px 16px;
 	border-bottom: 1px solid var(--line);
@@ -1870,7 +1887,16 @@ a.btn {
 	background: var(--purple);
 }
 
+/* The number, then the title, on one line. */
+.row .headline {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+}
+
 .row .title {
+	min-width: 0;
 	font-weight: 500;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -1887,8 +1913,12 @@ a.btn {
 	font-variant-numeric: tabular-nums;
 }
 
+.row .num {
+	flex: none;
+}
+
 .row .meta {
-	grid-column: 2 / 4;
+	grid-column: 2;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -1980,21 +2010,34 @@ a.btn {
 	font-size: 13px;
 }
 
+/* Without a project filtered: the project choice right after Delete, its hint on a line of its own under them. */
+.bulk-project {
+	display: contents;
+}
+
+.bulk-project > .hint {
+	flex-basis: 100%;
+	margin: 0;
+}
+
 .bulk > .alert,
 .bulk > [role="alert"] {
 	flex-basis: 100%;
 }
 
-/* A box before the row's link, outside it: a link holds no other control. */
-.rows .selectable {
+/* A box before the row's link and its ⋮ menu after it, outside it: a link holds no other control. */
+.row-item {
 	display: flex;
 	border-bottom: 1px solid var(--line);
 }
 
-.selectable .row {
+.row-item .row {
 	flex: 1;
 	min-width: 0;
 	border-bottom: 0;
+}
+
+.row-check + .row {
 	padding-left: 8px;
 }
 
@@ -2033,6 +2076,18 @@ a.btn {
 
 .report-pane > .byline {
 	margin-bottom: 22px;
+}
+
+/* The ✕ closing the report, at the top right of its header. */
+.report-pane > header {
+	position: relative;
+	padding-right: 44px;
+}
+
+.pane-close {
+	position: absolute;
+	top: 0;
+	right: 0;
 }
 
 /* What the reporter typed, line breaks kept. */
@@ -2366,6 +2421,30 @@ button.track-item[aria-disabled="true"] {
 	overflow-wrap: anywhere;
 }
 
+/* The history read like a chat: tabs, then a scrolling area of fixed height, newest at the bottom, the composer under it. */
+.feed-tabs {
+	margin-bottom: 10px;
+}
+
+.chip[aria-selected="true"] {
+	border-color: var(--purple);
+	color: var(--purple);
+	font-weight: 600;
+}
+
+.feed-scroll {
+	height: 360px;
+	overflow-y: auto;
+	margin-bottom: 14px;
+	padding: 4px 4px 0 6px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+}
+
+.feed-scroll > .muted {
+	margin: 10px;
+}
+
 .timeline {
 	margin: 0;
 	padding: 0;
@@ -2410,6 +2489,52 @@ button.track-item[aria-disabled="true"] {
 	border-radius: var(--r-m);
 	background: var(--lav);
 	white-space: pre-wrap;
+}
+
+.note-body .mention {
+	color: var(--purple);
+	font-weight: 600;
+}
+
+.edited {
+	font-style: italic;
+}
+
+.note-actions {
+	display: flex;
+	gap: 12px;
+	margin-top: 4px;
+}
+
+.note-action {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font-size: 12px;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.note-action:hover {
+	color: var(--ink);
+}
+
+.note-editor {
+	margin: 6px 0 0;
+}
+
+/* The people to mention open above the field, which sits at the bottom of the history. */
+.mention-field {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+}
+
+.mention-field .listbox {
+	top: auto;
+	bottom: 100%;
+	margin: 0 0 4px;
 }
 
 .composer {
@@ -2577,21 +2702,9 @@ button.track-item[aria-disabled="true"] {
 }
 
 /* ---------- Board: one column per status, cards moved between them, the mockup's Kanban ---------- */
-/* The board takes the whole width; an open report takes the right side, as in the inbox. */
-.inbox.board-view {
-	grid-template-columns: minmax(0, 1fr);
-}
-
+/* An open report takes the right side, narrower than in the inbox. */
 .inbox.board-view[data-open] {
 	grid-template-columns: minmax(0, 1fr) minmax(360px, 40%);
-}
-
-.inbox.board-view:not([data-open]) .inbox-list {
-	border-right: 0;
-}
-
-.inbox.board-view:not([data-open]) .inbox-report {
-	display: none;
 }
 
 .board {
@@ -2604,7 +2717,9 @@ button.track-item[aria-disabled="true"] {
 	align-items: start;
 }
 
+/* Positioned, so that what it holds for screen readers only stays inside the board's scrolling area. */
 .col {
+	position: relative;
 	min-width: 0;
 	min-height: 240px;
 	padding: 10px;
@@ -2612,6 +2727,7 @@ button.track-item[aria-disabled="true"] {
 	background: color-mix(in srgb, var(--lav) 40%, transparent);
 }
 
+/* Another column a card is moved over. */
 .col[data-over] {
 	outline: 2px dashed var(--purple);
 	outline-offset: -2px;
@@ -2690,11 +2806,55 @@ button.track-item[aria-disabled="true"] {
 	}
 }
 
-.ticket-title {
+/* The number before the excerpt, as in the list's rows. */
+.ticket-head {
 	display: block;
 	margin-bottom: 8px;
 	font-weight: 500;
 	overflow-wrap: anywhere;
+}
+
+.ticket-head .num {
+	color: var(--muted);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+/* A card's box and ⋮ menu sit on it, outside its link: a link holds no other control. */
+.ticket-item {
+	position: relative;
+}
+
+.ticket-check {
+	position: absolute;
+	z-index: 1;
+	top: 11px;
+	left: 12px;
+}
+
+.ticket-check + .ticket {
+	padding-left: 38px;
+}
+
+.ticket-item:has(> .row-menu) > .ticket {
+	padding-right: 38px;
+}
+
+/* Where a moved card will go, in its own column or another one. */
+.drop-line {
+	height: 3px;
+	margin: -5px 0 5px;
+	border-radius: 2px;
+	background: var(--purple);
+}
+
+/* The board without a project: what to do, and the picker to do it. */
+.board-prompt {
+	max-width: 520px;
+}
+
+.board-prompt .picker {
+	max-width: 320px;
 }
 
 .ticket-meta {
@@ -2706,23 +2866,11 @@ button.track-item[aria-disabled="true"] {
 	color: var(--muted);
 }
 
-.ticket-meta .num {
-	font-variant-numeric: tabular-nums;
-}
-
 .ticket .avatar {
 	width: 22px;
 	height: 22px;
 	margin-left: auto;
 	font-size: 10px;
-}
-
-/* Where a moved card will land. */
-.drop {
-	height: 54px;
-	margin-bottom: 8px;
-	border: 2px dashed var(--purple);
-	border-radius: var(--r-m);
 }
 
 .col-note {
@@ -2981,4 +3129,121 @@ button.track-item[aria-disabled="true"] {
 	.bulk-actions > .filter {
 		flex: 1 1 calc(50% - 4px);
 	}
+}
+
+/* ---------- A row's ⋮ menu (ReportMenu): the bulk actions for one report, in a small popover ---------- */
+.row-menu {
+	position: relative;
+	flex: none;
+	padding: 8px 10px 0 0;
+}
+
+.row-menu > .btn.icon {
+	min-width: 28px;
+	padding: 4px 0;
+	border-color: transparent;
+	background: none;
+	color: var(--muted);
+}
+
+.row-menu > .btn.icon:hover,
+.row-menu > .btn.icon[aria-expanded="true"] {
+	border-color: var(--line);
+	background: var(--surface);
+	color: var(--ink);
+}
+
+.menu-popover {
+	position: absolute;
+	min-width: 0;
+	margin: 0;
+	z-index: 3;
+	top: calc(100% + 4px);
+	right: 10px;
+	width: 240px;
+	padding: 10px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	background: var(--surface);
+	box-shadow: 0 6px 18px rgba(33, 21, 62, 0.18);
+	font-size: 13px;
+}
+
+.menu-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.menu-actions .filter .select-button {
+	min-width: 0;
+}
+
+.menu-actions > .picker {
+	width: 100%;
+}
+
+.menu-actions .btn {
+	align-self: flex-start;
+	padding: 4px 10px;
+	font-size: 13px;
+}
+
+.menu-popover [role="alert"] {
+	margin-top: 8px;
+}
+
+/* On a board card, the ⋮ sits in the card's top right corner. */
+.ticket-item > .row-menu {
+	position: absolute;
+	z-index: 2;
+	top: 4px;
+	right: 4px;
+	padding: 0;
+}
+
+.ticket-item > .row-menu .menu-popover {
+	right: 0;
+}
+
+/* ---------- The List / Board switch of the reports' top bar ---------- */
+.view-switch {
+	display: inline-flex;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	overflow: hidden;
+}
+
+.view-link {
+	padding: 7px 12px;
+	color: var(--muted);
+	text-decoration: none;
+}
+
+.view-link + .view-link {
+	border-left: 1px solid var(--line);
+}
+
+.view-link[aria-current="page"] {
+	background: var(--lav);
+	color: var(--purple);
+	font-weight: 600;
+}
+
+/* The status filter without a project: its search field, then the chosen statuses as pills. */
+.status-filter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.status-filter .pills {
+	margin: 0;
+}
+
+/* A filter's searchable list as wide as its longest option ("Boutique - In progress"), not its compact field. */
+.filter .picker .listbox {
+	width: max-content;
+	max-width: min(320px, calc(100vw - 32px));
 }

@@ -12,6 +12,7 @@ import { useMe } from "../session.js";
 import { AddressesTopic } from "./project/AddressesTopic.js";
 import { GeneralTopic } from "./project/GeneralTopic.js";
 import { MembersTopic } from "./project/MembersTopic.js";
+import { TrackerTopic } from "./project/TrackerTopic.js";
 import { WidgetTopic } from "./project/WidgetTopic.js";
 
 const text = messages.projects;
@@ -57,6 +58,7 @@ function ProjectTopics({ project, topic }: { project: Project; topic: string | u
 			project.key ? <WidgetTopic project={project} projectKey={project.key} canEdit={can.editSettings} /> : null,
 		addresses: () => <AddressesTopic projectId={project.id} canEdit={can.editSettings} />,
 		members: () => <MembersTopic projectId={project.id} />,
+		tracker: () => <TrackerTopic project={project} />,
 	};
 	const links = topics.map((visible) => ({ to: `/projects/${project.id}/${visible}`, label: text.topics[visible] }));
 

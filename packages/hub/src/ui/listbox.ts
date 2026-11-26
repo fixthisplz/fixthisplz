@@ -35,3 +35,13 @@ export function typeAheadIndex(labels: string[], typed: string, from: number): n
 	}
 	return null;
 }
+
+/** The options a searchable list offers: those not in `excluded` whose label contains `typed` (case and accents ignored). */
+export function optionsToPick<T extends { value: string; label: string }>(
+	options: T[],
+	excluded: string[],
+	typed: string,
+): T[] {
+	const wanted = searchable(typed.trim());
+	return options.filter((option) => !excluded.includes(option.value) && searchable(option.label).includes(wanted));
+}

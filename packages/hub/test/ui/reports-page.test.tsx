@@ -21,6 +21,7 @@ beforeAll(() => import("../../src/ui/DateField.js"));
 
 const text = messages.reports;
 const bulk = messages.reports.bulk;
+const menu = messages.reports.menu;
 
 const project = (id: number, reports: "read" | "write"): Project => ({
 	id,
@@ -33,12 +34,32 @@ const project = (id: number, reports: "read" | "write"): Project => ({
 	masking: null,
 });
 const STATUSES: Status[] = [
-	{ key: "new", label: null, color: "purple", position: 0, isDone: false, isLocked: true },
-	{ key: "fixed", label: null, color: "green", position: 1, isDone: true, isLocked: false },
+	{
+		projectId: 1,
+		key: "new",
+		label: null,
+		color: "purple",
+		position: 0,
+		isDone: false,
+		isLocked: true,
+		isResolved: false,
+	},
+	{
+		projectId: 1,
+		key: "fixed",
+		label: null,
+		color: "green",
+		position: 1,
+		isDone: true,
+		isLocked: false,
+		isResolved: false,
+	},
 ];
+const STATUSES_2: Status[] = STATUSES.map((status) => ({ ...status, projectId: 2 }));
 const PRIORITIES: Priority[] = [
-	{ key: "normal", label: null, color: "grey", position: 0, isDefault: true },
-	{ key: "high", label: null, color: "orange", position: 1, isDefault: false },
+	{ projectId: 1, key: "normal", label: null, color: "grey", position: 0, isDefault: true },
+	{ projectId: 1, key: "high", label: null, color: "orange", position: 1, isDefault: false },
+	{ projectId: 2, key: "normal", label: null, color: "grey", position: 0, isDefault: true },
 ];
 const report = (id: number, projectId: number): ReportSummary => ({
 	id,
@@ -82,7 +103,7 @@ function renderPage(path = "/reports", projects = [project(1, "write"), project(
 	});
 	client.setQueryData(queryKeys.me, ME);
 	client.setQueryData(queryKeys.projects, { projects });
-	client.setQueryData(queryKeys.statuses, { statuses: STATUSES });
+	client.setQueryData(queryKeys.statuses, { statuses: [...STATUSES, ...STATUSES_2] });
 	client.setQueryData(queryKeys.priorities, { priorities: PRIORITIES });
 	const router = createMemoryRouter([{ path: "/reports/:reportId?", element: <ReportsPage /> }], {
 		initialEntries: [path],
@@ -132,7 +153,15 @@ describe("ReportsPage filters", () => {
 	it("filters by assignee, with the people who can be assigned on the projects shown", async () => {
 		const { router } = renderPage();
 
-		await pick(text.assignee, "Bob");
+		fireEvent.click(screen.getByRole("combobox", { name: text.assignee }));
+		await screen.findByRole("option", { name: "Bob" });
+		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+			text.anyAssignee,
+			text.unassigned,
+			"Ada",
+			"Bob",
+		]);
+		fireEvent.click(screen.getByRole("option", { name: "Bob" }));
 		expect(router.state.location.search).toBe("?assignee=u2");
 		await pick(text.assignee, text.unassigned);
 		expect(router.state.location.search).toBe("?assignee=none");
@@ -142,8 +171,40 @@ describe("ReportsPage filters", () => {
 		renderPage("/reports?assignee=u9");
 		const filter = screen.getByRole("combobox", { name: text.assignee });
 
-		await waitFor(() => expect(filter.textContent).toContain(text.otherAssignee));
-		expect(filter.textContent).not.toContain(text.anyAssignee);
+		await waitFor(() => expect((filter as HTMLInputElement).value).toBe(text.otherAssignee));
+	});
+
+	it("offers every project's statuses, named after their project, without a project filter", async () => {
+		const { router } = renderPage();
+
+		await pick(messages.reportList.statusFilter, "Shop 2 - Fixed");
+		expect(router.state.location.search).toBe("?status=2%3Afixed");
+		expect(screen.getByRole("button", { name: text.removeStatus("Shop 2 - Fixed") })).not.toBeNull();
+		await pick(text.priority, "Shop 1 - High");
+		expect(router.state.location.search).toBe("?status=2%3Afixed&priority=1%3Ahigh");
+	});
+
+	it("offers the filtered project's statuses as chips and its priorities as a plain list", async () => {
+		const { router } = renderPage("/reports?project=1");
+		const chips = within(screen.getByRole("group", { name: messages.reportList.statusFilter }));
+
+		fireEvent.click(chips.getByRole("button", { name: messages.statuses.fixed }));
+		expect(router.state.location.search).toBe("?project=1&status=fixed");
+		const priority = screen.getByRole("combobox", { name: text.priority });
+		expect(priority.tagName).toBe("BUTTON");
+		fireEvent.click(priority);
+		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+			text.anyPriority,
+			"Normal",
+			"High",
+		]);
+	});
+
+	it("keeps the chosen project's statuses when a project is picked, and drops the others", async () => {
+		const { router } = renderPage("/reports?status=1%3Afixed&status=2%3Anew");
+
+		await pick(messages.reportList.project, "Shop 1");
+		expect(router.state.location.search).toBe("?project=1&status=fixed");
 	});
 
 	it("links the export to the CSV of the current filters and search", () => {
@@ -184,7 +245,7 @@ describe("ReportsPage selection and bulk actions", () => {
 	});
 
 	it("changes the status of the selected reports in one request, then clears the selection", async () => {
-		renderPage();
+		renderPage("/reports?project=1");
 		await screen.findByText("Report 4");
 		const [first, second] = rowBoxes();
 		fireEvent.click(first as HTMLElement);
@@ -198,7 +259,7 @@ describe("ReportsPage selection and bulk actions", () => {
 	});
 
 	it("assigns to someone who can be assigned on every selected project, or to nobody", async () => {
-		renderPage();
+		renderPage("/reports?project=1");
 		await screen.findByText("Report 4");
 		fireEvent.click(rowBoxes()[0] as HTMLElement);
 
@@ -227,12 +288,61 @@ describe("ReportsPage selection and bulk actions", () => {
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
 
-	it("keeps the actions unusable until a report is selected", async () => {
-		renderPage();
+	it("shows the actions only once a report is selected", async () => {
+		renderPage("/reports?project=1");
 		await screen.findByText("Report 4");
 
-		expect(screen.getByRole("button", { name: bulk.delete }).hasAttribute("disabled")).toBe(true);
-		expect(screen.getByRole("combobox", { name: bulk.status }).hasAttribute("disabled")).toBe(true);
+		expect(screen.queryByRole("button", { name: bulk.delete })).toBeNull();
+		expect(screen.queryByRole("combobox", { name: bulk.status })).toBeNull();
+		fireEvent.click(rowBoxes()[0] as HTMLElement);
+		for (const name of [bulk.status, bulk.priority, bulk.assignee]) {
+			expect(screen.getByRole("combobox", { name })).not.toBeNull();
+		}
+		expect(screen.getByRole("button", { name: bulk.delete })).not.toBeNull();
+	});
+
+	it("offers only Delete without a project filter", async () => {
+		renderPage();
+		await screen.findByText("Report 4");
+		fireEvent.click(rowBoxes()[0] as HTMLElement);
+
+		expect(screen.getByRole("button", { name: bulk.delete })).not.toBeNull();
+		for (const name of [bulk.status, bulk.priority, bulk.assignee]) {
+			expect(screen.queryByRole("combobox", { name })).toBeNull();
+		}
+	});
+
+	it("offers to filter to one writable project from the bar, keeping its chosen reports and unchecking the others", async () => {
+		const { router } = renderPage("/reports", [project(1, "write"), project(2, "write"), project(3, "read")]);
+		await screen.findByText("Report 4");
+		fireEvent.click(rowBoxes()[0] as HTMLElement);
+		fireEvent.click(rowBoxes()[3] as HTMLElement);
+
+		const picker = screen.getByRole("combobox", { name: bulk.projectLabel });
+		const described = (picker.getAttribute("aria-describedby") ?? "").split(" ");
+		expect(described.map((id) => document.getElementById(id)?.textContent)).toContain(bulk.projectHint);
+		fireEvent.click(picker);
+		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Shop 1", "Shop 2"]);
+		fireEvent.click(screen.getByRole("option", { name: "Shop 1" }));
+
+		await waitFor(() => expect(router.state.location.search).toBe("?project=1"));
+		await screen.findByText("Report 4");
+		expect(screen.getByRole("combobox", { name: bulk.status })).not.toBeNull();
+		expect((screen.getByRole("checkbox", { name: bulk.selectReport(1) }) as HTMLInputElement).checked).toBe(true);
+		expect((screen.getByRole("checkbox", { name: bulk.selectReport(4) }) as HTMLInputElement).checked).toBe(false);
+		const count = screen.getByText(bulk.narrowed("Shop 1", 1, 1));
+		expect(document.activeElement).toBe(count);
+		expect(screen.queryByRole("combobox", { name: bulk.projectLabel })).toBeNull();
+
+		await act(() => router.navigate(-1));
+		await waitFor(() => expect(router.state.location.search).toBe(""));
+	});
+
+	it("offers no project choice in the bar once a project is filtered", async () => {
+		renderPage("/reports?project=1");
+		await screen.findByText("Report 4");
+		fireEvent.click(rowBoxes()[0] as HTMLElement);
+		expect(screen.queryByRole("combobox", { name: bulk.projectLabel })).toBeNull();
 	});
 
 	it("shows no box and no action to a user who only reads reports", async () => {
@@ -249,16 +359,16 @@ describe("ReportsPage selection and bulk actions", () => {
 		fireEvent.click(rowBoxes()[0] as HTMLElement);
 
 		await act(() => router.navigate("/reports?status=fixed"));
-		expect(screen.getByText(bulk.selected(0))).not.toBeNull();
+		expect(screen.queryByText(bulk.selected(1))).toBeNull();
 		await act(() => router.navigate(-1));
 
 		await screen.findByText("Report 4");
-		expect(screen.getByText(bulk.selected(0))).not.toBeNull();
+		expect(screen.queryByText(bulk.selected(1))).toBeNull();
 		expect(rowBoxes().some((box) => (box as HTMLInputElement).checked)).toBe(false);
 	});
 
 	it("counts the new choice once rows are chosen after a change, not the change", async () => {
-		renderPage();
+		renderPage("/reports?project=1");
 		await screen.findByText("Report 4");
 		fireEvent.click(rowBoxes()[0] as HTMLElement);
 		fireEvent.click(rowBoxes()[1] as HTMLElement);
@@ -273,7 +383,7 @@ describe("ReportsPage selection and bulk actions", () => {
 
 	it("drops a failed action's message once the choice changes", async () => {
 		vi.mocked(api.post).mockRejectedValueOnce(new ApiError(403, "hub_forbidden", "No"));
-		renderPage();
+		renderPage("/reports?project=1");
 		await screen.findByText("Report 4");
 		fireEvent.click(rowBoxes()[0] as HTMLElement);
 		await pick(bulk.status, messages.statuses.fixed as string);
@@ -338,5 +448,103 @@ describe("ReportsPage open report", () => {
 		expect(screen.getByText(messages.report.deleted(1))).not.toBeNull();
 		// Not the deleted report's row, which leaves the list once it is read again.
 		await waitFor(() => expect(document.activeElement?.textContent).toBe(messages.report.deleted(1)));
+	});
+});
+
+describe("ReportsPage rows", () => {
+	it("puts the number before the title, and a menu only on the reports the user may change", async () => {
+		renderPage();
+		const title = await screen.findByText("Report 4");
+
+		expect(title.previousElementSibling?.textContent).toBe("#4");
+		expect(screen.getAllByRole("button", { name: /^Actions for report/ })).toHaveLength(3);
+		expect(screen.queryByRole("button", { name: menu.open(4) })).toBeNull();
+	});
+
+	it("changes one report's status from its menu, in one request", async () => {
+		vi.mocked(api.patch).mockResolvedValue({});
+		renderPage();
+		await screen.findByText("Report 4");
+
+		fireEvent.click(screen.getByRole("button", { name: menu.open(1) }));
+		await pick(bulk.status, messages.statuses.fixed as string);
+
+		expect(api.patch).toHaveBeenCalledTimes(1);
+		expect(api.patch).toHaveBeenCalledWith("/reports/1", { status: "fixed" });
+		await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: menu.open(1) })));
+		expect(screen.queryByRole("group", { name: menu.label(1) })).toBeNull();
+	});
+
+	it("hands the focus to the next row when a change from a row's menu takes it out of the list", async () => {
+		let reports = REPORTS;
+		vi.mocked(api.get).mockImplementation(async (path: string) => {
+			if (path.startsWith("/reports?")) return { reports, nextCursor: null };
+			throw new Error(`Unexpected GET ${path}`);
+		});
+		vi.mocked(api.patch).mockImplementation(async () => {
+			reports = REPORTS.filter(({ id }) => id !== 1);
+			return {};
+		});
+		renderPage("/reports?project=1&status=new");
+		await screen.findByText("Report 1");
+
+		fireEvent.click(screen.getByRole("button", { name: menu.open(1) }));
+		await pick(bulk.status, messages.statuses.fixed as string);
+
+		await waitFor(() => expect(screen.queryByText("Report 1")).toBeNull());
+		expect(document.activeElement).toBe(screen.getByRole("link", { name: /^#2 Report 2\b/ }));
+	});
+
+	it("deletes one report from its menu once confirmed, and says so", async () => {
+		vi.mocked(api.delete).mockResolvedValue(undefined);
+		renderPage();
+		await screen.findByText("Report 4");
+
+		fireEvent.click(screen.getByRole("button", { name: menu.open(2) }));
+		fireEvent.click(screen.getByRole("button", { name: bulk.delete }));
+		const dialog = await screen.findByRole("dialog", { name: bulk.deleteTitle(1) });
+		expect(api.delete).not.toHaveBeenCalled();
+		await act(async () => {
+			fireEvent.click(within(dialog).getByRole("button", { name: bulk.deleteSubmit }));
+		});
+
+		expect(api.delete).toHaveBeenCalledWith("/reports/2");
+		await waitFor(() => expect(document.activeElement?.textContent).toBe(messages.report.deleted(2)));
+	});
+
+	it("closes the menu with Escape, the focus back on its button, but not when Escape closes a list in it", async () => {
+		renderPage();
+		await screen.findByText("Report 4");
+		const button = screen.getByRole("button", { name: menu.open(1) });
+		fireEvent.click(button);
+		const status = screen.getByRole("combobox", { name: bulk.status });
+
+		fireEvent.keyDown(status, { key: "ArrowDown" });
+		fireEvent.keyDown(status, { key: "Escape" });
+		expect(screen.getByRole("group", { name: menu.label(1) })).not.toBeNull();
+		fireEvent.keyDown(status, { key: "Escape" });
+
+		expect(screen.queryByRole("group", { name: menu.label(1) })).toBeNull();
+		expect(document.activeElement).toBe(button);
+	});
+
+	it("closes the menu on a click outside it", async () => {
+		renderPage();
+		await screen.findByText("Report 4");
+		fireEvent.click(screen.getByRole("button", { name: menu.open(1) }));
+
+		fireEvent.pointerDown(document.body);
+
+		expect(screen.queryByRole("group", { name: menu.label(1) })).toBeNull();
+	});
+
+	it("offers only the report's own project's assignees in its menu", async () => {
+		renderPage();
+		await screen.findByText("Report 4");
+		fireEvent.click(screen.getByRole("button", { name: menu.open(1) }));
+		fireEvent.click(screen.getByRole("combobox", { name: menu.assign(1) }));
+
+		await screen.findByRole("option", { name: "Bob" });
+		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([bulk.nobody, "Ada", "Bob"]);
 	});
 });

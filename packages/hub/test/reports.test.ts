@@ -48,10 +48,11 @@ describe("signed out", () => {
 			["GET", `/api/v1/reports/${inA}/activity`],
 			["POST", `/api/v1/reports/${inA}/seen`],
 			["PATCH", `/api/v1/reports/${inA}`],
+			["PUT", `/api/v1/reports/${inA}/position`],
 			["GET", "/api/v1/statuses"],
 			["GET", "/api/v1/priorities"],
 		] as const) {
-			const body = method === "PATCH" ? { status: "fixed" } : undefined;
+			const body = method === "PATCH" ? { status: "fixed" } : method === "PUT" ? { after: null } : undefined;
 			const { status, body: answer } = await json(await call(hub.app, method, path, { body }));
 			expect([method, path, status, answer.code]).toEqual([method, path, 401, "hub_unauthenticated"]);
 		}
@@ -117,6 +118,24 @@ describe("GET /api/v1/reports", () => {
 		expect(await ids("sort=priority")).toEqual([inB, inA]);
 		expect(await ids("from=2000-01-01T00:00:00Z&to=2000-01-02T00:00:00Z")).toEqual([]);
 		expect(await ids("from=2000-01-01T00:00:00Z")).toEqual([inB, inA]);
+	});
+
+	it("filters by one project's status or priority with `{projectId}:{key}`, and sorts in board order", async () => {
+		const { hub, admin, a, b, inA, inB } = await hubWith(only("reports", "read"));
+		await call(hub.app, "PATCH", `/api/v1/reports/${inA}`, { session: admin, body: { status: "fixed" } });
+		await call(hub.app, "PATCH", `/api/v1/reports/${inB}`, {
+			session: admin,
+			body: { status: "fixed", priority: "high" },
+		});
+		const ids = async (query: string) =>
+			(await json(await get(hub, `/api/v1/reports?${query}`, admin))).body.reports.map((row: { id: number }) => row.id);
+
+		expect(await ids("status=fixed")).toEqual([inB, inA]);
+		expect(await ids(`status=${a.id}:fixed`)).toEqual([inA]);
+		expect(await ids(`status=${b.id}:fixed&status=${a.id}:new`)).toEqual([inB]);
+		expect(await ids(`priority=${b.id}:high`)).toEqual([inB]);
+		expect(await ids(`priority=${a.id}:high`)).toEqual([]);
+		expect(await ids(`project=${a.id}&status=fixed&sort=board`)).toEqual([inA]);
 	});
 
 	it("filters by assignee, or keeps the unassigned reports with none, in the list and the export", async () => {
@@ -286,7 +305,7 @@ describe("GET /api/v1/reports.csv", () => {
 	});
 
 	it("keeps the list's filters, search and sort, with every matching report and no pages", async () => {
-		const { hub, admin, a, inB } = await hubWith(only("reports", "read"));
+		const { hub, admin, a, b, inB } = await hubWith(only("reports", "read"));
 		await call(hub.app, "PATCH", `/api/v1/reports/${inB}`, { session: admin, body: { status: "fixed" } });
 		for (let index = 0; index < 55; index += 1) await addReport(hub, a.id, { description: `Bulk report ${index}` });
 		const numbers = async (query: string) =>
@@ -297,6 +316,8 @@ describe("GET /api/v1/reports.csv", () => {
 		expect(await numbers("?q=pay&sort=oldest")).toEqual(['"1"', '"1"']);
 		expect(await numbers("?status=fixed")).toEqual(['"1"']);
 		expect((await linesOf(hub, admin, "?status=fixed"))[1]).toMatch(/^"B";/);
+		expect(await numbers(`?status=${a.id}:fixed`)).toEqual([]);
+		expect(await numbers(`?status=${b.id}:fixed&priority=${b.id}:normal`)).toEqual(['"1"']);
 		expect(await numbers(`?project=${a.id}&inbox=true&q=pay`)).toEqual(['"1"']);
 	});
 
@@ -451,6 +472,19 @@ describe("PATCH /api/v1/reports/{id}", () => {
 		expect(body).toMatchObject({ id: inA, status: "fixed", priority: "critical", doneAt: expect.any(String) });
 	});
 
+	it("refuses a status or priority of another project, changing nothing", async () => {
+		const { hub, admin, b, inA } = await hubWith(only("reports", "write"));
+		const base = `/api/v1/projects/${b.id}`;
+		await call(hub.app, "POST", `${base}/statuses`, { session: admin, body: { label: "Blocked", color: "red" } });
+		await call(hub.app, "POST", `${base}/priorities`, { session: admin, body: { label: "Urgent", color: "red" } });
+
+		for (const body of [{ status: "blocked" }, { priority: "urgent" }]) {
+			const answer = await json(await call(hub.app, "PATCH", `/api/v1/reports/${inA}`, { session: admin, body }));
+			expect([body, answer.status, answer.body.code]).toEqual([body, 400, "hub_invalid_request"]);
+		}
+		expect(statusOf(hub, inA)).toBe("new");
+	});
+
 	it("answers 403 to a reader and 404 to someone who cannot read the reports", async () => {
 		for (const [rights, expected] of [
 			[only("reports", "read"), 403],
@@ -507,6 +541,8 @@ describe("GET /api/v1/reports/{id}/activity", () => {
 						fromValue: null,
 						toValue: null,
 						body: null,
+						editedAt: null,
+						mentions: [],
 					},
 					expect.objectContaining({
 						kind: "status",
@@ -555,31 +591,133 @@ describe("GET /api/v1/reports/{id}/screenshot.jpg", () => {
 });
 
 describe("GET /api/v1/statuses and /api/v1/priorities", () => {
-	it("answer the hub's statuses and priorities to anyone signed in, even without any right", async () => {
-		const hub = testApp();
-		await signedIn(hub.app);
-		const nobody = await memberSignedIn(hub, null);
+	it("answer the lists of the projects where the caller reads reports, each entry with its project", async () => {
+		const { hub, member, a } = await hubWith(only("reports", "read"));
 
-		const statuses = await json(await get(hub, "/api/v1/statuses", nobody));
-		const priorities = await json(await get(hub, "/api/v1/priorities", nobody));
+		const statuses = await json(await get(hub, "/api/v1/statuses", member));
+		const priorities = await json(await get(hub, "/api/v1/priorities", member));
 
 		expect(statuses.status).toBe(200);
-		expect(statuses.body.statuses.map((row: { key: string }) => row.key)).toEqual([
-			"new",
-			"seen",
-			"confirmed",
-			"in_progress",
-			"fixed",
-			"wont_fix",
-			"duplicate",
-		]);
+		expect(statuses.body.statuses.map((row: { projectId: number; key: string }) => [row.projectId, row.key])).toEqual(
+			["new", "seen", "confirmed", "in_progress", "fixed", "wont_fix", "duplicate"].map((key) => [a.id, key]),
+		);
+		expect(statuses.body.statuses).toContainEqual(
+			expect.objectContaining({ projectId: a.id, key: "fixed", isDone: true, isResolved: true }),
+		);
 		expect(priorities.body.priorities).toContainEqual({
+			projectId: a.id,
 			key: "normal",
 			label: null,
 			color: "grey",
 			position: 1,
 			isDefault: true,
 		});
+		expect(priorities.body.priorities).toHaveLength(4);
+	});
+
+	it("answer empty lists to someone who reads no project's reports", async () => {
+		const { hub, member } = await hubWith(only("settings", "write"));
+
+		expect((await json(await get(hub, "/api/v1/statuses", member))).body).toEqual({ statuses: [] });
+		expect((await json(await get(hub, "/api/v1/priorities", member))).body).toEqual({ priorities: [] });
+	});
+});
+
+describe("PUT /api/v1/reports/{id}/position", () => {
+	const column = async (hub: Hub, session: TestSession, projectId: number, status = "new") =>
+		(
+			await json(await get(hub, `/api/v1/reports?project=${projectId}&status=${status}&sort=board`, session))
+		).body.reports.map((row: { id: number }) => row.id);
+	const move = (hub: Hub, session: TestSession, id: number, after: unknown, status?: unknown) =>
+		call(hub.app, "PUT", `/api/v1/reports/${id}/position`, {
+			session,
+			body: status === undefined ? { after } : { after, status },
+		});
+	/** Two reports of A confirmed, `first` above `second`, beside the fixture's `inA` still new. */
+	async function withConfirmed(rights: Rights) {
+		const setup = await hubWith(rights);
+		const { hub, admin, a } = setup;
+		const second = await addReport(hub, a.id);
+		const first = await addReport(hub, a.id);
+		for (const id of [second, first]) {
+			await call(hub.app, "PATCH", `/api/v1/reports/${id}`, { session: admin, body: { status: "confirmed" } });
+		}
+		return { ...setup, first, second };
+	}
+
+	it("moves a card to the top or right after another one of its column (reports: write)", async () => {
+		const { hub, member, a, inA } = await hubWith(only("reports", "write"));
+		const second = await addReport(hub, a.id);
+		const third = await addReport(hub, a.id);
+
+		const toTop = await move(hub, member, inA, null);
+		const top = await column(hub, member, a.id);
+		const afterSecond = await move(hub, member, third, second);
+
+		expect([toTop.status, afterSecond.status]).toEqual([204, 204]);
+		expect(top).toEqual([inA, third, second]);
+		expect(await column(hub, member, a.id)).toEqual([inA, second, third]);
+	});
+
+	it("refuses a card of another column or project, the card itself, a missing one and a bad body", async () => {
+		const { hub, admin, a, inA, inB } = await hubWith(only("reports", "write"));
+		const confirmed = await addReport(hub, a.id);
+		await call(hub.app, "PATCH", `/api/v1/reports/${confirmed}`, { session: admin, body: { status: "confirmed" } });
+
+		for (const after of [inB, confirmed, inA, 999, "x", 0]) {
+			const { status, body } = await json(await move(hub, admin, inA, after));
+			expect([after, status, body.code]).toEqual([after, 400, "hub_invalid_request"]);
+		}
+	});
+
+	it("answers 403 to a reader and 404 to someone who cannot read the report", async () => {
+		const { hub, member, inA, inB } = await hubWith(only("reports", "read"));
+
+		expect((await move(hub, member, inA, null)).status).toBe(403);
+		expect((await move(hub, member, inB, null)).status).toBe(404);
+		expect((await move(hub, member, 999, null)).status).toBe(404);
+	});
+
+	it("moves a card to another column right after a card there, with its status change in the history", async () => {
+		const { hub, member, a, inA, first, second } = await withConfirmed(only("reports", "write"));
+
+		const response = await move(hub, member, inA, first, "confirmed");
+
+		expect(response.status).toBe(204);
+		expect(await column(hub, member, a.id, "confirmed")).toEqual([first, inA, second]);
+		const history = (await json(await get(hub, `/api/v1/reports/${inA}/activity`, member))).body;
+		expect(JSON.stringify(history)).toContain('"kind":"status"');
+		expect(statusOf(hub, inA)).toBe("confirmed");
+	});
+
+	it("moves a card to the top of another column", async () => {
+		const { hub, member, a, inA, first, second } = await withConfirmed(only("reports", "write"));
+
+		expect((await move(hub, member, inA, null, "confirmed")).status).toBe(204);
+		expect(await column(hub, member, a.id, "confirmed")).toEqual([inA, first, second]);
+	});
+
+	it("refuses an unknown status, a card of the old column with a new status and a status that is not a key", async () => {
+		const { hub, admin, a, inA, first } = await withConfirmed(only("reports", "write"));
+		const stillNew = await addReport(hub, a.id);
+
+		for (const [after, status, message] of [
+			[null, "closed", "status: no such status in the report's project."],
+			[first, "closed", "status: no such status in the report's project."],
+			[stillNew, "confirmed", "after: not another report of the target board column."],
+			[null, 7, expect.any(String)],
+		] as const) {
+			const { status: code, body } = await json(await move(hub, admin, inA, after, status));
+			expect([status, code, body]).toEqual([status, 400, { code: "hub_invalid_request", message }]);
+		}
+		expect(statusOf(hub, inA)).toBe("new");
+	});
+
+	it("answers 403 to a reader and 404 to someone who cannot read the report, even with a bad status", async () => {
+		const { hub, member, inA, inB } = await hubWith(only("reports", "read"));
+
+		expect((await move(hub, member, inA, null, "closed")).status).toBe(403);
+		expect((await move(hub, member, inB, null, "closed")).status).toBe(404);
 	});
 });
 

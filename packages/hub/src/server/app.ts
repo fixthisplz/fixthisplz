@@ -17,6 +17,7 @@ import { type ReporterEmailCrypto, reporterEmailCrypto } from "./reporter-email.
 import { healthRoutes } from "./routes/health.js";
 import { invitationRoutes } from "./routes/invitations.js";
 import { meRoutes } from "./routes/me.js";
+import { noteRoutes } from "./routes/notes.js";
 import { projectRoutes } from "./routes/projects.js";
 import { publicReportRoutes } from "./routes/public-reports.js";
 import { reportRoutes } from "./routes/reports.js";
@@ -79,6 +80,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<HubEnv> {
 	meRoutes(app, routeDeps);
 	projectRoutes(app, routeDeps);
 	reportRoutes(app, routeDeps);
+	noteRoutes(app, routeDeps);
 	trackerRoutes(app, routeDeps);
 	invitationRoutes(app, routeDeps);
 	userRoutes(app, routeDeps);

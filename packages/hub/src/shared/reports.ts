@@ -1,13 +1,20 @@
 import { z } from "zod";
 import { projectColors } from "./project-colors.js";
 
-/** What a report's activity entry records (spec §5.1): its creation, a change of one field, or a note. */
-export const reportActivityKinds = ["created", "status", "priority", "assignee", "note"] as const;
+/**
+ * What a report's activity entry records (spec §5.1): its creation, a change of one field, a note, or the place a
+ * deleted note leaves.
+ */
+export const reportActivityKinds = ["created", "status", "priority", "assignee", "note", "note_deleted"] as const;
 
 export type ReportActivityKind = (typeof reportActivityKinds)[number];
 
-/** A hub-wide status (spec §5.2). A null label means the dashboard's own name for the key, in its language. */
+/**
+ * A status of a project (spec §5.2), its key unique in the project. A null label means the dashboard's own name for
+ * the key, in its language.
+ */
 export const statusSchema = z.object({
+	projectId: z.number().int(),
 	key: z.string(),
 	label: z.string().nullable(),
 	color: z.enum(projectColors),
@@ -16,12 +23,15 @@ export const statusSchema = z.object({
 	isDone: z.boolean(),
 	/** `new` and `seen`: renamed and recoloured like the others, but never deleted or done (their keys drive triage). */
 	isLocked: z.boolean(),
+	/** The project's one resolved status, always a done one: reaching it will tell the reporter (spec §2, V2). */
+	isResolved: z.boolean(),
 });
 
 export type Status = z.infer<typeof statusSchema>;
 
-/** A hub-wide priority (spec §5.2), lowest first; new reports take the default one. */
+/** A priority of a project (spec §5.2), lowest first; the project's new reports take its default one. */
 export const prioritySchema = z.object({
+	projectId: z.number().int(),
 	key: z.string(),
 	label: z.string().nullable(),
 	color: z.enum(projectColors),
@@ -93,6 +103,10 @@ export const reportActivityEntrySchema = z.object({
 	fromValue: z.string().nullable(),
 	toValue: z.string().nullable(),
 	body: z.string().nullable(),
+	/** When a note was last edited; null when never, and on other entries. */
+	editedAt: z.string().nullable(),
+	/** The people a note mentions, by name; empty on other entries. */
+	mentions: z.array(z.object({ id: z.string(), name: z.string() })),
 });
 
 export type ReportActivityEntry = z.infer<typeof reportActivityEntrySchema>;

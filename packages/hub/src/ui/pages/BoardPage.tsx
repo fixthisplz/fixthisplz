@@ -1,39 +1,44 @@
-import {
-	type DragEvent,
-	type KeyboardEvent,
-	type RefObject,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
-import { Link, useSearchParams } from "react-router";
+import { type DragEvent, Fragment, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { Project } from "../../shared/projects.js";
 import type { Priority, ReportSummary, Status } from "../../shared/reports.js";
-import { columnCount, columnFilters, nextColumn, parseBoardFilters } from "../board.js";
-import { ProjectDot } from "../ColorField.js";
+import { BulkBar, useBulkSelection } from "../BulkBar.js";
+import { columnCount, columnFilters, nextColumn, positionAfter } from "../board.js";
+import { DateRange } from "../DateRange.js";
 import { FormAlert } from "../FormAlert.js";
+import { useFocusHandoff } from "../focus-handoff.js";
 import { initials } from "../format.js";
 import { nextRowIndex, reportProjects, trackerLabel } from "../inbox.js";
 import { errorMessage, messages } from "../messages.js";
+import { ProjectPicker } from "../ProjectPicker.js";
 import { useProjects } from "../project-queries.js";
-import { EmptyReports, ReportBrowser, useOpenReportId } from "../ReportBrowser.js";
-import { AssigneeFilter, ProjectFilter } from "../ReportFilters.js";
-import { type ListFilters, listSearch } from "../report-list.js";
-import { useListReports, useMoveReport, usePriorities, useStatuses } from "../report-queries.js";
+import { ReportBrowser, useOpenReportId } from "../ReportBrowser.js";
+import { AssigneeFilter, PriorityFilter, ProjectFilter } from "../ReportFilters.js";
+import { ReportMenu } from "../ReportMenu.js";
+import { EmptyReports, type RowSelection } from "../ReportRows.js";
+import { type ListFilters, listSearch, parseListFilters, withProject } from "../report-list.js";
+import { useListReports, useMoveReport, usePriorities, useReorderReport, useStatuses } from "../report-queries.js";
 import { SearchField } from "../SearchField.js";
 import { PriorityLabel, StatusLabel } from "../TrackerLabel.js";
+import { valuesOf, valueToken } from "../tracker-values.js";
+import { ViewSwitch } from "../ViewSwitch.js";
 
 const text = messages.board;
 const MOVE_HINT = "board-move-hint";
 const READ_HINT = "board-read-hint";
+const NO_CARDS: ReportSummary[] = [];
 
-/** A card being moved: from which column, over which one, and whether by the keyboard or the pointer. */
+/**
+ * A card being moved: from which column, over which one, whether by the keyboard or the pointer, and where in the
+ * column it is over it would go: `point`, before the card at that index (the column's length for the end), null for
+ * nowhere yet (in its own column, where it is).
+ */
 interface Moving {
 	report: ReportSummary;
 	from: number;
 	over: number;
 	by: "keys" | "pointer";
+	point: number | null;
 }
 
 /** What the columns and their cards need from the page. */
@@ -41,66 +46,117 @@ interface BoardContext {
 	filters: ListFilters;
 	query: string;
 	statuses: Status[];
-	priorities: Priority[] | undefined;
-	projectsById: Map<number, Project>;
+	priorities: Priority[];
+	project: Project;
 	moving: Moving | null;
-	/** The card to focus when it appears in its new column. */
+	selection: RowSelection | undefined;
+	/** The card to focus once it shows in its new column or place. */
 	refocus: RefObject<number | null>;
 	setMoving: (moving: Moving | null) => void;
-	cardKeyDown: (event: KeyboardEvent<HTMLAnchorElement>, report: ReportSummary, column: number) => void;
+	cardKeyDown: (event: KeyboardEvent<HTMLAnchorElement>, report: ReportSummary, column: number, ids: number[]) => void;
 	cancelByKeys: (report: ReportSummary) => void;
 	drop: (column: number) => void;
+	/** Says where a card went once its ⋮ menu changed its status. */
+	statusChanged: (report: ReportSummary, status: string) => void;
+	/** A column's cards as shown, for the selection. */
+	shown: (status: Status, cards: ReportSummary[]) => void;
 }
 
+// A card's final index in its column once dropped at `point`, from its own `index` there.
+const placeOf = (point: number, index: number) => (point > index ? point - 1 : point);
+
 /**
- * Spec §9: one column per status in board order, 50 cards each then more on demand, filtered by project, assignee and
- * search (kept in the address); a card opens its report beside the board. With reports: write on its project, a card
- * moves to another column by drag and drop, or by the keyboard (Space, Left and Right, Enter, Escape), announced to
- * screen readers. The move shows at once and is undone if the hub refuses it.
+ * Spec §9: the list's reports as columns, for exactly one project (without one, it asks to pick it): one column per
+ * status of that project in board order, 50 cards each then more on demand. The list's filters but the statuses apply,
+ * shared with the list in the address; the same selection, bulk bar and ⋮ menu. With reports: write, a card moves to
+ * a chosen place in another column or in its own, by drag and drop or by the keyboard (Space, the arrows, Enter,
+ * Escape), announced to screen readers. A move shows at once and is undone if the hub refuses it.
  */
 export function BoardPage() {
 	const [search, setSearch] = useSearchParams();
-	const filters = parseBoardFilters(search);
+	const navigate = useNavigate();
+	const openId = useOpenReportId();
+	const filters = parseListFilters(search);
 	const query = listSearch(filters);
 	const setFilters = (next: ListFilters, replace = false) =>
 		setSearch(new URLSearchParams(listSearch(next)), { replace });
 	const statuses = useStatuses();
 	const priorities = usePriorities().data;
 	const projects = useProjects();
+	const readable = reportProjects(projects.data ?? []);
+	const project = readable.find(({ id }) => id === filters.project);
+	const writable = project?.rights.reports === "write";
 	const move = useMoveReport(filters);
+	const reorder = useReorderReport(filters);
 	const [moving, setMoving] = useState<Moving | null>(null);
 	const [said, setSaid] = useState("");
+	const [failure, setFailure] = useState<Error | null>(null);
 	const refocus = useRef<number | null>(null);
-	const columns = (statuses.data ?? []).toSorted((a, b) => a.position - b.position);
+	const columns = project ? valuesOf(statuses.data, project.id).toSorted((a, b) => a.position - b.position) : [];
 	const nameOf = (index: number) => {
 		const status = columns[index];
 		return status ? trackerLabel(status, messages.statuses) : "";
+	};
+
+	// Each column's cards as shown, by `{projectId}:{key}`, so that another project's column never counts.
+	const [shownCards, setShownCards] = useState<ReadonlyMap<string, ReportSummary[]>>(new Map());
+	const choosable = writable ? columns.flatMap((status) => shownCards.get(valueToken(status)) ?? []) : NO_CARDS;
+	const selection = useBulkSelection(query, choosable);
+	const idsOf = (index: number) => {
+		const status = columns[index];
+		return (status ? (shownCards.get(valueToken(status)) ?? NO_CARDS) : NO_CARDS).map(({ id }) => id);
 	};
 
 	function drop(index: number): void {
 		const current = moving;
 		setMoving(null);
 		if (!current) return;
-		const { report, from, by } = current;
-		const target = columns[index];
-		if (index === from || !target) {
-			if (by === "keys") setSaid(text.cancelled(report.number, nameOf(from)));
+		const { report, from, by, point } = current;
+		const ids = idsOf(index);
+		if (index === from) {
+			const after = point === null ? undefined : positionAfter(ids, report.id, point);
+			if (after === undefined || point === null) {
+				if (by === "keys") setSaid(text.cancelled(report.number, nameOf(from)));
+				return;
+			}
+			const place = placeOf(point, ids.indexOf(report.id)) + 1;
+			if (by === "keys") refocus.current = report.id;
+			answered(current, reorder.mutateAsync({ report, after }), text.reordered(report.number, place, nameOf(from)));
 			return;
 		}
+		const target = columns[index];
+		if (!target) return;
+		const at = Math.min(point ?? 0, ids.length);
 		if (by === "keys") refocus.current = report.id;
-		move.mutate(
-			{ report, to: target.key },
-			{
-				onSuccess: () => setSaid(text.moved(report.number, nameOf(index))),
-				onError: () => {
-					if (by === "keys") refocus.current = report.id;
-					setSaid(text.failed(report.number, nameOf(from)));
-				},
+		answered(
+			current,
+			move.mutateAsync({ report, to: target.key, after: positionAfter(ids, report.id, at) ?? null }),
+			text.movedAt(report.number, nameOf(index), at + 1),
+		);
+	}
+
+	/**
+	 * Says how a drop ended. Its own promise, not `mutate()`'s callbacks nor the mutation's error: both follow only the
+	 * latest drop, so a refusal answered after another drop started would go unsaid.
+	 */
+	function answered({ report, by, from }: Moving, saved: Promise<unknown>, done: string): void {
+		setFailure(null);
+		saved.then(
+			() => setSaid(done),
+			(error: Error) => {
+				if (by === "keys") refocus.current = report.id;
+				setSaid(text.failed(report.number, nameOf(from)));
+				setFailure(error);
 			},
 		);
 	}
 
-	function cardKeyDown(event: KeyboardEvent<HTMLAnchorElement>, report: ReportSummary, column: number): void {
+	function cardKeyDown(
+		event: KeyboardEvent<HTMLAnchorElement>,
+		report: ReportSummary,
+		column: number,
+		ids: number[],
+	): void {
 		if (moving?.by === "keys" && moving.report.id === report.id) {
 			if (event.key === "Escape") {
 				event.preventDefault();
@@ -113,17 +169,42 @@ export function BoardPage() {
 				drop(moving.over);
 				return;
 			}
+			if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+				event.preventDefault();
+				if (moving.point === null) return;
+				const by = event.key === "ArrowUp" ? -1 : 1;
+				if (moving.over !== moving.from) {
+					// Another column: any place from its top to its end.
+					const count = idsOf(moving.over).length;
+					const point = Math.min(Math.max(moving.point + by, 0), count);
+					setMoving({ ...moving, point });
+					setSaid(text.placed(point + 1, count + 1));
+					return;
+				}
+				const index = ids.indexOf(report.id);
+				const place = Math.min(Math.max(placeOf(moving.point, index) + by, 0), ids.length - 1);
+				setMoving({ ...moving, point: place > index ? place + 1 : place });
+				setSaid(text.placed(place + 1, ids.length));
+				return;
+			}
 			const next = nextColumn(moving.over, event.key, columns.length);
 			if (next === null) return;
 			event.preventDefault();
-			setMoving({ ...moving, over: next });
-			setSaid(text.over(nameOf(next)));
+			// Already over that column (an edge, or Home/End there): the chosen place stays.
+			if (next === moving.over) return;
+			if (next === moving.from) {
+				const index = ids.indexOf(report.id);
+				setMoving({ ...moving, over: next, point: index });
+				setSaid(text.overAt(nameOf(next), index + 1, ids.length));
+				return;
+			}
+			setMoving({ ...moving, over: next, point: 0 });
+			setSaid(text.overAt(nameOf(next), 1, idsOf(next).length + 1));
 			return;
 		}
-		if (event.key !== " " || projects.data?.find(({ id }) => id === report.projectId)?.rights.reports !== "write")
-			return;
+		if (event.key !== " " || !writable) return;
 		event.preventDefault();
-		setMoving({ report, from: column, over: column, by: "keys" });
+		setMoving({ report, from: column, over: column, by: "keys", point: ids.indexOf(report.id) });
 		setSaid(text.picked(report.number, nameOf(column)));
 	}
 
@@ -133,19 +214,55 @@ export function BoardPage() {
 		setSaid(text.cancelled(report.number, nameOf(moving.from)));
 	}
 
-	const context: BoardContext = {
-		filters,
-		query,
-		statuses: columns,
-		priorities,
-		projectsById: new Map((projects.data ?? []).map((project) => [project.id, project])),
-		moving,
-		refocus,
-		setMoving,
-		cardKeyDown,
-		cancelByKeys,
-		drop,
-	};
+	function statusChanged(report: ReportSummary, key: string): void {
+		const index = columns.findIndex((status) => status.key === key);
+		setSaid(text.moved(report.number, nameOf(index)));
+	}
+
+	function shown(status: Status, cards: ReportSummary[]): void {
+		const token = valueToken(status);
+		setShownCards((last) => (last.get(token) === cards ? last : new Map(last).set(token, cards)));
+	}
+
+	const board = project ? (
+		<div className="board">
+			{columns.map((status, index) => (
+				<BoardColumn
+					key={valueToken(status)}
+					status={status}
+					index={index}
+					context={{
+						filters,
+						query,
+						statuses: columns,
+						priorities: valuesOf(priorities, project.id),
+						project,
+						moving,
+						selection: writable
+							? { isSelectable: () => true, selected: selection.selected, onToggle: selection.toggle }
+							: undefined,
+						refocus,
+						setMoving,
+						cardKeyDown,
+						cancelByKeys,
+						drop,
+						statusChanged,
+						shown,
+					}}
+				/>
+			))}
+		</div>
+	) : (
+		<div className="list-note board-prompt">
+			<p>{text.pickProject}</p>
+			<ProjectPicker
+				label={text.projectLabel}
+				projects={readable}
+				excluded={[]}
+				onPick={(id) => setFilters(withProject(filters, id))}
+			/>
+		</div>
+	);
 
 	return (
 		<ReportBrowser
@@ -155,21 +272,48 @@ export function BoardPage() {
 			backLabel={text.back}
 			className="inbox board-view"
 			actions={
-				<SearchField
-					label={messages.reports.search}
-					placeholder={messages.reports.searchPlaceholder}
-					value={filters.q}
-					onChange={(q) => setFilters({ ...filters, q }, true)}
-				/>
+				<>
+					<ViewSwitch current="board" search={query} />
+					<SearchField
+						label={messages.reports.search}
+						placeholder={messages.reports.searchPlaceholder}
+						value={filters.q}
+						onChange={(q) => setFilters({ ...filters, q }, true)}
+					/>
+				</>
 			}
 			filters={
-				<div className="filters">
-					<ProjectFilter value={filters.project} onChange={(project) => setFilters({ ...filters, project })} />
-					<AssigneeFilter
-						project={filters.project}
-						value={filters.assignee}
-						onChange={(assignee) => setFilters({ ...filters, assignee })}
-					/>
+				<div className="list-head">
+					<div className="filters">
+						<ProjectFilter value={filters.project} onChange={(id) => setFilters(withProject(filters, id))} />
+						<PriorityFilter filters={filters} onChange={(priority) => setFilters({ ...filters, priority })} />
+						<AssigneeFilter
+							project={filters.project}
+							value={filters.assignee}
+							onChange={(assignee) => setFilters({ ...filters, assignee })}
+						/>
+						<DateRange
+							label={messages.reports.received}
+							fromLabel={messages.reports.from}
+							toLabel={messages.reports.to}
+							from={filters.from}
+							to={filters.to}
+							onChange={(range) => setFilters({ ...filters, ...range })}
+						/>
+					</div>
+					{project && writable ? (
+						<BulkBar
+							projectId={project.id}
+							choosable={choosable}
+							chosen={selection.chosen}
+							outcome={selection.outcome}
+							onChoose={selection.choose}
+							onFailed={selection.failed}
+							onDeleted={(ids) => {
+								if (openId !== null && ids.includes(openId)) navigate(`/board${query}`);
+							}}
+						/>
+					) : null}
 				</div>
 			}
 		>
@@ -182,7 +326,7 @@ export function BoardPage() {
 			<p className="sr" role="status" aria-live="assertive">
 				{said}
 			</p>
-			<FormAlert error={move.error} />
+			<FormAlert error={failure} />
 			{statuses.isPending || projects.isPending ? (
 				<p className="muted list-note">{messages.loading}</p>
 			) : statuses.isError || projects.isError ? (
@@ -199,7 +343,7 @@ export function BoardPage() {
 						{messages.retry}
 					</button>
 				</div>
-			) : reportProjects(projects.data).length === 0 ? (
+			) : readable.length === 0 ? (
 				<EmptyReports
 					filtered={false}
 					onClear={() => {}}
@@ -208,42 +352,73 @@ export function BoardPage() {
 					clearFilters={messages.reports.clearFilters}
 				/>
 			) : (
-				<div className="board">
-					{columns.map((status, index) => (
-						<BoardColumn key={status.key} status={status} index={index} context={context} />
-					))}
-				</div>
+				board
 			)}
 		</ReportBrowser>
 	);
 }
 
-/** One status's column: its cards, newest first, 50 at a time, and where a moved card drops. */
+/**
+ * One status's column: its cards in board order, 50 at a time, and the line where a card moved over it would go (one
+ * of its own only when that is another place).
+ */
 function BoardColumn({ status, index, context }: { status: Status; index: number; context: BoardContext }) {
 	const reports = useListReports(columnFilters(context.filters, status.key));
-	const { moving } = context;
-	const cards = reports.data ?? [];
+	const { moving, shown } = context;
+	const cards = reports.data ?? NO_CARDS;
+	const ids = cards.map((report) => report.id);
 	const isTarget = moving !== null && moving.over === index && moving.from !== index;
+	const line =
+		moving !== null &&
+		moving.over === index &&
+		moving.point !== null &&
+		positionAfter(ids, moving.report.id, moving.point) !== undefined
+			? Math.min(moving.point, cards.length)
+			: null;
 	const list = useRef<HTMLUListElement>(null);
 	const heading = useRef<HTMLHeadingElement>(null);
 
+	useEffect(() => shown(status, cards), [shown, status, cards]);
+
+	// Over the column but not a card: in its own column, where it was, until over a card; in another one, the end
+	// below its last card, else the place already shown there, else the top.
 	function dragOver(event: DragEvent<HTMLElement>): void {
 		if (moving?.by !== "pointer") return;
 		event.preventDefault();
 		event.dataTransfer.dropEffect = "move";
-		if (moving.over !== index) context.setMoving({ ...moving, over: index });
+		if (moving.from === index) {
+			if (moving.over !== index) context.setMoving({ ...moving, over: index, point: null });
+			return;
+		}
+		const bottom = list.current?.getBoundingClientRect().bottom;
+		const kept = moving.over === index ? moving.point : null;
+		const point = bottom !== undefined && event.clientY > bottom ? cards.length : (kept ?? 0);
+		if (moving.over !== index || moving.point !== point) context.setMoving({ ...moving, over: index, point });
 	}
 
-	// Up, Down, Home and End go through the column's cards; not while one is picked up, the arrows move it then.
+	// Over a card: it would go before it, or after it below its middle.
+	function dragOverCard(event: DragEvent<HTMLElement>, place: number): void {
+		if (moving?.by !== "pointer") return;
+		event.preventDefault();
+		event.stopPropagation();
+		event.dataTransfer.dropEffect = "move";
+		const box = event.currentTarget.getBoundingClientRect();
+		const point = event.clientY > box.top + box.height / 2 ? place + 1 : place;
+		if (moving.over !== index || moving.point !== point) context.setMoving({ ...moving, over: index, point });
+	}
+
+	// Up, Down, Home and End on a card go through the column's cards; not while one is picked up, the arrows move it
+	// then. Keys pressed in a card's ⋮ menu are its controls'.
 	function goThrough(event: KeyboardEvent<HTMLUListElement>): void {
-		if (moving?.by === "keys") return;
+		if (moving?.by === "keys" || !(event.target instanceof HTMLAnchorElement)) return;
 		const links = Array.from(list.current?.querySelectorAll<HTMLAnchorElement>("a.ticket") ?? []);
-		const next = nextRowIndex(links.indexOf(document.activeElement as HTMLAnchorElement), event.key, links.length);
+		const next = nextRowIndex(links.indexOf(event.target), event.key, links.length);
 		if (next === null) return;
 		event.preventDefault();
 		links[next]?.focus();
 	}
 
+	const dropLine = <li className="drop-line" aria-hidden="true" />;
 	return (
 		<section
 			className="col"
@@ -261,7 +436,6 @@ function BoardColumn({ status, index, context }: { status: Status; index: number
 				<span className="n">{columnCount(cards.length, reports.hasNextPage)}</span>
 				<span className="sr"> {text.cards}</span>
 			</h2>
-			{isTarget ? <div className="drop" aria-hidden="true" /> : null}
 			{reports.isPending ? (
 				<p className="muted col-note">{messages.loading}</p>
 			) : reports.isError ? (
@@ -272,14 +446,28 @@ function BoardColumn({ status, index, context }: { status: Status; index: number
 					</button>
 				</div>
 			) : cards.length === 0 ? (
-				isTarget ? null : (
+				line === null ? (
 					<p className="muted col-note">{text.emptyColumn}</p>
+				) : (
+					<ul className="tickets">{dropLine}</ul>
 				)
 			) : (
 				<ul className="tickets" ref={list} onKeyDown={goThrough}>
-					{cards.map((report) => (
-						<BoardCard key={report.id} report={report} column={index} heading={heading} context={context} />
+					{cards.map((report, place) => (
+						<Fragment key={report.id}>
+							{line === place ? dropLine : null}
+							<BoardCard
+								report={report}
+								column={index}
+								place={place}
+								ids={ids}
+								heading={heading}
+								context={context}
+								onDragOver={(event) => dragOverCard(event, place)}
+							/>
+						</Fragment>
 					))}
+					{line === cards.length ? dropLine : null}
 				</ul>
 			)}
 			{reports.hasNextPage ? (
@@ -297,46 +485,66 @@ function BoardColumn({ status, index, context }: { status: Status; index: number
 }
 
 /**
- * A card: excerpt, number, project, priority and assignee, a link to the report; movable with reports: write. A card
- * that leaves its column while focused, other than by a keyboard move, hands the focus to the column's `heading`: a
- * card moved there falls off the column's first page once read again when newer ones fill it.
+ * A card: its number before its excerpt, its priority and assignee, a link to the report; with reports: write, a box
+ * for the bulk bar before the link and a ⋮ menu after it (never inside it), and the card moves. A card that leaves its
+ * column while focused, other than by a keyboard move, hands the focus to the column's `heading`: a card moved there
+ * falls off the column's first page once read again when newer ones fill it.
  */
 function BoardCard({
 	report,
 	column,
+	place,
+	ids,
 	heading,
 	context,
+	onDragOver,
 }: {
 	report: ReportSummary;
 	column: number;
+	/** Its index in the column. */
+	place: number;
+	ids: number[];
 	heading: RefObject<HTMLHeadingElement | null>;
 	context: BoardContext;
+	onDragOver: (event: DragEvent<HTMLElement>) => void;
 }) {
 	const openId = useOpenReportId();
+	const item = useRef<HTMLLIElement>(null);
 	const card = useRef<HTMLAnchorElement>(null);
-	const { moving, refocus } = context;
-	const project = context.projectsById.get(report.projectId);
-	const writable = project?.rights.reports === "write";
-	const priority = context.priorities?.find(({ key }) => key === report.priority);
+	const { moving, refocus, selection } = context;
+	const writable = context.project.rights.reports === "write";
+	const priority = context.priorities.find(({ key }) => key === report.priority);
 
-	// A card moved by the keyboard lands in another column as a new element: the focus follows it there.
+	// A card moved by the keyboard lands in another column as a new element, or in another place, which the browser
+	// may blur: the focus follows it there.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `place`, so that it runs again once the card moved in its column.
 	useEffect(() => {
 		if (refocus.current !== report.id) return;
 		refocus.current = null;
 		card.current?.focus();
-	}, [refocus, report.id]);
+	}, [refocus, report.id, place]);
 
-	// A layout cleanup runs while the card is still on the page, so it can tell it had the focus. A keyboard move
-	// (`refocus` set) gives the focus to the card's new element itself.
-	useLayoutEffect(() => {
-		const element = card.current;
-		return () => {
-			if (element === document.activeElement && refocus.current === null) heading.current?.focus();
-		};
-	}, [heading, refocus]);
+	// A keyboard move (`refocus` set) gives the focus to the card's new element itself.
+	useFocusHandoff(item, () => (refocus.current === null ? heading.current : null));
 
 	return (
-		<li>
+		<li className="ticket-item" ref={item}>
+			{selection ? (
+				<span className="ticket-check">
+					<input
+						type="checkbox"
+						aria-label={messages.reports.bulk.selectReport(report.number)}
+						checked={selection.selected.has(report.id)}
+						onChange={(event) =>
+							selection.onToggle(
+								report.id,
+								event.currentTarget.checked,
+								(event.nativeEvent as MouseEvent).shiftKey === true,
+							)
+						}
+					/>
+				</span>
+			) : null}
 			<Link
 				ref={card}
 				className={`ticket edge-${priority?.color ?? "grey"}`}
@@ -346,25 +554,23 @@ function BoardCard({
 				data-report={report.id}
 				data-moving={moving?.report.id === report.id ? "" : undefined}
 				draggable={writable}
-				onKeyDown={(event) => context.cardKeyDown(event, report, column)}
+				onKeyDown={(event) => context.cardKeyDown(event, report, column, ids)}
 				onBlur={() => context.cancelByKeys(report)}
+				onDragOver={onDragOver}
 				onDragStart={(event) => {
 					if (!writable) return;
 					event.dataTransfer.setData("text/plain", `#${report.number}`);
 					event.dataTransfer.effectAllowed = "move";
-					context.setMoving({ report, from: column, over: column, by: "pointer" });
+					context.setMoving({ report, from: column, over: column, by: "pointer", point: null });
 				}}
 				onDragEnd={() => {
 					if (context.moving?.by === "pointer") context.setMoving(null);
 				}}
 			>
-				<span className="ticket-title">{report.excerpt}</span>
+				<span className="ticket-head">
+					<span className="num">#{report.number}</span> <span>{report.excerpt}</span>
+				</span>
 				<span className="ticket-meta">
-					<span className="num">#{report.number}</span>
-					<span className="row-project">
-						{project ? <ProjectDot color={project.color} /> : null}
-						{project?.name ?? messages.team.unknownProject(report.projectId)}
-					</span>
 					<PriorityLabel priority={report.priority} priorities={context.priorities} />
 					{report.assignee ? (
 						<span className="avatar" title={report.assignee.name}>
@@ -374,6 +580,14 @@ function BoardCard({
 					) : null}
 				</span>
 			</Link>
+			{writable ? (
+				<ReportMenu
+					report={report}
+					onChanged={(action) => {
+						if (action.action === "status") context.statusChanged(report, action.value);
+					}}
+				/>
+			) : null}
 		</li>
 	);
 }

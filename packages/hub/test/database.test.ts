@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { DATABASE_FILE, type HubDatabase, isDatabaseReady, openDatabase } from "../src/server/db/database.js";
 import { projects, settings } from "../src/server/db/schema/index.js";
+import { createProject } from "../src/server/projects.js";
 import { migrationsFolder, migrationsUpTo, tempDataDir, testDatabase } from "./helpers.js";
 
 const tablesOf = (sqlite: Database.Database) =>
@@ -78,6 +79,35 @@ describe("openDatabase", () => {
 		backup.close();
 	});
 
+	it("migrates with foreign keys off, so rebuilding a table does not cascade, and turns them back on", () => {
+		const dataDir = tempDataDir();
+		const before = openDatabase(dataDir, migrationsUpTo("0005_search"));
+		before.$client.exec(`
+			INSERT INTO projects (name, color, public_key) VALUES ('Shop', 'purple', 'pk_shop');
+			INSERT INTO reports (project_id, number, description, page_url, context_json, priority)
+				VALUES (1, 1, 'Broken button', 'https://shop.example.com/cart', '{}', 'normal');
+			INSERT INTO report_activity (report_id, kind) VALUES (1, 'created');`);
+		before.$client.close();
+
+		const db = openDatabase(dataDir, migrationsFolder);
+
+		expect(db.$client.prepare("SELECT kind FROM report_activity").pluck().all()).toEqual(["created"]);
+		expect(db.$client.pragma("foreign_keys", { simple: true })).toBe(1);
+		db.$client.close();
+	});
+
+	it("refuses a migration that leaves a broken reference, and keeps the backup", () => {
+		const dataDir = tempDataDir();
+		const before = openDatabase(dataDir, migrationsUpTo("0005_search"));
+		before.$client.exec(`
+			PRAGMA foreign_keys = OFF;
+			INSERT INTO report_activity (report_id, kind) VALUES (99, 'created');`);
+		before.$client.close();
+
+		expect(() => openDatabase(dataDir, migrationsFolder)).toThrow(/foreign keys/);
+		expect(backupsOf(dataDir)).toHaveLength(1);
+	});
+
 	it("does not back up a database that is already up to date", () => {
 		const dataDir = tempDataDir();
 		openDatabase(dataDir, migrationsFolder).$client.close();
@@ -129,8 +159,8 @@ describe("migration 0005_search", () => {
 
 	it("keeps the index in step with every insert, update and delete, the project's cascade included", () => {
 		const { db } = testDatabase();
+		createProject(db, { name: "Shop", color: "purple" });
 		db.$client.exec(`
-			INSERT INTO projects (name, color, public_key) VALUES ('Shop', 'purple', 'pk_shop');
 			INSERT INTO reports (project_id, number, description, page_url, context_json, priority)
 				VALUES (1, 1, 'Broken button', 'https://shop.example.com/cart', '{}', 'normal'),
 					(1, 2, 'Typo', 'https://shop.example.com/about', '{}', 'normal');`);
@@ -165,5 +195,25 @@ describe("isDatabaseReady", () => {
 		db.$client.close();
 
 		expect(isDatabaseReady(db, migrationsFolder)).toBe(false);
+	});
+});
+
+describe("migration 0007_user_preferences", () => {
+	it("adds an empty preferences table to a database with people, whose rows go with the person", () => {
+		const dataDir = tempDataDir();
+		const before = openDatabase(dataDir, migrationsUpTo("0006_project_tracker"));
+		before.$client.exec(`
+			INSERT INTO user (id, name, email, role) VALUES ('ada', 'Ada', 'ada@example.com', 'admin');`);
+		before.$client.close();
+
+		const db = openDatabase(dataDir, migrationsFolder);
+
+		expect(tablesOf(db.$client)).toContain("user_preferences");
+		expect(db.$client.prepare("SELECT * FROM user_preferences").all()).toEqual([]);
+		db.$client.exec("INSERT INTO user_preferences (user_id) VALUES ('ada')");
+		expect(db.$client.prepare("SELECT close_report_on_click_outside FROM user_preferences").pluck().all()).toEqual([0]);
+		db.$client.exec("DELETE FROM user WHERE id = 'ada'");
+		expect(db.$client.prepare("SELECT * FROM user_preferences").all()).toEqual([]);
+		db.$client.close();
 	});
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Assignee } from "../../src/shared/reports.js";
-import { assigneesInAll, assigneesInAny, selectRows } from "../../src/ui/selection.js";
+import { assigneesInAny, selectRows } from "../../src/ui/selection.js";
 
 const ROWS = [10, 11, 12, 13, 14];
 
@@ -23,19 +23,6 @@ describe("selectRows", () => {
 const ADA: Assignee = { id: "ada", name: "Ada" };
 const BOB: Assignee = { id: "bob", name: "Bob" };
 const CY: Assignee = { id: "cy", name: "Cy" };
-
-describe("assigneesInAll", () => {
-	it("keeps those who can be assigned in every list, in the first list's order", () => {
-		expect(
-			assigneesInAll([
-				[BOB, ADA, CY],
-				[ADA, BOB],
-			]),
-		).toEqual([BOB, ADA]);
-		expect(assigneesInAll([[ADA], [BOB]])).toEqual([]);
-		expect(assigneesInAll([])).toEqual([]);
-	});
-});
 
 describe("assigneesInAny", () => {
 	it("keeps everyone once, by name", () => {

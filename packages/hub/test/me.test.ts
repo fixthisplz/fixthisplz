@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADMIN, call, cookieOf, sessionOf, signedIn, signInAgain, testApp } from "./helpers.js";
+import { ADMIN, call, cookieOf, memberSignedIn, sessionOf, signedIn, signInAgain, testApp } from "./helpers.js";
 
 const NEW_PASSWORD = "another long passphrase";
 
@@ -216,5 +216,80 @@ describe("rolling sessions", () => {
 
 		expect(response.status).toBe(200);
 		expect(cookieOf(response)).toMatch(/session_token=/);
+	});
+});
+
+describe("GET /api/v1/me/preferences", () => {
+	it("answers every option with its default to an admin and to a member who never changed one", async () => {
+		const hub = testApp();
+		const admin = await signedIn(hub.app);
+		const member = await memberSignedIn(hub, null);
+
+		for (const session of [admin, member]) {
+			const response = await call(hub.app, "GET", "/api/v1/me/preferences", { session });
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ closeReportOnClickOutside: false });
+		}
+	});
+
+	it("answers 401 when signed out", async () => {
+		const { app } = testApp();
+
+		expect((await call(app, "GET", "/api/v1/me/preferences")).status).toBe(401);
+	});
+});
+
+describe("PATCH /api/v1/me/preferences", () => {
+	const patch = (hub: ReturnType<typeof testApp>, options: Parameters<typeof call>[3]) =>
+		call(hub.app, "PATCH", "/api/v1/me/preferences", options);
+
+	it("stores the caller's option, answers every option, and leaves other people's alone", async () => {
+		const hub = testApp();
+		const admin = await signedIn(hub.app);
+		const member = await memberSignedIn(hub, null);
+
+		const response = await patch(hub, { session: member, body: { closeReportOnClickOutside: true } });
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ closeReportOnClickOutside: true });
+		const read = (session: typeof admin) => call(hub.app, "GET", "/api/v1/me/preferences", { session });
+		expect(await (await read(member)).json()).toEqual({ closeReportOnClickOutside: true });
+		expect(await (await read(admin)).json()).toEqual({ closeReportOnClickOutside: false });
+	});
+
+	it("refuses an empty change, a value that is not a boolean and an unknown option", async () => {
+		const hub = testApp();
+		const session = await signedIn(hub.app);
+
+		for (const body of [{}, { closeReportOnClickOutside: "yes" }, { other: true }]) {
+			const response = await patch(hub, { session, body });
+			expect([body, response.status, (await response.json()).code]).toEqual([body, 400, "hub_invalid_request"]);
+		}
+	});
+
+	it("refuses a write without the CSRF token or from another origin, as PATCH /me does", async () => {
+		const hub = testApp();
+		const session = await signedIn(hub.app);
+		const writes = [
+			["/api/v1/me/preferences", { closeReportOnClickOutside: true }],
+			["/api/v1/me", { name: "Ada" }],
+		] as const;
+
+		for (const options of [{ csrfToken: null }, { origin: "https://evil.example.com" }]) {
+			const answers = await Promise.all(
+				writes.map(async ([path, body]) => {
+					const response = await call(hub.app, "PATCH", path, { session, body, ...options });
+					return [response.status, (await response.json()).code];
+				}),
+			);
+			expect(answers[0]).toEqual(answers[1]);
+			expect(answers[0]?.[0]).toBe(403);
+		}
+	});
+
+	it("answers 401 when signed out", async () => {
+		const hub = testApp();
+
+		expect((await patch(hub, { body: { closeReportOnClickOutside: true } })).status).toBe(401);
 	});
 });

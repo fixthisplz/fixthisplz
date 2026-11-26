@@ -1,6 +1,6 @@
 import { limits } from "@fixthisplz/schema";
 import type { HubErrorCode } from "../shared/errors.js";
-import type { ReportSort } from "../shared/inbox.js";
+import type { ListSort } from "../shared/inbox.js";
 import { MAX_BULK_REPORTS, MAX_NOTE_LENGTH, MAX_PRIORITIES, MAX_STATUSES } from "../shared/limits.js";
 import { ApiError } from "./api.js";
 
@@ -108,11 +108,13 @@ const en = {
 		project: "Project",
 		allProjects: "All projects",
 		statusFilter: "Status",
+		/** A status or priority among every project's: "Shop - High". */
+		scoped: (project: string, value: string) => `${project} - ${value}`,
 		listHint: "Up and Down move through the reports, Enter opens one.",
+		chooseReport: "Choose a report in the list to read it here.",
 		screenshot: "Screenshot attached",
 		showMore: "Show more",
 		loadingMore: "Loading…",
-		chooseReport: "Choose a report in the list to read it here.",
 		noProjectAdmin:
 			"No project yet. Create one for each site under Projects, then add the widget to the site from the project's Widget page.",
 		noProjectMember: "You cannot read the reports of any project yet. Ask an admin of this hub for access.",
@@ -131,6 +133,10 @@ const en = {
 	reports: {
 		title: "Reports",
 		anyStatus: "Any status",
+		addStatus: "Add a status",
+		allStatusesChosen: "Every status is chosen",
+		chosenStatuses: "Statuses chosen",
+		removeStatus: (name: string) => `Remove ${name}`,
 		priority: "Priority",
 		anyPriority: "Any priority",
 		received: "Received",
@@ -138,7 +144,7 @@ const en = {
 		to: "Received until",
 		sort: "Order",
 		sorts: { newest: "Newest first", oldest: "Oldest first", priority: "Highest priority first" } satisfies Record<
-			ReportSort,
+			ListSort,
 			string
 		>,
 		listLabel: "Reports",
@@ -155,12 +161,24 @@ const en = {
 		otherAssignee: "Someone not assignable here",
 		exportCsv: "Export CSV",
 		exportHint: "Every report these filters keep, as a spreadsheet file",
+		views: { label: "View", list: "List", board: "Board" },
+		/** A row's or card's ⋮ menu: the bulk actions for that report alone. */
+		menu: {
+			open: (number: number) => `Actions for report #${number}`,
+			label: (number: number) => `Change report #${number}`,
+			assign: (number: number) => `Assign report #${number}`,
+		},
 		bulk: {
 			label: "Change the selected reports",
 			selectAll: (count: number) => `Select the ${count} ${count === 1 ? "report" : "reports"} you can change`,
 			selectReport: (number: number) => `Select report #${number}`,
 			selected: (count: number) => `${count} selected`,
 			tooMany: `Select at most ${MAX_BULK_REPORTS} reports for one change.`,
+			projectLabel: "Filter to one project",
+			projectHint:
+				"Choosing a project filters the list to it and unlocks status, priority and assignee changes. Selected reports from other projects are unchecked.",
+			narrowed: (project: string, kept: number, dropped: number) =>
+				dropped === 0 ? `Showing ${project} only.` : `Showing ${project} only: ${kept} kept, ${dropped} unchecked.`,
 			status: "Set the status",
 			statusPlaceholder: "Status…",
 			priority: "Set the priority",
@@ -224,13 +242,17 @@ const en = {
 		networkFailure: "failed",
 		nothingLogged: "No console error and no failed request.",
 		rawContext: "Everything the widget sent (JSON)",
+		closePane: "Close the report",
 		history: "Activity",
+		tabs: { label: "Show in the activity", all: "All", activity: "Activity", notes: "Notes" },
+		emptyTab: "Nothing here yet.",
 		activity: {
 			created: "Reported",
 			formerMember: "Former member",
 			status: (from: string, to: string) => `Status: ${from} → ${to}`,
 			priority: (from: string, to: string) => `Priority: ${from} → ${to}`,
 			assignee: (from: string, to: string) => `Assignee: ${from} → ${to}`,
+			noteDeleted: "Note deleted",
 		},
 		assignee: "Assignee",
 		nobody: "Nobody",
@@ -239,7 +261,17 @@ const en = {
 		noteLabel: "Internal note",
 		addNote: "Add an internal note",
 		addNotePlaceholder: "Add an internal note for the team",
-		noteHint: `Only your team sees notes, never the reporter. At most ${MAX_NOTE_LENGTH} characters.`,
+		noteHint: `Only your team sees notes, never the reporter. Type @ to mention someone who reads this project's reports. At most ${MAX_NOTE_LENGTH} characters.`,
+		mentionList: "People to mention",
+		edited: "edited",
+		editedOn: (date: string) => `Edited ${date}`,
+		editNote: "Edit the note",
+		editNoteLabel: (date: string) => `Edit note of ${date}`,
+		deleteNoteLabel: (date: string) => `Delete note of ${date}`,
+		editAction: "Edit",
+		deleteAction: "Delete",
+		saveNote: "Save",
+		savingNote: "Saving…",
 		addNoteSubmit: "Add note",
 		addingNote: "Adding…",
 		noteAdded: "Note added.",
@@ -258,37 +290,58 @@ const en = {
 		cards: "reports shown",
 		assignedTo: (name: string) => `Assigned to ${name}`,
 		moveHint:
-			"Enter opens the report. Space picks the card up: Left and Right choose a column, Enter drops it there, Escape cancels. Up and Down go through the column.",
+			"Enter opens the report. Space picks the card up: Left and Right choose a column, Up and Down a place there, Enter drops it, Escape cancels. Up and Down go through the column.",
 		readHint: "Enter opens the report. Up and Down go through the column.",
 		picked: (number: number, status: string) =>
-			`Report #${number} picked up, in ${status}. Left and Right choose a column, Enter drops it, Escape cancels.`,
-		over: (status: string) => `Over ${status}.`,
+			`Report #${number} picked up, in ${status}. Left and Right choose a column, Up and Down a place there, Enter drops it, Escape cancels.`,
+		overAt: (status: string, position: number, count: number) => `Over ${status}, place ${position} of ${count}.`,
+		placed: (position: number, count: number) => `Place ${position} of ${count}.`,
+		reordered: (number: number, position: number, status: string) =>
+			`Report #${number} moved to place ${position} in ${status}.`,
 		moved: (number: number, status: string) => `Report #${number} moved to ${status}.`,
+		movedAt: (number: number, status: string, position: number) =>
+			`Report #${number} moved to ${status}, place ${position}.`,
 		cancelled: (number: number, status: string) => `Move cancelled. Report #${number} stays in ${status}.`,
 		failed: (number: number, status: string) => `Report #${number} could not be moved: it is back in ${status}.`,
+		pickProject: "The board shows one project at a time, one column per status of its own. Choose the project.",
+		projectLabel: "The board's project",
 	},
 	settings: { title: "Settings", sections: "Settings sections" },
-	/** The Settings section of the hub's statuses and priorities (admin). */
+	/** Each person's own dashboard options (Settings → Preferences). */
+	preferences: {
+		title: "Preferences",
+		intro: "Your own options for this dashboard, on every device you sign in from.",
+		closeOnClickOutside: "Close the report when I click outside it",
+		closeOnClickOutsideHint: "Otherwise it closes with its ✕ button or Escape.",
+	},
+	/** A project's Statuses and priorities topic (admin). */
 	tracker: {
-		title: "Statuses and priorities",
 		intro:
-			"Every project of the hub shares these statuses and priorities. The board shows one column per status, in this order.",
+			"This project's own statuses and priorities; other projects have theirs. Its board shows one column per status, in this order.",
 		statuses: {
 			title: "Statuses",
 			add: "Add a status",
 			addTitle: "New status",
-			full: `The hub has ${MAX_STATUSES} statuses, the most it holds. Delete one to add another.`,
+			full: `The project has ${MAX_STATUSES} statuses, the most it holds. Delete one to add another.`,
 			isDone: "Counts as done",
 			isDoneHint: "Its reports leave the inbox and get a done date.",
+			resolved: "Resolved",
+			resolvedLabel: (name: string) => `Resolved: ${name}`,
+			resolvedHint:
+				"Exactly one status is resolved: reaching it will tell the reporter the report is fixed. Resolved on another status moves it there, and makes it done.",
+			resolvedDoneHint: "The resolved status always counts as done.",
+			resolvedMoved: (name: string) => `${name} is now the resolved status.`,
+			newResolved: "New resolved status",
 		},
 		priorities: {
 			title: "Priorities",
 			add: "Add a priority",
 			addTitle: "New priority",
-			full: `The hub has ${MAX_PRIORITIES} priorities, the most it holds. Delete one to add another.`,
+			full: `The project has ${MAX_PRIORITIES} priorities, the most it holds. Delete one to add another.`,
 			default: "Default",
-			isDefault: "Default for new reports",
-			isDefaultHint: "New reports take this priority. There is always exactly one default.",
+			defaultLabel: (name: string) => `Default: ${name}`,
+			defaultHint: "New reports take the default priority. Default on another priority makes it the one they take.",
+			defaultMoved: (name: string) => `${name} is now the default priority.`,
 			newDefault: "New default priority",
 		},
 		done: "Done",
@@ -350,7 +403,13 @@ const en = {
 		back: "All projects",
 		notFound: "This project does not exist, or you no longer have access to it.",
 		topicsLabel: "Project sections",
-		topics: { general: "General", widget: "Widget", addresses: "Allowed addresses", members: "Members" },
+		topics: {
+			general: "General",
+			widget: "Widget",
+			addresses: "Allowed addresses",
+			members: "Members",
+			tracker: "Statuses and priorities",
+		},
 		generalReadOnly: "Renaming, recolouring and archiving this project need the right to change its settings.",
 		archivedNotice: "This project is archived: it receives no report. Its reports stay readable.",
 		noSettings: "Your rights on this project do not include its settings.",
@@ -438,6 +497,7 @@ const en = {
 		placeholder: "Type to search the projects",
 		allChosen: "Every project is chosen",
 		noMatch: (typed: string) => `No project matches “${typed}”.`,
+		nothingMatches: (typed: string) => `Nothing matches “${typed}”.`,
 	},
 	team: {
 		title: "Team",

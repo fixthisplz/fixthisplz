@@ -8,8 +8,9 @@ import type {
 	Status,
 } from "../shared/reports.js";
 import { api } from "./api.js";
-import { columnFilters, type ReportPages, withoutReport, withReport } from "./board.js";
+import { columnFilters, previousCard, type ReportPages, reorderedColumn, withoutReport, withReport } from "./board.js";
 import { type InboxFilters, inboxReportsPath } from "./inbox.js";
+import type { MentionPerson } from "./mentions.js";
 import { queryKeys } from "./query-client.js";
 import { type ListFilters, listReportsPath } from "./report-list.js";
 
@@ -115,12 +116,46 @@ export function useReportWrite(id: number) {
 	});
 }
 
+/** A note as the hub takes it: its text, and the ids of the people it mentions. */
+export interface NoteWrite {
+	body: string;
+	mentions: string[];
+}
+
 /** Adds an internal note to a report (`POST /reports/{id}/notes`), then has every report answer read again (its history). */
 export function useAddNote(id: number) {
 	const reportsChanged = useReportsChanged();
 	return useMutation({
-		mutationFn: (body: string) => api.post<ReportActivityEntry>(`/reports/${id}/notes`, { body }),
+		mutationFn: (note: NoteWrite) => api.post<ReportActivityEntry>(`/reports/${id}/notes`, note),
 		onSuccess: reportsChanged,
+	});
+}
+
+/** Replaces one's own note on a report (`PATCH /reports/{id}/notes/{noteId}`), then has every report answer read again. */
+export function useEditNote(id: number) {
+	const reportsChanged = useReportsChanged();
+	return useMutation({
+		mutationFn: ({ noteId, ...note }: NoteWrite & { noteId: number }) =>
+			api.patch<ReportActivityEntry>(`/reports/${id}/notes/${noteId}`, note),
+		onSuccess: reportsChanged,
+	});
+}
+
+/** Deletes a note of a report (`DELETE /reports/{id}/notes/{noteId}`), then has every report answer read again. */
+export function useDeleteNote(id: number) {
+	const reportsChanged = useReportsChanged();
+	return useMutation({
+		mutationFn: (noteId: number) => api.delete(`/reports/${id}/notes/${noteId}`),
+		onSuccess: reportsChanged,
+	});
+}
+
+/** Who a note on a project's reports can mention (reports: write): whoever reads them, admins first. */
+export function useMentionable(projectId: number) {
+	return useQuery({
+		queryKey: queryKeys.mentionable(projectId),
+		queryFn: () => api.get<{ people: MentionPerson[] }>(`/projects/${projectId}/mentionable`),
+		select: (answer) => answer.people,
 	});
 }
 
@@ -179,36 +214,89 @@ export function useAssignees(projectIds: number[]): Assignee[][] | undefined {
 	});
 }
 
-/** A board move: the card as shown, and the status it is dropped on. */
+/** A board move: the card as shown, the status it is dropped on, and the card it goes right after (null: the top). */
 export interface ReportMove {
 	report: ReportSummary;
 	to: string;
+	after: number | null;
+}
+
+/** The board's moves and reorders, so that each knows whether another one is still waiting for the hub. */
+const BOARD_MOVES = ["board-move"] as const;
+
+/**
+ * Reads every report answer again once the last board move has its answer: reading them while another is waiting
+ * would show the hub's columns from before it, the card flickering back then forward.
+ */
+function useBoardSettled() {
+	const client = useQueryClient();
+	const reportsChanged = useReportsChanged();
+	// The settling move still counts among the running ones here.
+	return () => {
+		if (client.isMutating({ mutationKey: BOARD_MOVES }) === 1) reportsChanged();
+	};
 }
 
 /**
- * Moves a card between two columns of the board (`filters`) at once, then changes its status (`PATCH`); a refusal puts
- * both columns back as they were. Either way, every report answer is read again afterwards.
+ * Moves a card between two columns of the board (`filters`) at once, to its place there, then changes its status and
+ * place in one request (`PUT /reports/{id}/position` with the status); a refusal takes the card out of the new column
+ * and puts it back after the card it followed, without touching the other cards (another move may be under way).
+ * Every report answer is read again once no board move is waiting any more (the open report among them).
  */
 export function useMoveReport(filters: ListFilters) {
 	const client = useQueryClient();
-	const reportsChanged = useReportsChanged();
+	const settled = useBoardSettled();
 	return useMutation({
-		mutationFn: ({ report, to }: ReportMove) => api.patch<ReportDetail>(`/reports/${report.id}`, { status: to }),
-		onMutate: async ({ report, to }: ReportMove) => {
+		mutationKey: BOARD_MOVES,
+		mutationFn: ({ report, to, after }: ReportMove) => api.put(`/reports/${report.id}/position`, { status: to, after }),
+		onMutate: async ({ report, to, after }: ReportMove) => {
 			const from = queryKeys.reportList(columnFilters(filters, report.status));
 			const into = queryKeys.reportList(columnFilters(filters, to));
 			await Promise.all([client.cancelQueries({ queryKey: from }), client.cancelQueries({ queryKey: into })]);
-			const before = [client.getQueryData<ReportPages>(from), client.getQueryData<ReportPages>(into)] as const;
+			const previous = previousCard(client.getQueryData<ReportPages>(from), report.id);
 			client.setQueryData<ReportPages>(from, (data) => withoutReport(data, report.id));
-			client.setQueryData<ReportPages>(into, (data) => withReport(data, { ...report, status: to }));
-			return { from, into, before };
+			client.setQueryData<ReportPages>(into, (data) => withReport(data, { ...report, status: to }, after));
+			return { from, into, previous };
 		},
-		onError: (_error, _move, saved) => {
+		onError: (_error, { report }, saved) => {
 			if (!saved) return;
-			client.setQueryData(saved.from, saved.before[0]);
-			client.setQueryData(saved.into, saved.before[1]);
+			client.setQueryData<ReportPages>(saved.into, (data) => withoutReport(data, report.id));
+			client.setQueryData<ReportPages>(saved.from, (data) =>
+				withReport(withoutReport(data, report.id), report, saved.previous),
+			);
 		},
-		onSuccess: (detail, { report }) => client.setQueryData(queryKeys.report(report.id), detail),
-		onSettled: reportsChanged,
+		onSettled: settled,
+	});
+}
+
+/** A card's new place in its own board column: right after the card `after`, or at the top (null). */
+export interface ReportReorder {
+	report: ReportSummary;
+	after: number | null;
+}
+
+/**
+ * Moves a card within its column of the board (`filters`) at once, then saves its place (`PUT /reports/{id}/position`);
+ * a refusal puts the card back after the card it followed, if it is still in that column (a move may have taken it
+ * away meanwhile). Every report answer is read again once no board move is waiting any more.
+ */
+export function useReorderReport(filters: ListFilters) {
+	const client = useQueryClient();
+	const settled = useBoardSettled();
+	return useMutation({
+		mutationKey: BOARD_MOVES,
+		mutationFn: ({ report, after }: ReportReorder) => api.put(`/reports/${report.id}/position`, { after }),
+		onMutate: async ({ report, after }: ReportReorder) => {
+			const column = queryKeys.reportList(columnFilters(filters, report.status));
+			await client.cancelQueries({ queryKey: column });
+			const previous = previousCard(client.getQueryData<ReportPages>(column), report.id);
+			client.setQueryData<ReportPages>(column, (data) => reorderedColumn(data, report.id, after));
+			return { column, previous };
+		},
+		onError: (_error, { report }, saved) => {
+			if (saved)
+				client.setQueryData<ReportPages>(saved.column, (data) => reorderedColumn(data, report.id, saved.previous));
+		},
+		onSettled: settled,
 	});
 }

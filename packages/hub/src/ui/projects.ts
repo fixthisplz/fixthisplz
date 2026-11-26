@@ -1,7 +1,6 @@
 import type { AccessArea, Rights } from "../shared/access.js";
 import type { Me } from "../shared/account.js";
 import type { Project } from "../shared/projects.js";
-import { searchable } from "./listbox.js";
 import { messages } from "./messages.js";
 
 type Role = Me["user"]["role"];
@@ -13,6 +12,8 @@ export interface ProjectPermissions {
 	/** Rename, recolour, archive, change the addresses, replace the key. */
 	editSettings: boolean;
 	delete: boolean;
+	/** Rename, reorder, add and delete its statuses and priorities (admin). */
+	editTracker: boolean;
 }
 
 export function projectPermissions(project: Project, role: Role): ProjectPermissions {
@@ -20,18 +21,21 @@ export function projectPermissions(project: Project, role: Role): ProjectPermiss
 		readSettings: project.key !== null,
 		editSettings: project.rights.settings === "write",
 		delete: role === "admin",
+		editTracker: role === "admin",
 	};
 }
 
 /** The topics of a project's page, each its own route under `/projects/:id/`, in the order of its sub-nav. */
-export type ProjectTopic = "general" | "widget" | "addresses" | "members";
+export type ProjectTopic = "general" | "widget" | "addresses" | "members" | "tracker";
 
 /**
- * The topics to offer: General to everyone who sees the project (read-only without `settings: write`), the others
- * only when the answer carries the settings. The first one is where `/projects/:id` leads.
+ * The topics to offer: General to everyone who sees the project (read-only without `settings: write`), the next three
+ * only when the answer carries the settings, the statuses and priorities to an admin. The first one is where
+ * `/projects/:id` leads.
  */
 export function projectTopics(can: ProjectPermissions): ProjectTopic[] {
-	return can.readSettings ? ["general", "widget", "addresses", "members"] : ["general"];
+	const topics: ProjectTopic[] = can.readSettings ? ["general", "widget", "addresses", "members"] : ["general"];
+	return can.editTracker ? [...topics, "tracker"] : topics;
 }
 
 /** The caller's rights on a project in a few words: "Reports: read and write · Settings: read". */
@@ -59,12 +63,6 @@ export function widgetSnippets(
 		npm: `npm install @fixthisplz/widget\n\nimport { FixThisPlz } from "@fixthisplz/widget";\n\n${init}`,
 		script: `<script type="module">\n\timport { FixThisPlz } from ${JSON.stringify(cdn)};\n\t${init}\n</script>`,
 	};
-}
-
-/** The projects a picker offers: those not in `excluded` whose name contains `typed` (case and accents ignored). */
-export function projectsToPick(projects: Project[], excluded: number[], typed: string): Project[] {
-	const wanted = searchable(typed.trim());
-	return projects.filter((project) => !excluded.includes(project.id) && searchable(project.name).includes(wanted));
 }
 
 /** Whether the text typed to confirm a deletion is the project's name. */

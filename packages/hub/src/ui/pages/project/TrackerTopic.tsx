@@ -1,32 +1,31 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId, useLayoutEffect, useRef, useState } from "react";
-import { Navigate } from "react-router";
-import { MAX_PRIORITIES, MAX_STATUSES, MAX_TRACKER_LABEL } from "../../shared/limits.js";
-import type { ProjectColor } from "../../shared/project-colors.js";
-import type { Priority, Status } from "../../shared/reports.js";
-import { api } from "../api.js";
-import { Checkbox } from "../Checkbox.js";
-import { ColorField } from "../ColorField.js";
-import { CancelButton, Dialog } from "../Dialog.js";
-import { Done } from "../Done.js";
-import { FormAlert } from "../FormAlert.js";
-import { trackerLabel } from "../inbox.js";
-import { errorMessage, messages } from "../messages.js";
-import { queryKeys } from "../query-client.js";
-import { usePriorities, useReportsChanged, useStatuses } from "../report-queries.js";
-import { Section } from "../Section.js";
-import { Select } from "../Select.js";
-import { SettingsScreen } from "../SettingsScreen.js";
-import { useMe } from "../session.js";
-import { movedKeys } from "../tracker.js";
+import { MAX_PRIORITIES, MAX_STATUSES, MAX_TRACKER_LABEL } from "../../../shared/limits.js";
+import type { ProjectColor } from "../../../shared/project-colors.js";
+import type { Project } from "../../../shared/projects.js";
+import type { Priority, Status } from "../../../shared/reports.js";
+import { api } from "../../api.js";
+import { Checkbox } from "../../Checkbox.js";
+import { ColorField } from "../../ColorField.js";
+import { CancelButton, Dialog } from "../../Dialog.js";
+import { Done } from "../../Done.js";
+import { FormAlert } from "../../FormAlert.js";
+import { trackerLabel } from "../../inbox.js";
+import { errorMessage, messages } from "../../messages.js";
+import { queryKeys } from "../../query-client.js";
+import { usePriorities, useReportsChanged, useStatuses } from "../../report-queries.js";
+import { Section } from "../../Section.js";
+import { Select } from "../../Select.js";
+import { movedKeys } from "../../tracker.js";
+import { valuesOf } from "../../tracker-values.js";
 
 const text = messages.tracker;
 
 type Entry = Status | Priority;
 
-/** What differs between the statuses and the priorities: their route, cache key, names, limit and texts. */
+/** What differs between the statuses and the priorities: their routes and cache key, names, limit and texts. */
 interface Kind {
-	path: "/statuses" | "/priorities";
+	/** The routes' segment under the project, and the answer's field. */
 	field: "statuses" | "priorities";
 	queryKey: readonly string[];
 	names: Record<string, string>;
@@ -37,7 +36,6 @@ interface Kind {
 }
 
 const statusKind: Kind = {
-	path: "/statuses",
 	field: "statuses",
 	queryKey: queryKeys.statuses,
 	names: messages.statuses,
@@ -46,7 +44,6 @@ const statusKind: Kind = {
 	dot: "dot",
 };
 const priorityKind: Kind = {
-	path: "/priorities",
 	field: "priorities",
 	queryKey: queryKeys.priorities,
 	names: messages.priorities,
@@ -58,21 +55,18 @@ const priorityKind: Kind = {
 const isStatus = (entry: Entry): entry is Status => "isLocked" in entry;
 const isPriority = (entry: Entry): entry is Priority => "isDefault" in entry;
 
-/** Spec §5.2, §9: the hub's statuses and priorities, renamed, recoloured, reordered, added and deleted (admin). */
-export function TrackerPage() {
-	const me = useMe();
-	if (me.user.role !== "admin") return <Navigate to="/projects" replace />;
-	return <Tracker />;
-}
+/** A route of the project's statuses or priorities: the list's, or one entry's under it. */
+const pathOf = (projectId: number, kind: Kind, rest = "") => `/projects/${projectId}/${kind.field}${rest}`;
 
-function Tracker() {
+/**
+ * Spec §5.2, §9: the Statuses and priorities topic of a project's page (admin): its own statuses and priorities,
+ * renamed, recoloured, reordered, added and deleted, which status is the resolved one and which priority the default.
+ */
+export function TrackerTopic({ project }: { project: Project }) {
 	const statuses = useStatuses();
 	const priorities = usePriorities();
 	return (
-		<SettingsScreen pageTitle={text.title}>
-			<div className="pane-head">
-				<h2>{text.title}</h2>
-			</div>
+		<>
 			<p className="pane-intro">{text.intro}</p>
 			{[
 				{ kind: statusKind, query: statuses },
@@ -81,10 +75,12 @@ function Tracker() {
 				<Section key={kind.field} title={kind.texts.title}>
 					{query.isPending ? <p className="muted">{messages.loading}</p> : null}
 					{query.isError ? <p className="alert">{errorMessage(query.error)}</p> : null}
-					{query.data ? <TrackerList kind={kind} entries={query.data} /> : null}
+					{query.data ? (
+						<TrackerList kind={kind} projectId={project.id} entries={valuesOf<Entry>(query.data, project.id)} />
+					) : null}
 				</Section>
 			))}
-		</SettingsScreen>
+		</>
 	);
 }
 
@@ -100,7 +96,7 @@ function useTrackerChanged(kind: Kind) {
 	};
 }
 
-function TrackerList({ kind, entries }: { kind: Kind; entries: Entry[] }) {
+function TrackerList({ kind, projectId, entries }: { kind: Kind; projectId: number; entries: Entry[] }) {
 	const [opened, setOpened] = useState<Opened | null>(null);
 	const [done, setDone] = useState<string | null>(null);
 	const [announced, setAnnounced] = useState("");
@@ -108,7 +104,8 @@ function TrackerList({ kind, entries }: { kind: Kind; entries: Entry[] }) {
 	// The button to focus once the list shows this order: React moves a moved row, which drops the focus, and a
 	// deleted row's Remove button goes with it.
 	const refocus = useRef<{ selector: string; order: string } | null>(null);
-	const reorder = useReorder(kind);
+	const reorder = useReorder(kind, projectId);
+	const mark = useMark(kind, projectId);
 	const full = entries.length >= kind.max;
 	const nameOf = (entry: Entry) => trackerLabel(entry, kind.names);
 	const close = () => setOpened(null);
@@ -136,9 +133,12 @@ function TrackerList({ kind, entries }: { kind: Kind; entries: Entry[] }) {
 	return (
 		<>
 			<Done message={done} />
-			<FormAlert error={reorder.error} />
+			<FormAlert error={reorder.error ?? mark.error} />
 			<p className="hint">
-				{text.listHint} {kind === statusKind ? `${text.boardHint} ${text.lockedHint}` : null}
+				{text.listHint}{" "}
+				{kind === statusKind
+					? `${text.boardHint} ${text.lockedHint} ${text.statuses.resolvedHint}`
+					: text.priorities.defaultHint}
 			</p>
 			<ol ref={list} className="tracker-list" aria-label={kind.texts.title}>
 				{entries.map((entry, index) => {
@@ -150,9 +150,28 @@ function TrackerList({ kind, entries }: { kind: Kind; entries: Entry[] }) {
 								<span className="tracker-name">{name}</span>
 								{isStatus(entry) && entry.isDone ? <span className="tag">{text.done}</span> : null}
 								{isStatus(entry) && entry.isLocked ? <span className="tag">{text.locked}</span> : null}
-								{isPriority(entry) && entry.isDefault ? <span className="tag">{text.priorities.default}</span> : null}
 							</span>
 							<span className="row-actions">
+								{isStatus(entry) && !entry.isLocked ? (
+									<FlagChip
+										text={text.statuses.resolved}
+										label={text.statuses.resolvedLabel(name)}
+										pressed={entry.isResolved}
+										onMark={() =>
+											mark.mutate(entry.key, { onSuccess: () => setAnnounced(text.statuses.resolvedMoved(name)) })
+										}
+									/>
+								) : null}
+								{isPriority(entry) ? (
+									<FlagChip
+										text={text.priorities.default}
+										label={text.priorities.defaultLabel(name)}
+										pressed={entry.isDefault}
+										onMark={() =>
+											mark.mutate(entry.key, { onSuccess: () => setAnnounced(text.priorities.defaultMoved(name)) })
+										}
+									/>
+								) : null}
 								<MoveButton
 									label={text.moveUp(name)}
 									moveId={`${entry.key}:-1`}
@@ -216,6 +235,7 @@ function TrackerList({ kind, entries }: { kind: Kind; entries: Entry[] }) {
 			{opened?.action === "add" ? (
 				<EntryDialog
 					kind={kind}
+					projectId={projectId}
 					entry={null}
 					onClose={close}
 					onSaved={() => {
@@ -227,6 +247,7 @@ function TrackerList({ kind, entries }: { kind: Kind; entries: Entry[] }) {
 			{opened?.action === "edit" ? (
 				<EntryDialog
 					kind={kind}
+					projectId={projectId}
 					entry={opened.entry}
 					onClose={close}
 					onSaved={() => {
@@ -238,6 +259,7 @@ function TrackerList({ kind, entries }: { kind: Kind; entries: Entry[] }) {
 			{opened?.action === "delete" ? (
 				<DeleteDialog
 					kind={kind}
+					projectId={projectId}
 					entry={opened.entry}
 					others={entries.filter(({ key }) => key !== opened.entry.key)}
 					onClose={close}
@@ -289,18 +311,26 @@ function MoveButton({
 	);
 }
 
-/** Shows the new order at once, then `PUT`s it; a refusal puts the list back as it was. */
-function useReorder(kind: Kind) {
+/**
+ * Shows the project's new order at once (the cache holds every project's lists: the others stay as they are), then
+ * `PUT`s it; a refusal puts the list back as it was.
+ */
+function useReorder(kind: Kind, projectId: number) {
 	const client = useQueryClient();
 	return useMutation({
-		mutationFn: (keys: string[]) => api.put(`${kind.path}/order`, { keys }),
+		mutationFn: (keys: string[]) => api.put(pathOf(projectId, kind, "/order"), { keys }),
 		onMutate: async (keys: string[]) => {
 			await client.cancelQueries({ queryKey: kind.queryKey });
 			const before = client.getQueryData<Record<string, Entry[]>>(kind.queryKey);
 			client.setQueryData<Record<string, Entry[]>>(kind.queryKey, (data) => {
 				const entries = data?.[kind.field];
 				if (!entries) return data;
-				return { [kind.field]: keys.flatMap((key) => entries.filter((entry) => entry.key === key)) };
+				const own = valuesOf(entries, projectId);
+				const reordered = keys.flatMap((key) => own.filter((entry) => entry.key === key));
+				let next = 0;
+				return {
+					[kind.field]: entries.map((entry) => (entry.projectId === projectId ? (reordered[next++] ?? entry) : entry)),
+				};
 			});
 			return { before };
 		},
@@ -309,14 +339,62 @@ function useReorder(kind: Kind) {
 	});
 }
 
-/** Adds an entry (`entry` null) or changes one: name (empty gives the dashboard's own name back), colour, done or default. */
+/**
+ * A flag held by exactly one entry of the project (the resolved status, the default priority) as a chip on each row:
+ * pressed on the entry holding it, a click on another moving it there.
+ */
+function FlagChip({
+	text: shown,
+	label,
+	pressed,
+	onMark,
+}: {
+	text: string;
+	label: string;
+	pressed: boolean;
+	onMark: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			className="chip"
+			aria-label={label}
+			aria-pressed={pressed}
+			onClick={() => {
+				if (!pressed) onMark();
+			}}
+		>
+			{shown}
+		</button>
+	);
+}
+
+/**
+ * Moves the kind's one-entry flag to an entry: the resolved status (which becomes done) or the default priority, the
+ * previous one losing it.
+ */
+function useMark(kind: Kind, projectId: number) {
+	const changed = useTrackerChanged(kind);
+	const flag = kind === statusKind ? { isResolved: true } : { isDefault: true };
+	return useMutation({
+		mutationFn: (key: string) => api.patch(pathOf(projectId, kind, `/${key}`), flag),
+		onSuccess: changed,
+	});
+}
+
+/**
+ * Adds an entry (`entry` null) or changes one: name (empty gives the dashboard's own name back), colour, and done
+ * (never on a locked status, nor taken off the resolved one). The resolved and default flags move with their chips.
+ */
 function EntryDialog({
 	kind,
+	projectId,
 	entry,
 	onClose,
 	onSaved,
 }: {
 	kind: Kind;
+	projectId: number;
 	entry: Entry | null;
 	onClose: () => void;
 	onSaved: () => void;
@@ -324,18 +402,17 @@ function EntryDialog({
 	const hintId = useId();
 	const changed = useTrackerChanged(kind);
 	const [isDone, setIsDone] = useState(entry !== null && isStatus(entry) && entry.isDone);
-	const [isDefault, setIsDefault] = useState(false);
 	const save = useMutation({
 		mutationFn: (body: Record<string, unknown>) =>
-			entry ? api.patch(`${kind.path}/${entry.key}`, body) : api.post(kind.path, body),
+			entry ? api.patch(pathOf(projectId, kind, `/${entry.key}`), body) : api.post(pathOf(projectId, kind), body),
 		onSuccess: () => {
 			changed();
 			onSaved();
 		},
 	});
 	const ownName = entry ? kind.names[entry.key] : undefined;
-	const offersDone = kind === statusKind && !(entry && isStatus(entry) && entry.isLocked);
-	const offersDefault = kind === priorityKind && !(entry && isPriority(entry) && entry.isDefault);
+	const isResolved = entry !== null && isStatus(entry) && entry.isResolved;
+	const offersDone = kind === statusKind && !(entry && isStatus(entry) && entry.isLocked) && !isResolved;
 
 	function submit(event: FormEvent<HTMLFormElement>): void {
 		event.preventDefault();
@@ -346,7 +423,6 @@ function EntryDialog({
 			color: String(fields.get("color")) as ProjectColor,
 		};
 		if (offersDone) body.isDone = isDone;
-		if (offersDefault && (isDefault || !entry)) body.isDefault = isDefault;
 		save.mutate(body);
 	}
 
@@ -380,14 +456,7 @@ function EntryDialog({
 						onChange={setIsDone}
 					/>
 				) : null}
-				{offersDefault ? (
-					<Checkbox
-						label={text.priorities.isDefault}
-						hint={text.priorities.isDefaultHint}
-						checked={isDefault}
-						onChange={setIsDefault}
-					/>
-				) : null}
+				{isResolved ? <p className="hint">{text.statuses.resolvedDoneHint}</p> : null}
 				<div className="actions">
 					<button className="btn primary" type="submit" disabled={save.isPending}>
 						{save.isPending ? text.saving : text.save}
@@ -399,32 +468,46 @@ function EntryDialog({
 	);
 }
 
-/** Deletes an entry after choosing where its reports go, and the new default when it is the default priority. */
+/**
+ * Deletes an entry after choosing where its reports go, and the new default when it is the default priority, or the
+ * new resolved status (an unlocked one, a done one first) when it is the resolved status.
+ */
 function DeleteDialog({
 	kind,
+	projectId,
 	entry,
 	others,
 	onClose,
 	onDeleted,
 }: {
 	kind: Kind;
+	projectId: number;
 	entry: Entry;
 	others: Entry[];
 	onClose: () => void;
 	onDeleted: () => void;
 }) {
 	const changed = useTrackerChanged(kind);
-	const options = others.map((other) => ({
-		value: other.key,
-		label: trackerLabel(other, kind.names),
-		icon: <span className={`${kind.dot} dot-${other.color}`} aria-hidden="true" />,
-	}));
+	const optionsOf = (entries: Entry[]) =>
+		entries.map((other) => ({
+			value: other.key,
+			label: trackerLabel(other, kind.names),
+			icon: <span className={`${kind.dot} dot-${other.color}`} aria-hidden="true" />,
+		}));
+	const unlocked = others.filter(isStatus).filter((other) => !other.isLocked);
 	const first = others[0]?.key ?? "";
 	const [moveTo, setMoveTo] = useState(first);
 	const [newDefault, setNewDefault] = useState(first);
+	const [newResolved, setNewResolved] = useState((unlocked.find((other) => other.isDone) ?? unlocked[0])?.key ?? "");
 	const needsDefault = isPriority(entry) && entry.isDefault;
+	const needsResolved = isStatus(entry) && entry.isResolved;
 	const remove = useMutation({
-		mutationFn: () => api.delete(`${kind.path}/${entry.key}`, needsDefault ? { moveTo, newDefault } : { moveTo }),
+		mutationFn: () =>
+			api.delete(pathOf(projectId, kind, `/${entry.key}`), {
+				moveTo,
+				...(needsDefault ? { newDefault } : {}),
+				...(needsResolved ? { newResolved } : {}),
+			}),
 		onSuccess: () => {
 			changed();
 			onDeleted();
@@ -436,9 +519,22 @@ function DeleteDialog({
 			<div className="stack">
 				<p className="warning">{text.deleteBody}</p>
 				<FormAlert error={remove.error} />
-				<Select label={text.moveTo} value={moveTo} options={options} onChange={setMoveTo} />
+				<Select label={text.moveTo} value={moveTo} options={optionsOf(others)} onChange={setMoveTo} />
 				{needsDefault ? (
-					<Select label={text.priorities.newDefault} value={newDefault} options={options} onChange={setNewDefault} />
+					<Select
+						label={text.priorities.newDefault}
+						value={newDefault}
+						options={optionsOf(others)}
+						onChange={setNewDefault}
+					/>
+				) : null}
+				{needsResolved ? (
+					<Select
+						label={text.statuses.newResolved}
+						value={newResolved}
+						options={optionsOf(unlocked)}
+						onChange={setNewResolved}
+					/>
 				) : null}
 				<div className="actions">
 					<button type="button" className="btn danger" disabled={remove.isPending} onClick={() => remove.mutate()}>

@@ -1,7 +1,8 @@
 import { rmSync } from "node:fs";
-import { and, asc, count, desc, eq, gte, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, min, or, type SQL, sql } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { INBOX_STATUSES, type ReportSort } from "../shared/inbox.js";
-import type { Priority, ReportActivityEntry, ReportDetail, ReportSummary, Status } from "../shared/reports.js";
+import type { Priority, ReportDetail, ReportSummary, Status } from "../shared/reports.js";
 import { type Actor, can, loadActor, visibleProjects } from "./access.js";
 import { toCsv } from "./csv.js";
 import type { HubDatabase } from "./db/database.js";
@@ -20,8 +21,9 @@ export const REPORTS_PAGE_SIZE = 50;
 export const EXCERPT_LENGTH = 160;
 
 /**
- * Where a page of the list ends, as the sort's keys of its last report: `[createdAt ms, id]`, or
- * `[priority position, createdAt ms, id]` by priority. The id tells apart reports created in the same millisecond.
+ * Where a page of the list ends, as the sort's keys of its last report: `[createdAt ms, id]`,
+ * `[priority position, createdAt ms, id]` by priority, or `[board position, id]` in board order. The id tells apart
+ * reports created in the same millisecond.
  */
 export type ReportCursor = number[];
 
@@ -31,7 +33,9 @@ export interface ReportFilters {
 	/** At most `REPORTS_PAGE_SIZE`. */
 	limit: number;
 	projectId?: number;
+	/** Each a key (that status in any project) or `{projectId}:{key}` (that project's); any of them. */
 	statuses?: string[];
+	/** As `statuses`. */
 	priorities?: string[];
 	/** Only `new` and `seen` reports (spec §9). */
 	inbox?: boolean;
@@ -61,14 +65,57 @@ export function findReports(db: HubDatabase, ids: number[]): ReportRow[] {
 	return db.select().from(reports).where(inArray(reports.id, ids)).all();
 }
 
-/** The hub's statuses in board order. */
-export function listStatuses(db: HubDatabase): Status[] {
-	return db.select().from(statuses).orderBy(asc(statuses.position), asc(statuses.key)).all();
+/** A project's statuses in board order. */
+export function projectStatuses(db: HubDatabase, projectId: number): Status[] {
+	return db
+		.select()
+		.from(statuses)
+		.where(eq(statuses.projectId, projectId))
+		.orderBy(asc(statuses.position), asc(statuses.key))
+		.all();
 }
 
-/** The hub's priorities, lowest first. */
-export function listPriorities(db: HubDatabase): Priority[] {
-	return db.select().from(priorities).orderBy(asc(priorities.position), asc(priorities.key)).all();
+/** A project's priorities, lowest first. */
+export function projectPriorities(db: HubDatabase, projectId: number): Priority[] {
+	return db
+		.select()
+		.from(priorities)
+		.where(eq(priorities.projectId, projectId))
+		.orderBy(asc(priorities.position), asc(priorities.key))
+		.all();
+}
+
+/** The statuses of every project where the actor reads reports, by project id, each project's in board order. */
+export function listStatuses(db: HubDatabase, actor: Actor): Status[] {
+	return db
+		.select()
+		.from(statuses)
+		.where(visibleProjects(actor, statuses.projectId, "reports", "read"))
+		.orderBy(asc(statuses.projectId), asc(statuses.position), asc(statuses.key))
+		.all();
+}
+
+/** The priorities of every project where the actor reads reports, by project id, each project's lowest first. */
+export function listPriorities(db: HubDatabase, actor: Actor): Priority[] {
+	return db
+		.select()
+		.from(priorities)
+		.where(visibleProjects(actor, priorities.projectId, "reports", "read"))
+		.orderBy(asc(priorities.projectId), asc(priorities.position), asc(priorities.key))
+		.all();
+}
+
+/**
+ * The top of a board column (one project, one status): a position before every card in it, 0 for an empty column.
+ * A new report, and a report whose status changes, goes there.
+ */
+export function topOfColumn(db: HubDatabase, projectId: number, status: string): number {
+	const first = db
+		.select({ position: min(reports.boardPosition) })
+		.from(reports)
+		.where(and(eq(reports.projectId, projectId), eq(reports.status, status)))
+		.get()?.position;
+	return first === null || first === undefined ? 0 : first - 1;
 }
 
 const cursorLength = (sort: ReportSort) => (sort === "priority" ? 3 : 2);
@@ -94,14 +141,26 @@ function excerptOf(start: string): string {
 	return characters.length > EXCERPT_LENGTH ? `${characters.slice(0, EXCERPT_LENGTH - 1).join("")}…` : start;
 }
 
+// A `{projectId}:{key}` filter value names one project's status or priority; any other value a key in any project.
+const SCOPED_VALUE = /^(\d+):(.+)$/;
+
+function valueConditions(column: SQLiteColumn, values: string[]): SQL | undefined {
+	return or(
+		...values.map((value) => {
+			const scoped = SCOPED_VALUE.exec(value);
+			return scoped ? and(eq(reports.projectId, Number(scoped[1])), eq(column, scoped[2] ?? "")) : eq(column, value);
+		}),
+	);
+}
+
 // The reports the filters keep among those of the projects where the actor reads reports.
 function filterConditions(actor: Actor, filters: ExportFilters): (SQL | undefined)[] {
 	const search = filters.search === undefined ? undefined : searchQuery(filters.search);
 	return [
 		visibleProjects(actor, reports.projectId, "reports", "read"),
 		filters.projectId === undefined ? undefined : eq(reports.projectId, filters.projectId),
-		filters.statuses ? inArray(reports.status, filters.statuses) : undefined,
-		filters.priorities ? inArray(reports.priority, filters.priorities) : undefined,
+		filters.statuses ? valueConditions(reports.status, filters.statuses) : undefined,
+		filters.priorities ? valueConditions(reports.priority, filters.priorities) : undefined,
 		filters.inbox ? inArray(reports.status, [...INBOX_STATUSES]) : undefined,
 		filters.createdFrom ? gte(reports.createdAt, filters.createdFrom) : undefined,
 		filters.createdBefore ? lt(reports.createdAt, filters.createdBefore) : undefined,
@@ -117,9 +176,18 @@ function filterConditions(actor: Actor, filters: ExportFilters): (SQL | undefine
 }
 
 const sortKeys = (sort: ReportSort) =>
-	sort === "priority" ? [priorities.position, reports.createdAt, reports.id] : [reports.createdAt, reports.id];
+	sort === "priority"
+		? [priorities.position, reports.createdAt, reports.id]
+		: sort === "board"
+			? [reports.boardPosition, reports.id]
+			: [reports.createdAt, reports.id];
 
-const orderOf = (sort: ReportSort) => sortKeys(sort).map((key) => (sort === "oldest" ? asc(key) : desc(key)));
+const ascending = (sort: ReportSort) => sort === "oldest" || sort === "board";
+
+const orderOf = (sort: ReportSort) => sortKeys(sort).map((key) => (ascending(sort) ? asc(key) : desc(key)));
+
+// A report's priority is a key of its project's list: the join needs both.
+const ownPriority = and(eq(priorities.projectId, reports.projectId), eq(priorities.key, reports.priority));
 
 /**
  * A page of the reports of the projects where the actor reads reports (`visibleProjects()`), filtered and sorted, with
@@ -140,7 +208,7 @@ export function listReports(
 			after.map((value) => sql`${value}`),
 			sql`, `,
 		);
-		conditions.push(sort === "oldest" ? sql`(${columns}) > (${values})` : sql`(${columns}) < (${values})`);
+		conditions.push(ascending(sort) ? sql`(${columns}) > (${values})` : sql`(${columns}) < (${values})`);
 	}
 	const rows = db
 		.select({
@@ -152,13 +220,14 @@ export function listReports(
 			status: reports.status,
 			priority: reports.priority,
 			priorityPosition: priorities.position,
+			boardPosition: reports.boardPosition,
 			createdAt: reports.createdAt,
 			hasScreenshot: reports.hasScreenshot,
 			assigneeId: user.id,
 			assigneeName: user.name,
 		})
 		.from(reports)
-		.innerJoin(priorities, eq(priorities.key, reports.priority))
+		.innerJoin(priorities, ownPriority)
 		.leftJoin(user, eq(user.id, reports.assigneeId))
 		.where(and(...conditions))
 		.orderBy(...orderOf(sort))
@@ -172,11 +241,13 @@ export function listReports(
 			? encodeCursor(
 					sort === "priority"
 						? [last.priorityPosition, last.createdAt.getTime(), last.id]
-						: [last.createdAt.getTime(), last.id],
+						: sort === "board"
+							? [last.boardPosition, last.id]
+							: [last.createdAt.getTime(), last.id],
 				)
 			: null;
 	return {
-		reports: page.map(({ start, priorityPosition, createdAt, assigneeId, assigneeName, ...row }) => ({
+		reports: page.map(({ start, priorityPosition, boardPosition, createdAt, assigneeId, assigneeName, ...row }) => ({
 			...row,
 			excerpt: excerptOf(start),
 			createdAt: createdAt.toISOString(),
@@ -217,7 +288,7 @@ export function exportReports(db: HubDatabase, actor: Actor, filters: ExportFilt
 		})
 		.from(reports)
 		.innerJoin(projects, eq(projects.id, reports.projectId))
-		.innerJoin(priorities, eq(priorities.key, reports.priority))
+		.innerJoin(priorities, ownPriority)
 		.leftJoin(user, eq(user.id, reports.assigneeId))
 		.where(and(...filterConditions(actor, filters)))
 		.orderBy(...orderOf(filters.sort))
@@ -281,47 +352,6 @@ function decryptOrNull(reporterEmail: ReporterEmailCrypto, stored: string): stri
 	}
 }
 
-function selectActivity(db: HubDatabase, condition: SQL): ReportActivityEntry[] {
-	return db
-		.select({
-			id: reportActivity.id,
-			at: reportActivity.at,
-			kind: reportActivity.kind,
-			userId: user.id,
-			userName: user.name,
-			fromValue: reportActivity.fromValue,
-			toValue: reportActivity.toValue,
-			body: reportActivity.body,
-		})
-		.from(reportActivity)
-		.leftJoin(user, eq(user.id, reportActivity.userId))
-		.where(condition)
-		.orderBy(asc(reportActivity.at), asc(reportActivity.id))
-		.all()
-		.map(({ at, userId, userName, ...entry }) => ({
-			...entry,
-			at: at.toISOString(),
-			user: userId === null || userName === null ? null : { id: userId, name: userName },
-		}));
-}
-
-/** A report's history, oldest first, with each author's name; a deleted author shows as none. */
-export function listReportActivity(db: HubDatabase, reportId: number): ReportActivityEntry[] {
-	return selectActivity(db, eq(reportActivity.reportId, reportId));
-}
-
-/** Adds an internal note (already trimmed and checked against `MAX_NOTE_LENGTH`) to a report's history. */
-export function addReportNote(db: HubDatabase, reportId: number, userId: string, body: string): ReportActivityEntry {
-	const { id } = db
-		.insert(reportActivity)
-		.values({ reportId, userId, kind: "note", body })
-		.returning({ id: reportActivity.id })
-		.get();
-	const [entry] = selectActivity(db, eq(reportActivity.id, id));
-	if (!entry) throw new Error("The note just added is missing");
-	return entry;
-}
-
 /** What `changeReport()` may change; `assigneeId` null unassigns. */
 export interface ReportChanges {
 	status?: string;
@@ -329,7 +359,10 @@ export interface ReportChanges {
 	assigneeId?: string | null;
 }
 
-/** Why a change is refused: the status or priority does not exist, or the assignee does not write the reports. */
+/**
+ * Why a change is refused: the status or priority is not one of the report's project, or the assignee does not write
+ * its reports.
+ */
 export type ChangeRefusal = { unknown: "status" | "priority" | "assignee" };
 
 type Resolved = { status?: Status; priority?: string; assigneeId?: string | null };
@@ -340,16 +373,26 @@ function canBeAssigned(db: HubDatabase, userId: string, projectId: number): bool
 	return assignee !== undefined && can(assignee, projectId, "reports", "write");
 }
 
-// The fields of `changes` that really change this report, checked; reads only.
+// The fields of `changes` that really change this report, checked against its project's lists; reads only.
 function resolveChanges(db: HubDatabase, row: ReportRow, changes: ReportChanges): Resolved | ChangeRefusal {
 	const statusKey = changes.status === row.status ? undefined : changes.status;
 	const status =
-		statusKey === undefined ? undefined : db.select().from(statuses).where(eq(statuses.key, statusKey)).get();
+		statusKey === undefined
+			? undefined
+			: db
+					.select()
+					.from(statuses)
+					.where(and(eq(statuses.projectId, row.projectId), eq(statuses.key, statusKey)))
+					.get();
 	if (statusKey !== undefined && !status) return { unknown: "status" };
 	const priority = changes.priority === row.priority ? undefined : changes.priority;
-	if (priority !== undefined && !db.select().from(priorities).where(eq(priorities.key, priority)).get()) {
-		return { unknown: "priority" };
-	}
+	const ownsPriority = (key: string) =>
+		db
+			.select()
+			.from(priorities)
+			.where(and(eq(priorities.projectId, row.projectId), eq(priorities.key, key)))
+			.get();
+	if (priority !== undefined && !ownsPriority(priority)) return { unknown: "priority" };
 	const assigneeId = changes.assigneeId === row.assigneeId ? undefined : changes.assigneeId;
 	if (assigneeId && !canBeAssigned(db, assigneeId, row.projectId)) return { unknown: "assignee" };
 	return { status, priority, assigneeId };
@@ -366,6 +409,7 @@ function writeChanges(db: HubDatabase, row: ReportRow, userId: string | null, re
 			statusChangedAt: now,
 			seenAt: row.seenAt ?? now,
 			doneAt: status.isDone ? (row.doneAt ?? now) : null,
+			boardPosition: topOfColumn(db, row.projectId, status.key),
 		}),
 		...(priority !== undefined && { priority }),
 		...(assigneeId !== undefined && { assigneeId }),
@@ -386,7 +430,9 @@ function writeChanges(db: HubDatabase, row: ReportRow, userId: string | null, re
 
 /**
  * Changes a report's status, priority and assignee in one transaction, with one activity entry (`from`, `to`,
- * `userId`) per field that really changes. A status change dates it; leaving `new` sets the seen date once; reaching
+ * `userId`) per field that really changes. The status and priority are keys of its project's lists. A status change
+ * dates it and puts it at the top of its new board column (`topOfColumn()`; the board's drop sets the place after,
+ * `placeReport()`); leaving `new` sets the seen date once; reaching
  * a done status sets the done date (kept from one done status to another), leaving the done ones clears it. The
  * assignee must write the project's reports. A refused change writes nothing. `row` must have been read by the same
  * synchronous handler.
@@ -421,6 +467,78 @@ export function changeReports(
 			checked.push({ row, resolved });
 		}
 		return { rows: checked.map(({ row, resolved }) => writeChanges(db, row, userId, resolved)) };
+	});
+}
+
+// The report `afterId` when it is another report of the board column (`row`'s project, `status`), else undefined.
+function cardOfColumn(db: HubDatabase, afterId: number, row: ReportRow, status: string): ReportRow | undefined {
+	const after = findReport(db, afterId);
+	return after && after.id !== row.id && after.projectId === row.projectId && after.status === status
+		? after
+		: undefined;
+}
+
+/**
+ * Puts a report in its board column right after the report `afterId`, or at the top with null; the other cards keep
+ * their order. `afterId` must be another report of the same column (`"after"`). `row` must have been read by the same
+ * synchronous handler.
+ */
+export function moveReportAfter(db: HubDatabase, row: ReportRow, afterId: number | null): "after" | undefined {
+	return db.transaction(() => {
+		if (afterId === null) {
+			db.update(reports)
+				.set({ boardPosition: topOfColumn(db, row.projectId, row.status) })
+				.where(eq(reports.id, row.id))
+				.run();
+			return undefined;
+		}
+		const after = cardOfColumn(db, afterId, row, row.status);
+		if (!after) return "after";
+		// Renumbers the column in its new order, the moved card sorted as if it were the one before it, just after it.
+		const moved = sql`${reports.id} = ${row.id}`;
+		db.run(sql`
+			UPDATE ${reports} SET board_position = ordered.position
+			FROM (
+				SELECT ${reports.id} AS id, row_number() OVER (ORDER BY
+					CASE WHEN ${moved} THEN ${after.boardPosition} ELSE ${reports.boardPosition} END,
+					CASE WHEN ${moved} THEN ${after.id} ELSE ${reports.id} END,
+					${moved}
+				) AS position
+				FROM ${reports}
+				WHERE ${reports.projectId} = ${row.projectId} AND ${reports.status} = ${row.status}
+			) AS ordered
+			WHERE ${reports.id} = ordered.id`);
+		return undefined;
+	});
+}
+
+/** Where a board drop puts a report: right after the card `after` (null: the top) of the column of `status`. */
+export interface ReportPlace {
+	after: number | null;
+	/** A status of the report's project; without it, or with its own, the card stays in its column. */
+	status?: string;
+}
+
+/**
+ * A board drop, in one transaction: with another status, changes it as `changeReport()` does (history entry, dates,
+ * top of the new column), then puts the card right after `after` (`moveReportAfter()`). The status must be one of the
+ * project's (`{ unknown: "status" }`), checked first; `after` must be another report of the target column
+ * (`"after"`). A refusal writes nothing. `row` must have been read by the same synchronous handler.
+ */
+export function placeReport(
+	db: HubDatabase,
+	row: ReportRow,
+	userId: string | null,
+	{ after, status }: ReportPlace,
+): ChangeRefusal | "after" | undefined {
+	return db.transaction(() => {
+		const resolved = resolveChanges(db, row, { status });
+		if ("unknown" in resolved) return resolved;
+		if (after !== null && !cardOfColumn(db, after, row, resolved.status?.key ?? row.status)) return "after";
+		const updated = writeChanges(db, row, userId, resolved);
+		// A status change already put the card at the top.
+		if (after !== null || !resolved.status) moveReportAfter(db, updated, after);
+		return undefined;
 	});
 }
 

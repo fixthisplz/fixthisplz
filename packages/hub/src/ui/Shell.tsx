@@ -9,13 +9,13 @@ import { useUnreadCount } from "./report-queries.js";
 import { useMe, useSessionActions } from "./session.js";
 import { ThemeSwitch } from "./ThemeSwitch.js";
 
-// Settings holds only hub-wide sections, all for admins.
+// Settings is for everyone: each person's own preferences, and the hub-wide sections for admins.
 const navigation = [
-	{ to: "/inbox", label: messages.nav.inbox, adminOnly: false },
-	{ to: "/reports", label: messages.nav.reports, adminOnly: false },
-	{ to: "/board", label: messages.nav.board, adminOnly: false },
-	{ to: "/projects", label: messages.nav.projects, adminOnly: false },
-	{ to: "/settings", label: messages.nav.settings, adminOnly: true },
+	{ to: "/inbox", label: messages.nav.inbox },
+	{ to: "/reports", label: messages.nav.reports },
+	{ to: "/board", label: messages.nav.board },
+	{ to: "/projects", label: messages.nav.projects },
+	{ to: "/settings", label: messages.nav.settings },
 ];
 
 /** The app shell of the mockup: the dark rail (brand, navigation, the user, theme switch) and the main area. */
@@ -39,21 +39,19 @@ export function Shell() {
 				<div>
 					<h2 id="nav-triage">{messages.nav.triage}</h2>
 					<nav aria-labelledby="nav-triage">
-						{navigation
-							.filter(({ adminOnly }) => !adminOnly || me.user.role === "admin")
-							.map(({ to, label }) => (
-								<NavLink key={to} to={to}>
-									{label}
-									{to === "/inbox" && unread > 0 ? (
-										<>
-											<span className="count" aria-hidden="true">
-												{unreadBadge(unread)}
-											</span>
-											<span className="sr">{messages.nav.unread(unread)}</span>
-										</>
-									) : null}
-								</NavLink>
-							))}
+						{navigation.map(({ to, label }) => (
+							<NavLink key={to} to={to}>
+								{label}
+								{to === "/inbox" && unread > 0 ? (
+									<>
+										<span className="count" aria-hidden="true">
+											{unreadBadge(unread)}
+										</span>
+										<span className="sr">{messages.nav.unread(unread)}</span>
+									</>
+								) : null}
+							</NavLink>
+						))}
 					</nav>
 				</div>
 				<div className="me">
