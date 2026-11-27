@@ -4,11 +4,13 @@ import {
 	changeBackupSettings,
 	changeDeliverySettings,
 	changeGeneralSettings,
+	changePasswordSettings,
 	changePrivacySettings,
 	hubName,
 	readBackupSettings,
 	readDeliverySettings,
 	readGeneralSettings,
+	readPasswordSettings,
 	readPrivacySettings,
 } from "../src/server/settings.js";
 import {
@@ -17,9 +19,11 @@ import {
 	DEFAULT_DELIVERY_SETTINGS,
 	DEFAULT_GENERAL_SETTINGS,
 	DEFAULT_HUB_NAME,
+	DEFAULT_PASSWORD_SETTINGS,
 	DEFAULT_PRIVACY_SETTINGS,
 	DELIVERY_BOUNDS,
 	type DeliverySettings,
+	PASSWORD_BOUNDS,
 	PRIVACY_BOUNDS,
 } from "../src/shared/settings-values.js";
 import { testDatabase } from "./helpers.js";
@@ -187,6 +191,29 @@ describe("privacy settings", () => {
 	it("keeps the months of done reports between 1 and 120 and the audit at least 30 days", () => {
 		expect(PRIVACY_BOUNDS.doneReportsKeptMonths).toEqual({ min: 1, max: 120, orForever: true });
 		expect(PRIVACY_BOUNDS.auditKeptDays).toEqual({ min: 30, max: 3650, orForever: true });
+	});
+});
+
+describe("password settings", () => {
+	it("leaves the breached-password check off, with a 3-second timeout, until an admin changes them", () => {
+		const { db } = testDatabase();
+		expect(readPasswordSettings(db)).toEqual({ breachedCheck: false, breachedTimeoutSeconds: 3 });
+		expect(DEFAULT_PASSWORD_SETTINGS).toEqual(readPasswordSettings(db));
+	});
+
+	it("turns the check on and keeps the timeout between 1 and 10 seconds", () => {
+		const { db } = testDatabase();
+		expect(PASSWORD_BOUNDS.breachedTimeoutSeconds).toEqual({ min: 1, max: 10 });
+		expect(changePasswordSettings(db, { breachedCheck: true, breachedTimeoutSeconds: 10 })).toEqual({
+			breachedCheck: true,
+			breachedTimeoutSeconds: 10,
+		});
+		for (const wrong of [0, 11, null]) {
+			expect(changePasswordSettings(db, { breachedTimeoutSeconds: wrong as number })).toEqual({
+				invalid: expect.stringContaining("breachedTimeoutSeconds"),
+			});
+		}
+		expect(readPasswordSettings(db)).toEqual({ breachedCheck: true, breachedTimeoutSeconds: 10 });
 	});
 });
 

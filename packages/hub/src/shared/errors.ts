@@ -4,6 +4,7 @@ import { z } from "zod";
 export const hubErrors = {
 	invalidRequest: { code: "hub_invalid_request", status: 400 },
 	passwordInvalid: { code: "hub_password_invalid", status: 400 },
+	passwordBreached: { code: "hub_password_breached", status: 400 },
 	linkInvalid: { code: "hub_link_invalid", status: 400 },
 	originInvalid: { code: "hub_origin_invalid", status: 400 },
 	webhookUrlInvalid: { code: "hub_webhook_url_invalid", status: 400 },

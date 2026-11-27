@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -10,6 +10,7 @@ import { afterEach, expect } from "vitest";
 import { replaceMemberAccess } from "../src/server/access.js";
 import { createApp } from "../src/server/app.js";
 import { insertAccount } from "../src/server/auth/accounts.js";
+import type { Fetch } from "../src/server/auth/breached-passwords.js";
 import { type Config, loadConfig } from "../src/server/config.js";
 import { type HubDatabase, openDatabase } from "../src/server/db/database.js";
 import { createLater } from "../src/server/http/later.js";
@@ -121,6 +122,40 @@ export function memoryMailer() {
 	};
 }
 
+/** What `testApp()` calls outside services with unless given another: it never reaches the network. */
+const noNetwork: Fetch = async () => {
+	throw new TypeError("fetch failed: tests never reach the network");
+};
+
+/** One request a `rangeService()` got. */
+export interface RangeRequest {
+	url: string;
+	headers: Headers;
+}
+
+/**
+ * A fake of the breached-password range API (`GET …/range/<prefix>`), without a network: it answers the suffixes of
+ * the `breached` passwords sharing the prefix asked (seen 7 times), among padding lines of count 0, as the real API
+ * does with `Add-Padding`. `requests` lists what it got; `answer` replaces the whole answer (a failure, a timeout).
+ */
+export function rangeService(...breached: string[]) {
+	const sha1 = (password: string) => createHash("sha1").update(password).digest("hex").toUpperCase();
+	const service: { requests: RangeRequest[]; answer: Fetch | undefined; fetch: Fetch } = {
+		requests: [],
+		answer: undefined,
+		fetch: async (url, init) => {
+			service.requests.push({ url, headers: new Headers(init.headers) });
+			if (service.answer) return service.answer(url, init);
+			const prefix = url.slice(-5);
+			const found = breached.map(sha1).filter((hash) => hash.startsWith(prefix));
+			const padding = ["0018A45C4D1DEF81644B54AB7F969B88D65:0", "00D4F6E8FA6EECAD2A3AA415EEC418D38EC:0"];
+			const lines = [...padding, ...found.map((hash) => `${hash.slice(5)}:7`)];
+			return new Response(lines.join("\r\n"), { status: 200 });
+		},
+	};
+	return service;
+}
+
 /** The public address `testApp()` resolves every host name to, so no test reaches the network's DNS. */
 export const PUBLIC_ADDRESS = "93.184.215.14";
 
@@ -173,7 +208,8 @@ export async function webhookReceiver() {
  * build, `widgetFolder` a widget CDN build, `env` adds environment variables (`FIXTHISPLZ_TRUST_PROXY`…). With `email`, e-mails are on (`TEST_SMTP_URL`);
  * without, they are off until a mail server is saved in Settings → E-mail. Either way they go to `mailer`
  * (`memoryMailer()`), and `mailerBuilds` lists each mailer the hub built (its transport options and sender).
- * Host names resolve with `resolve`, every one to `PUBLIC_ADDRESS` by default. `dataDir` opens a test hub's data
+ * Host names resolve with `resolve`, every one to `PUBLIC_ADDRESS` by default; outside services are called with
+ * `fetchOutside` (a `rangeService()`'s `fetch`), which by default fails as if offline. `dataDir` opens a test hub's data
  * folder again, as a restart does (give its secret in `env`); `lifecycle.stopping` set marks the hub as stopping.
  */
 export function testApp({
@@ -182,6 +218,7 @@ export function testApp({
 	env = {},
 	email = false,
 	resolve = resolvesTo(PUBLIC_ADDRESS),
+	fetchOutside = noNetwork,
 	dataDir: existing,
 }: {
 	uiFolder?: string;
@@ -189,6 +226,7 @@ export function testApp({
 	env?: Record<string, string>;
 	email?: boolean;
 	resolve?: Resolve;
+	fetchOutside?: Fetch;
 	dataDir?: string;
 } = {}) {
 	const { db, dataDir } = testDatabase(existing);
@@ -235,6 +273,7 @@ export function testApp({
 		queue: worker,
 		handlers,
 		resolve,
+		fetchOutside,
 		later,
 		lifecycle,
 	});

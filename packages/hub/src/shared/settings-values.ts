@@ -129,6 +129,27 @@ export const PRIVACY_BOUNDS: Record<keyof PrivacySettings, SettingBounds> = {
 	auditKeptDays: { min: 30, max: 3650, orForever: true },
 };
 
+/**
+ * Settings → Privacy → Breached passwords (spec §6.2, §10.6): whether every new password is checked against the
+ * breached-password list, which calls an outside service, and how long the check waits for it.
+ */
+export interface PasswordSettings {
+	breachedCheck: boolean;
+	/** Seconds the check waits for the service before accepting the password unchecked. */
+	breachedTimeoutSeconds: number;
+}
+
+/** Off until an admin turns it on, since it calls an outside service. */
+export const DEFAULT_PASSWORD_SETTINGS: PasswordSettings = {
+	breachedCheck: false,
+	breachedTimeoutSeconds: 3,
+};
+
+/** The bounds of the check's timeout (spec §10.6). */
+export const PASSWORD_BOUNDS: Record<Exclude<keyof PasswordSettings, "breachedCheck">, SettingBounds> = {
+	breachedTimeoutSeconds: { min: 1, max: 10 },
+};
+
 /** Settings → Backups (spec §10.6, §12): the daily backup and the copies kept; `null` keeps them all. */
 export interface BackupSettings {
 	/** Whether the daily maintenance writes a backup. */

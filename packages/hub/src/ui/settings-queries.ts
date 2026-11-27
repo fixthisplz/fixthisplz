@@ -7,9 +7,16 @@ import type {
 	EmailTestResult,
 	GeneralSettingsPatch,
 	MailServerInput,
+	PasswordSettingsPatch,
 	PrivacySettingsPatch,
 } from "../shared/settings.js";
-import type { BackupSettings, DeliverySettings, GeneralSettings, PrivacySettings } from "../shared/settings-values.js";
+import type {
+	BackupSettings,
+	DeliverySettings,
+	GeneralSettings,
+	PasswordSettings,
+	PrivacySettings,
+} from "../shared/settings-values.js";
 import { api } from "./api.js";
 import { queryKeys } from "./query-client.js";
 
@@ -76,6 +83,16 @@ export function useChangePrivacySettings() {
 	return useChangeSection<PrivacySettings, PrivacySettingsPatch>(queryKeys.privacySettings, "/settings/privacy", [
 		queryKeys.retentionPreview,
 	]);
+}
+
+/** The breached-password check as stored (`GET /settings/passwords`, admin). */
+export function usePasswordSettings() {
+	return useSection<PasswordSettings>(queryKeys.passwordSettings, "/settings/passwords");
+}
+
+/** Turns the check on or off, or changes its timeout (`PATCH /settings/passwords`). */
+export function useChangePasswordSettings() {
+	return useChangeSection<PasswordSettings, PasswordSettingsPatch>(queryKeys.passwordSettings, "/settings/passwords");
 }
 
 /** Settings → Backups' values as stored (`GET /settings/backups`, admin). */

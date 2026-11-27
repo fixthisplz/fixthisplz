@@ -12,6 +12,8 @@ import {
 	generalSettingsPatchSchema,
 	generalSettingsSchema,
 	mailServerInputSchema,
+	passwordSettingsPatchSchema,
+	passwordSettingsSchema,
 	privacySettingsPatchSchema,
 	privacySettingsSchema,
 } from "../../shared/settings.js";
@@ -31,11 +33,13 @@ import {
 	changeBackupSettings,
 	changeDeliverySettings,
 	changeGeneralSettings,
+	changePasswordSettings,
 	changePrivacySettings,
 	hubName,
 	readBackupSettings,
 	readDeliverySettings,
 	readGeneralSettings,
+	readPasswordSettings,
 	readPrivacySettings,
 } from "../settings.js";
 
@@ -167,6 +171,41 @@ const patchPrivacy = createRoute({
 		},
 	},
 	responses: { 200: privacy, 400: outOfBounds, 401: signedOut, 403: notAdmin },
+});
+
+const passwords = {
+	description: "The breached-password check, on or off, and its timeout, stored or default",
+	content: { "application/json": { schema: passwordSettingsSchema } },
+};
+
+const getPasswords = createRoute({
+	method: "get",
+	path: "/api/v1/settings/passwords",
+	tags,
+	summary: "Whether new passwords are checked against the breached-password list, and how long it waits (admin)",
+	middleware: [requireSignedIn] as const,
+	responses: { 200: passwords, 401: signedOut, 403: notAdmin },
+});
+
+const patchPasswords = createRoute({
+	method: "patch",
+	path: "/api/v1/settings/passwords",
+	tags,
+	summary: "Turn the breached-password check on or off, or change its timeout (admin)",
+	description:
+		"Off by default: on, every password chosen (setup, invitation, profile, reset) is checked with the range API of api.pwnedpasswords.com, an outside service that receives only the first 5 characters of its SHA-1. When the service fails or takes longer than `breachedTimeoutSeconds`, the password is accepted.",
+	middleware: [requireSignedIn] as const,
+	request: {
+		body: {
+			content: {
+				"application/json": {
+					schema: passwordSettingsPatchSchema.meta({ example: { breachedCheck: true, breachedTimeoutSeconds: 3 } }),
+				},
+			},
+			required: true,
+		},
+	},
+	responses: { 200: passwords, 400: outOfBounds, 401: signedOut, 403: notAdmin },
 });
 
 const getBackups = createRoute({
@@ -310,7 +349,10 @@ function auditedChange<T extends object>(
 	});
 }
 
-/** Hub-wide settings (spec §7.2, §10.6): General, delivery, privacy, backups and the mail server, for admins. */
+/**
+ * Hub-wide settings (spec §7.2, §10.6): General, delivery, privacy, the breached-password check, backups and the mail
+ * server, for admins.
+ */
 export function settingsRoutes(app: OpenAPIHono<HubEnv>, { db, config, mailers }: RouteDeps): void {
 	const admin = (signedIn: SignedIn) => isAdmin(actorOf(db, signedIn));
 	const onlyAdmins = (c: Context) => fail(c, hubErrors.forbidden, "Only an admin changes the hub's settings.");
@@ -369,6 +411,18 @@ export function settingsRoutes(app: OpenAPIHono<HubEnv>, { db, config, mailers }
 			"privacy",
 			() => readPrivacySettings(db),
 			() => changePrivacySettings(db, c.req.valid("json")),
+		),
+	);
+
+	app.openapi(getPasswords, (c) => (admin(c.var.signedIn) ? c.json(readPasswordSettings(db), 200) : onlyAdmins(c)));
+
+	app.openapi(patchPasswords, (c) =>
+		changeOf(
+			c,
+			c.var.signedIn,
+			"passwords",
+			() => readPasswordSettings(db),
+			() => changePasswordSettings(db, c.req.valid("json")),
 		),
 	);
 

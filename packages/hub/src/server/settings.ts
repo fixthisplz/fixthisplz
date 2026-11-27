@@ -6,7 +6,9 @@ import {
 	type DeliverySettingsPatch,
 	deliverySettingsSchema,
 	type GeneralSettingsPatch,
+	type PasswordSettingsPatch,
 	type PrivacySettingsPatch,
+	passwordSettingsSchema,
 	privacySettingsSchema,
 } from "../shared/settings.js";
 import {
@@ -14,9 +16,11 @@ import {
 	DEFAULT_BACKUP_SETTINGS,
 	DEFAULT_DELIVERY_SETTINGS,
 	DEFAULT_GENERAL_SETTINGS,
+	DEFAULT_PASSWORD_SETTINGS,
 	DEFAULT_PRIVACY_SETTINGS,
 	type DeliverySettings,
 	type GeneralSettings,
+	type PasswordSettings,
 	type PrivacySettings,
 } from "../shared/settings-values.js";
 import type { HubDatabase } from "./db/database.js";
@@ -117,4 +121,17 @@ export function changeBackupSettings(
 	patch: BackupSettingsPatch,
 ): BackupSettings | { invalid: string } {
 	return changeSection(db, "backup", backupSettingsSchema, readBackupSettings(db), patch);
+}
+
+/** The breached-password check (keys `passwords.*`), each value stored or default; read where a password is chosen. */
+export function readPasswordSettings(db: HubDatabase): PasswordSettings {
+	return readSection(db, "passwords", DEFAULT_PASSWORD_SETTINGS);
+}
+
+/** Stores a change of the check, its timeout within its bounds. */
+export function changePasswordSettings(
+	db: HubDatabase,
+	patch: PasswordSettingsPatch,
+): PasswordSettings | { invalid: string } {
+	return changeSection(db, "passwords", passwordSettingsSchema, readPasswordSettings(db), patch);
 }

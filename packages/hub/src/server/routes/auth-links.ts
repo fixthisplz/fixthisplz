@@ -9,6 +9,7 @@ import { hubErrors } from "../../shared/errors.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
 import { userIdByEmail } from "../auth/accounts.js";
+import { BREACHED_PASSWORD_MESSAGE, passwordBreached } from "../auth/breached-passwords.js";
 import { freshLink, linkAddressKey } from "../auth/email-links.js";
 import { user } from "../db/schema/index.js";
 import { clientAddress } from "../http/client-address.js";
@@ -86,7 +87,7 @@ const resetPassword = createRoute({
 	responses: {
 		204: { description: "The password changed" },
 		400: errorResponse(
-			"Invalid body (`hub_invalid_request`), or an expired, used or unknown link (`hub_link_invalid`)",
+			"Invalid body (`hub_invalid_request`), an expired, used or unknown link (`hub_link_invalid`), or a password on the breached-password list while its check is on (`hub_password_breached`)",
 		),
 		403: errorResponse("Not sent from the hub's pages (`hub_origin_refused`)"),
 	},
@@ -151,6 +152,8 @@ export function authLinkRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void 
 		const { token, password } = c.req.valid("json");
 		const userId = await freshLink(auth, "passwordReset", token, linkMinutes());
 		if (!userId) return refuseLink(c);
+		// After the link, so an unusable one never reaches the outside service; the link still works for another try.
+		if (await passwordBreached(deps, password)) return fail(c, hubErrors.passwordBreached, BREACHED_PASSWORD_MESSAGE);
 		try {
 			await auth.api.resetPassword({ body: { token, newPassword: password } });
 		} catch (error) {

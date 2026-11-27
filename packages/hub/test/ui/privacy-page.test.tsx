@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReporterReport, ReporterSearchResult } from "../../src/shared/privacy.js";
-import { DEFAULT_PRIVACY_SETTINGS } from "../../src/shared/settings-values.js";
+import { DEFAULT_PASSWORD_SETTINGS, DEFAULT_PRIVACY_SETTINGS } from "../../src/shared/settings-values.js";
 import { api } from "../../src/ui/api.js";
 import { messages } from "../../src/ui/messages.js";
 import { PrivacySettingsPage } from "../../src/ui/pages/PrivacySettingsPage.js";
@@ -34,6 +34,7 @@ const PREVIEW = { doneReports: 2, screenshots: 0, reporterEmails: 1, closedInvit
 beforeEach(() => {
 	vi.mocked(api.get).mockImplementation(async (path: string) => {
 		if (path === "/settings/privacy") return DEFAULT_PRIVACY_SETTINGS;
+		if (path === "/settings/passwords") return DEFAULT_PASSWORD_SETTINGS;
 		if (path === "/privacy/retention/preview") return PREVIEW;
 		return new Promise(() => {});
 	});
@@ -87,13 +88,39 @@ describe("Retention", () => {
 	});
 
 	it("says when the next run removes nothing", async () => {
-		vi.mocked(api.get).mockImplementation(async (path: string) =>
-			path === "/privacy/retention/preview"
-				? { doneReports: 0, screenshots: 0, reporterEmails: 0, closedInvitations: 0, auditEntries: 0 }
-				: DEFAULT_PRIVACY_SETTINGS,
-		);
+		vi.mocked(api.get).mockImplementation(async (path: string) => {
+			if (path === "/settings/privacy") return DEFAULT_PRIVACY_SETTINGS;
+			if (path === "/settings/passwords") return DEFAULT_PASSWORD_SETTINGS;
+			if (path === "/privacy/retention/preview") {
+				return { doneReports: 0, screenshots: 0, reporterEmails: 0, closedInvitations: 0, auditEntries: 0 };
+			}
+			return new Promise(() => {});
+		});
 		renderPage();
 		expect(await screen.findByText(text.previewNothing)).not.toBeNull();
+	});
+});
+
+describe("Breached passwords", () => {
+	it("shows the check off, says it calls an outside service, and turns it on with its timeout", async () => {
+		vi.mocked(api.patch).mockResolvedValue({ breachedCheck: true, breachedTimeoutSeconds: 5 });
+		renderPage();
+		const check = (await screen.findByRole("checkbox", { name: text.breachedCheck })) as HTMLInputElement;
+		expect(check.checked).toBe(false);
+		expect(screen.getByText(text.passwordsIntro)).not.toBeNull();
+		expect(text.passwordsIntro).toMatch(/outside service/);
+
+		fireEvent.click(check);
+		fireEvent.change(screen.getByLabelText(text.fields.breachedTimeoutSeconds.label), { target: { value: "5" } });
+		fireEvent.click(
+			within(screen.getByRole("region", { name: text.passwordsTitle })).getByRole("button", {
+				name: messages.deliverySettings.save,
+			}),
+		);
+
+		await waitFor(() =>
+			expect(api.patch).toHaveBeenCalledWith("/settings/passwords", { breachedCheck: true, breachedTimeoutSeconds: 5 }),
+		);
 	});
 });
 

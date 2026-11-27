@@ -78,6 +78,7 @@ describe("createApp", () => {
 			"/api/v1/settings/general": ["get", "patch"],
 			"/api/v1/settings/delivery": ["get", "patch"],
 			"/api/v1/settings/privacy": ["get", "patch"],
+			"/api/v1/settings/passwords": ["get", "patch"],
 			"/api/v1/settings/backups": ["get", "patch"],
 			"/api/v1/settings/email": ["delete", "get", "put"],
 			"/api/v1/settings/email/test": ["post"],

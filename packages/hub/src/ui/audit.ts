@@ -10,6 +10,7 @@ const text = messages.audit;
 const FIELDS: Record<string, { label: string; unit: string }> = {
 	hubName: { label: messages.generalSettings.hubName, unit: "" },
 	enabled: { label: messages.backupSettings.daily, unit: "" },
+	breachedCheck: { label: messages.privacySettings.breachedCheckRow, unit: "" },
 	...Object.fromEntries(
 		[
 			messages.generalSettings.fields,

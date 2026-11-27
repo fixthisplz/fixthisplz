@@ -49,6 +49,7 @@ try {
 		queue: worker,
 		handlers,
 		resolve: systemResolve,
+		fetchOutside: fetch,
 		later,
 		lifecycle,
 	});

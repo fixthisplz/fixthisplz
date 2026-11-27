@@ -7,6 +7,7 @@ import {
 	DEFAULT_BACKUP_SETTINGS,
 	DEFAULT_DELIVERY_SETTINGS,
 	DEFAULT_GENERAL_SETTINGS,
+	DEFAULT_PASSWORD_SETTINGS,
 	DEFAULT_PRIVACY_SETTINGS,
 } from "../src/shared/settings-values.js";
 import { ADMIN, call, memberSignedIn, signedIn, TEST_SMTP_URL, testApp } from "./helpers.js";
@@ -27,6 +28,8 @@ describe("hub settings routes", () => {
 		["PATCH", "/api/v1/settings/delivery", { concurrency: 2 }],
 		["GET", "/api/v1/settings/privacy", undefined],
 		["PATCH", "/api/v1/settings/privacy", { auditKeptDays: 60 }],
+		["GET", "/api/v1/settings/passwords", undefined],
+		["PATCH", "/api/v1/settings/passwords", { breachedCheck: true }],
 		["GET", "/api/v1/settings/backups", undefined],
 		["PATCH", "/api/v1/settings/backups", { enabled: false }],
 		["GET", "/api/v1/settings/email", undefined],
@@ -316,6 +319,12 @@ describe("/api/v1/settings/email", () => {
 describe.each([
 	["/api/v1/settings/privacy", "privacy", DEFAULT_PRIVACY_SETTINGS, { doneReportsKeptMonths: 24, auditKeptDays: null }],
 	["/api/v1/settings/backups", "backups", DEFAULT_BACKUP_SETTINGS, { enabled: false, dailyKept: null }],
+	[
+		"/api/v1/settings/passwords",
+		"passwords",
+		DEFAULT_PASSWORD_SETTINGS,
+		{ breachedCheck: true, breachedTimeoutSeconds: 5 },
+	],
 ])("%s", (path, section, defaults, body) => {
 	it("answers the defaults, then the change, audited with each value's from and to", async () => {
 		const { hub, admin } = await hubWithAdmin();
@@ -339,7 +348,13 @@ describe.each([
 
 	it("refuses a value out of its bounds, an unknown field and nothing, and audits nothing", async () => {
 		const { hub, admin } = await hubWithAdmin();
-		for (const wrong of [{ auditKeptDays: 29 }, { dailyKept: 91 }, { colour: "red" }, {}]) {
+		for (const wrong of [
+			{ auditKeptDays: 29 },
+			{ dailyKept: 91 },
+			{ breachedTimeoutSeconds: 11 },
+			{ colour: "red" },
+			{},
+		]) {
 			const answer = await json(await call(hub.app, "PATCH", path, { session: admin, body: wrong }));
 			expect(answer.status).toBe(400);
 		}

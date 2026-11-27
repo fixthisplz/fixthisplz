@@ -11,6 +11,7 @@ import {
 import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
+import { BREACHED_PASSWORD_MESSAGE, passwordBreached } from "../auth/breached-passwords.js";
 import {
 	acceptInvitation,
 	cancelInvitation,
@@ -132,7 +133,9 @@ const acceptRoute = createRoute({
 	},
 	responses: {
 		201: json(meSchema, "The new account, signed in"),
-		400: invalid,
+		400: errorResponse(
+			"Invalid request (`hub_invalid_request`), or a password on the breached-password list while its check is on (`hub_password_breached`)",
+		),
 		403: errorResponse("Not sent from the hub's pages (`hub_origin_refused`)"),
 		...unusable,
 		409: errorResponse("An account with the invited e-mail exists already (`hub_email_taken`)"),
@@ -175,7 +178,12 @@ export function invitationRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): voi
 
 	app.openapi(acceptRoute, async (c) => {
 		const { password, name } = c.req.valid("json");
-		const accepted = await acceptInvitation(db, auth, c.req.valid("param").token, { name, password });
+		const { token } = c.req.valid("param");
+		// The link is checked first, so an unusable one never reaches the outside service.
+		const opened = openInvitation(db, token);
+		if ("refusal" in opened) return refuse(c, opened.refusal);
+		if (await passwordBreached(deps, password)) return fail(c, hubErrors.passwordBreached, BREACHED_PASSWORD_MESSAGE);
+		const accepted = await acceptInvitation(db, auth, token, { name, password });
 		if ("refusal" in accepted) {
 			if (accepted.refusal !== "email_taken") return refuse(c, accepted.refusal);
 			return fail(c, hubErrors.emailTaken, "An account with this e-mail exists already. Sign in instead.");

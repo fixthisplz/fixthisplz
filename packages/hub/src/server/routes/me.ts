@@ -13,6 +13,7 @@ import { notificationPrefsSchema, notificationPrefsUpdateSchema } from "../../sh
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "../../shared/passwords.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
+import { BREACHED_PASSWORD_MESSAGE, passwordBreached } from "../auth/breached-passwords.js";
 import { session, user } from "../db/schema/index.js";
 import { actorOf } from "../http/actor.js";
 import { csrfTokenFor } from "../http/browser-writes.js";
@@ -182,7 +183,9 @@ const changePassword = createRoute({
 	},
 	responses: {
 		200: meResponse,
-		400: errorResponse("Invalid body (`hub_invalid_request`) or wrong current password (`hub_password_invalid`)"),
+		400: errorResponse(
+			"Invalid body (`hub_invalid_request`), wrong current password (`hub_password_invalid`), or a password on the breached-password list while its check is on (`hub_password_breached`)",
+		),
 		401: signedOut,
 		403: refusedWrite,
 	},
@@ -260,6 +263,11 @@ export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	app.openapi(changePassword, async (c) => {
 		const { currentPassword, newPassword } = c.req.valid("json");
 		try {
+			// The current password first, so a wrong one never reaches the outside service.
+			await auth.api.verifyPassword({ body: { password: currentPassword }, headers: c.req.raw.headers });
+			if (await passwordBreached(deps, newPassword)) {
+				return fail(c, hubErrors.passwordBreached, BREACHED_PASSWORD_MESSAGE);
+			}
 			const { headers, response } = await auth.api.changePassword({
 				body: { currentPassword, newPassword, revokeOtherSessions: true },
 				headers: c.req.raw.headers,

@@ -7,6 +7,8 @@ import {
 	GENERAL_BOUNDS,
 	type GeneralSettings,
 	MAX_HUB_NAME_LENGTH,
+	PASSWORD_BOUNDS,
+	type PasswordSettings,
 	PRIVACY_BOUNDS,
 	type PrivacySettings,
 	type SettingBounds,
@@ -86,6 +88,15 @@ export const privacySettingsSchema = z.object({
 
 export const privacySettingsPatchSchema = patchOf(privacySettingsSchema);
 export type PrivacySettingsPatch = z.infer<typeof privacySettingsPatchSchema>;
+
+/** The breached-password check (spec §6.2): on or off, and its timeout. */
+export const passwordSettingsSchema = z.object({
+	breachedCheck: z.boolean(),
+	breachedTimeoutSeconds: within(PASSWORD_BOUNDS.breachedTimeoutSeconds),
+}) satisfies z.ZodType<PasswordSettings>;
+
+export const passwordSettingsPatchSchema = patchOf(passwordSettingsSchema);
+export type PasswordSettingsPatch = z.infer<typeof passwordSettingsPatchSchema>;
 
 /** Settings → Backups (spec §10.6): the daily backup on or off, the copies kept (`null`: all), the disk warning. */
 export const backupSettingsSchema = z.object({

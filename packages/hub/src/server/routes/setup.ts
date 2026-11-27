@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { meSchema } from "../../shared/account.js";
 import { hubErrors } from "../../shared/errors.js";
 import type { RouteDeps } from "../app.js";
+import { BREACHED_PASSWORD_MESSAGE, passwordBreached } from "../auth/breached-passwords.js";
 import { createFirstAdmin, needsSetup } from "../auth/setup.js";
 import { sameSecret } from "../crypto.js";
 import type { HubEnv } from "../http/env.js";
@@ -44,7 +45,9 @@ const postSetup = createRoute({
 	},
 	responses: {
 		201: { description: "The first admin, signed in", content: { "application/json": { schema: meSchema } } },
-		400: errorResponse("Invalid body (`hub_invalid_request`)"),
+		400: errorResponse(
+			"Invalid body (`hub_invalid_request`), or a password on the breached-password list while its check is on (`hub_password_breached`)",
+		),
 		403: errorResponse(
 			"Wrong setup code (`hub_setup_code_invalid`) or not sent from the hub's pages (`hub_origin_refused`)",
 		),
@@ -64,6 +67,9 @@ export function setupRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		if (!needsSetup(db)) return fail(c, hubErrors.setupClosed, closed);
 		if (!setupCode || !sameSecret(setupCode, code)) {
 			return fail(c, hubErrors.setupCodeInvalid, "Wrong setup code: copy it from the server log.");
+		}
+		if (await passwordBreached(deps, admin.password)) {
+			return fail(c, hubErrors.passwordBreached, BREACHED_PASSWORD_MESSAGE);
 		}
 		if (!(await createFirstAdmin(db, auth, admin))) return fail(c, hubErrors.setupClosed, closed);
 

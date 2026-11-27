@@ -56,6 +56,8 @@ export const queryKeys = {
 	deliverySettings: ["settings", "delivery"],
 	/** `GET /settings/privacy`, the retention values (admin). */
 	privacySettings: ["settings", "privacy"],
+	/** `GET /settings/passwords`, the breached-password check (admin). */
+	passwordSettings: ["settings", "passwords"],
 	/** `GET /privacy/retention/preview`, what the next retention run removes (admin). */
 	retentionPreview: ["privacy", "retention"],
 	/** `GET /settings/backups`, the daily backup and the copies kept (admin). */

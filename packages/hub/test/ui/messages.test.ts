@@ -8,6 +8,7 @@ describe("errorMessage", () => {
 		["hub_sign_in_locked", messages.errors.hub_sign_in_locked],
 		["hub_setup_code_invalid", messages.errors.hub_setup_code_invalid],
 		["hub_password_invalid", messages.errors.hub_password_invalid],
+		["hub_password_breached", messages.errors.hub_password_breached],
 		["hub_csrf_invalid", messages.errors.hub_csrf_invalid],
 		["hub_origin_refused", messages.errors.hub_origin_refused],
 		["hub_unauthenticated", messages.errors.hub_unauthenticated],

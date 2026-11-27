@@ -1,6 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { hubErrors } from "../shared/errors.js";
 import { createAuth, type HubAuth } from "./auth/auth.js";
+import type { Fetch } from "./auth/breached-passwords.js";
 import { createLinkLimits, type LinkLimits, queueLinkEmail } from "./auth/email-links.js";
 import { SignInLockout } from "./auth/lockout.js";
 import type { Config } from "./config.js";
@@ -65,6 +66,8 @@ export interface AppDeps {
 	handlers: JobHandlers;
 	/** Resolves webhook host names: `systemResolve` in the hub, a fixed answer in the tests. */
 	resolve: Resolve;
+	/** Calls outside services (the breached-password check): the global `fetch` in the hub, a fake in the tests. */
+	fetchOutside: Fetch;
 	/** Work started once an answer is sent (`createLater()`), settled before the database closes. */
 	later: Later;
 	/** Set by `main.ts` as the hub begins to stop: `/health/ready` then answers 503. */

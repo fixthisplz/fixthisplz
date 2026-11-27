@@ -181,6 +181,7 @@ const en = {
 		hub_setup_code_invalid: "Wrong setup code. Copy it from the server log, where the hub printed it at start-up.",
 		hub_setup_closed: "This hub already has its admin. Sign in, or ask them for an invitation.",
 		hub_password_invalid: "The current password is wrong.",
+		hub_password_breached: "This password appeared in a known data breach, so others may try it. Choose another one.",
 		hub_link_invalid: "This link expired or was already used. Ask for a new one.",
 		hub_rate_limited: "Too many requests from this network. Try again in 15 minutes.",
 		hub_invalid_request: "Some fields are not valid. Check them and try again.",
@@ -448,6 +449,7 @@ const en = {
 			reporterEmailsKeptDays: { label: "Reporter e-mails of done reports kept", unit: "days" },
 			closedInvitationsKeptDays: { label: "Closed invitations kept", unit: "days" },
 			auditKeptDays: { label: "Audit entries kept", unit: "days" },
+			breachedTimeoutSeconds: { label: "Wait for the service", unit: "s" },
 		},
 		help: {
 			doneReportsKeptMonths: "Counted from the day a report is done; the report, its screenshot and its history go.",
@@ -455,7 +457,14 @@ const en = {
 			reporterEmailsKeptDays: "Counted from done; the report stays, the reporter can no longer be told about it.",
 			closedInvitationsKeptDays: "Accepted, cancelled or expired invitations.",
 			auditKeptDays: "Who did what in Settings → Audit; at least 30 days.",
+			breachedTimeoutSeconds: "If the service does not answer in time, the password is accepted unchecked.",
 		},
+		passwordsTitle: "Breached passwords",
+		passwordsIntro:
+			"Refuse new passwords that appeared in a known data breach. This calls an outside service, Have I Been Pwned: only the first 5 characters of the password's SHA-1 hash are sent, never the password.",
+		breachedCheckRow: "Breached-password check",
+		breachedCheck: "Check new passwords",
+		breachedCheckHint: "At setup, when accepting an invitation, changing a password and resetting one.",
 		previewNothing: "The next run removes nothing.",
 		preview: (parts: string[]) => `The next run removes ${parts.join(", ")}.`,
 		previewCounts: {
@@ -652,6 +661,7 @@ const en = {
 			general: "General",
 			delivery: "Delivery",
 			privacy: "Privacy",
+			passwords: "Breached passwords",
 			backups: "Backups",
 		},
 		keyGrace: "the old key works for 24 hours",
