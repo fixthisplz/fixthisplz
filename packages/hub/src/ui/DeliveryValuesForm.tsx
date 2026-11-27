@@ -1,13 +1,21 @@
 import { type FormEvent, useId, useRef, useState } from "react";
 import type { DeliverySettingsPatch } from "../shared/settings.js";
 import { DEFAULT_DELIVERY_SETTINGS, DELIVERY_BOUNDS, type DeliverySettings } from "../shared/settings-values.js";
-import { Done } from "./Done.js";
 import { FormAlert } from "./FormAlert.js";
 import { messages } from "./messages.js";
 import { NumberSetting, RestoreButton } from "./NumberSetting.js";
 import { Select } from "./Select.js";
 import { SettingRow } from "./SettingRow.js";
-import { changedFields, type DelayUnit, delayText, fromSeconds, resizeDelays, toSeconds } from "./settings-form.js";
+import { SettingsSave } from "./SettingsSave.js";
+import {
+	changedFields,
+	type DelayUnit,
+	delayText,
+	foreverKindOf,
+	fromSeconds,
+	resizeDelays,
+	toSeconds,
+} from "./settings-form.js";
 import { useChangeDeliverySettings, useDeliverySettings } from "./settings-queries.js";
 
 const text = messages.deliverySettings;
@@ -72,12 +80,7 @@ function ValuesForm({ fields, stored }: { fields: readonly Field[]; stored: Deli
 		<form className="setting-rows" onSubmit={submit}>
 			<FormAlert error={save.error} />
 			<DeliveryValueRows values={values} />
-			<div className="actions setting-save">
-				<button className="btn primary" type="submit" disabled={save.isPending}>
-					{save.isPending ? text.saving : text.save}
-				</button>
-				<Done message={save.isSuccess ? text.saved : null} />
-			</div>
+			<SettingsSave pending={save.isPending} saved={save.isSuccess} />
 		</form>
 	);
 }
@@ -148,8 +151,8 @@ function NumberField({
 			help={text.help[field]}
 			unit={unit}
 			bounds={DELIVERY_BOUNDS[field]}
-			fallback={DEFAULT_DELIVERY_SETTINGS[field] ?? DELIVERY_BOUNDS[field].min}
-			keepsAll={field === "deliveriesKept"}
+			defaultValue={DEFAULT_DELIVERY_SETTINGS[field]}
+			forever={foreverKindOf(field)}
 			value={value}
 			onChange={onChange}
 		/>

@@ -3,6 +3,7 @@ import type { Config } from "../src/server/config.js";
 import type { HubDatabase } from "../src/server/db/database.js";
 import { storeReport } from "../src/server/ingest/store.js";
 import { reporterEmailCrypto } from "../src/server/reporter-email.js";
+import { screenshotSealer } from "../src/server/screenshots.js";
 
 /** A context report.schema.json accepts, as the widget sends it. */
 export const CONTEXT: ReportContext = {
@@ -63,7 +64,8 @@ export async function addReport(
 	const deps = {
 		db: hub.db,
 		dataDir: hub.config.dataDir,
-		reporterEmail: reporterEmailCrypto(hub.config.secret),
+		reporterEmail: reporterEmailCrypto(hub.config),
+		screenshotSealer: screenshotSealer(hub.config),
 		log: () => {},
 	};
 	const stored = await storeReport(deps, projectId, {

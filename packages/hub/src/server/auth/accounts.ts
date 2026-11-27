@@ -1,4 +1,5 @@
 import { generateId } from "better-auth";
+import { eq } from "drizzle-orm";
 import type { HubDatabase } from "../db/database.js";
 import { account, user } from "../db/schema/index.js";
 import type { HubAuth } from "./auth.js";
@@ -36,4 +37,9 @@ export function insertAccount(db: HubDatabase, { passwordHash, ...person }: NewA
 		})
 		.run();
 	return userId;
+}
+
+/** The id of the account with this e-mail (compared in lower case, as stored), or undefined. */
+export function userIdByEmail(db: HubDatabase, email: string): string | undefined {
+	return db.select({ id: user.id }).from(user).where(eq(user.email, email.toLowerCase())).get()?.id;
 }

@@ -12,6 +12,7 @@ import {
 } from "../../shared/webhooks.js";
 import { can } from "../access.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
 import type { HubEnv, SignedIn } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { openProjectFor, type ProjectAllowed, refuseProject } from "../http/project-access.js";
@@ -26,6 +27,7 @@ import {
 	deleteWebhook,
 	describeWebhook,
 	findWebhook,
+	LOST_URL,
 	listWebhooks,
 	revealWebhookSecret,
 	rotateWebhookSecret,
@@ -251,6 +253,25 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		return { row, project: opened.row, writes: notificationsWrite(opened.actor, id) };
 	}
 	const describe = (row: WebhookRow, writes: boolean) => describeWebhook(db, crypto, row, writes);
+	// Records an action on a webhook, named by its URL hint, never its URL.
+	const audit = (
+		signedIn: SignedIn,
+		row: WebhookRow,
+		action:
+			| "webhook.created"
+			| "webhook.changed"
+			| "webhook.deleted"
+			| "webhook.secret_revealed"
+			| "webhook.secret_rotated",
+		data: Record<string, string[]> = {},
+	) =>
+		recordAudit(db, {
+			actor: signedIn.user.id,
+			action,
+			projectId: row.projectId,
+			target: { kind: "webhook", id: row.id },
+			data: { urlHint: row.urlHint, ...data },
+		});
 
 	app.openapi(listRoute, (c) => {
 		const { id } = c.req.valid("param");
@@ -266,7 +287,11 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const input = c.req.valid("json");
 		const checked = await checkWebhookUrl(input.url, { resolve, allowLocal });
 		if ("reason" in checked) return badUrl(c, checked.reason);
-		const created = createWebhook(db, crypto, id, { ...input, url: checked.url });
+		const created = db.transaction(() => {
+			const answer = createWebhook(db, crypto, id, { ...input, url: checked.url });
+			if (answer !== "limit") audit(c.var.signedIn, answer.row, "webhook.created");
+			return answer;
+		});
 		if (created === "limit") {
 			const { maxWebhooksPerProject } = readDeliverySettings(db);
 			return fail(c, hubErrors.webhookLimit, `A project has at most ${maxWebhooksPerProject} webhooks.`);
@@ -288,12 +313,19 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		let patch = c.req.valid("json");
+		if (patch.enabled && patch.url === undefined && opened.row.urlEnc === LOST_URL)
+			return fail(c, hubErrors.invalidRequest, "This webhook's URL was lost: enter it again to enable it.");
 		if (patch.url !== undefined) {
 			const checked = await checkWebhookUrl(patch.url, { resolve, allowLocal });
 			if ("reason" in checked) return badUrl(c, checked.reason);
 			patch = { ...patch, url: checked.url };
 		}
-		return c.json(describe(updateWebhook(db, crypto, opened.row, patch), true), 200);
+		const changed = db.transaction(() => {
+			const row = updateWebhook(db, crypto, opened.row, patch);
+			audit(c.var.signedIn, row, "webhook.changed", { fields: Object.keys(patch) });
+			return row;
+		});
+		return c.json(describe(changed, true), 200);
 	});
 
 	app.openapi(deleteRoute, (c) => {
@@ -301,7 +333,10 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const opened = openWebhook(c.var.signedIn, id, wid, notificationsWrite);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
-		deleteWebhook(db, opened.row);
+		db.transaction(() => {
+			audit(c.var.signedIn, opened.row, "webhook.deleted");
+			deleteWebhook(db, opened.row);
+		});
 		return c.body(null, 204);
 	});
 
@@ -329,6 +364,7 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const opened = openWebhook(c.var.signedIn, id, wid, notificationsWrite);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
+		audit(c.var.signedIn, opened.row, "webhook.secret_revealed");
 		return c.json({ secret: revealWebhookSecret(crypto, opened.row) }, 200);
 	});
 
@@ -337,7 +373,11 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const opened = openWebhook(c.var.signedIn, id, wid, notificationsWrite);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
-		return c.json({ secret: rotateWebhookSecret(db, crypto, opened.row) }, 200);
+		const secret = db.transaction(() => {
+			audit(c.var.signedIn, opened.row, "webhook.secret_rotated");
+			return rotateWebhookSecret(db, crypto, opened.row);
+		});
+		return c.json({ secret }, 200);
 	});
 
 	app.openapi(deliveriesRoute, (c) => {

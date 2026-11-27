@@ -4,6 +4,7 @@ import { hubErrors } from "../../shared/errors.js";
 import { jobEntrySchema, jobFiltersSchema, jobListSchema } from "../../shared/jobs.js";
 import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
 import { actorOf } from "../http/actor.js";
 import type { HubEnv, SignedIn } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
@@ -61,7 +62,7 @@ const cancelRoute = createRoute({
 	method: "post",
 	path: "/api/v1/jobs/{id}/cancel",
 	tags,
-	summary: "Cancel a pending job: it becomes dead, Cancelled, and can still be retried (admin)",
+	summary: "Cancel a pending job or a retry scheduled: it becomes dead, Cancelled, and can still be retried (admin)",
 	middleware: [requireSignedIn] as const,
 	request: { params },
 	responses: {
@@ -70,7 +71,7 @@ const cancelRoute = createRoute({
 		401: signedOut,
 		403: notAdmin,
 		404: unknown,
-		409: changed("The job is not pending, is recurring, or changed meanwhile"),
+		409: changed("The job is neither pending nor scheduled for a retry, is recurring, or changed meanwhile"),
 	},
 });
 
@@ -93,11 +94,26 @@ export function jobRoutes(app: OpenAPIHono<HubEnv>, { db, handlers, queue }: Rou
 		return c.json({ counts: countJobs(db, kind, now), ...page, recurring: listRecurring(db, now) }, 200);
 	});
 
+	// Changes the job and records it, in one transaction.
+	const audited = (signedIn: SignedIn, action: "job.retried" | "job.cancelled", change: typeof retryJob, id: number) =>
+		db.transaction(() => {
+			const result = change(db, handlers, id, new Date());
+			if (typeof result === "object") {
+				const data = { kind: result.kind };
+				recordAudit(db, { actor: signedIn.user.id, action, target: { kind: "job", id }, data });
+			}
+			return result;
+		});
+
 	app.openapi(retryRoute, (c) =>
-		admin(c.var.signedIn) ? answer(c, retryJob(db, handlers, c.req.valid("param").id, new Date())) : onlyAdmins(c),
+		admin(c.var.signedIn)
+			? answer(c, audited(c.var.signedIn, "job.retried", retryJob, c.req.valid("param").id))
+			: onlyAdmins(c),
 	);
 
 	app.openapi(cancelRoute, (c) =>
-		admin(c.var.signedIn) ? answer(c, cancelJob(db, handlers, c.req.valid("param").id, new Date())) : onlyAdmins(c),
+		admin(c.var.signedIn)
+			? answer(c, audited(c.var.signedIn, "job.cancelled", cancelJob, c.req.valid("param").id))
+			: onlyAdmins(c),
 	);
 }

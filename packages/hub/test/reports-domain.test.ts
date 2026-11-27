@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { and, asc, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { type Actor, replaceMemberAccess } from "../src/server/access.js";
@@ -23,7 +23,7 @@ import {
 	REPORTS_PAGE_SIZE,
 	type ReportFilters,
 } from "../src/server/reports.js";
-import { screenshotPath } from "../src/server/screenshots.js";
+import { legacyScreenshotPath, sealedScreenshotPath } from "../src/server/screenshots.js";
 import { createPriority, createStatus } from "../src/server/tracker.js";
 import type { Rights } from "../src/shared/access.js";
 import { testApp } from "./helpers.js";
@@ -307,20 +307,24 @@ describe("findReports()", () => {
 });
 
 describe("deleteReports()", () => {
-	it("deletes the reports, their history and their screenshot files", async () => {
+	it("deletes the reports, their history and their screenshot files, sealed or from before step 6", async () => {
 		const { hub, a } = hubWithProjects();
 		const withScreenshot = await addReport(hub, a.id, { screenshot: true });
 		const without = await addReport(hub, a.id);
 		const kept = await addReport(hub, a.id, { screenshot: true });
-		const file = screenshotPath(hub.config.dataDir, withScreenshot);
+		const file = sealedScreenshotPath(hub.config.dataDir, withScreenshot);
+		const legacy = legacyScreenshotPath(hub.config.dataDir, withScreenshot);
+		writeFileSync(legacy, "jpeg");
 		expect(existsSync(file)).toBe(true);
 
-		deleteReports(hub.db, hub.config.dataDir, findReports(hub.db, [withScreenshot, without]));
+		const adminId = insertAccount(hub.db, { name: "Ada", email: "ada@example.com", role: "admin", passwordHash: "x" });
+		deleteReports(hub.db, hub.config.dataDir, findReports(hub.db, [withScreenshot, without]), adminId);
 
 		expect(findReports(hub.db, [withScreenshot, without, kept]).map((row) => row.id)).toEqual([kept]);
 		expect([activity(hub, withScreenshot), activity(hub, without)]).toEqual([[], []]);
 		expect(existsSync(file)).toBe(false);
-		expect(existsSync(screenshotPath(hub.config.dataDir, kept))).toBe(true);
+		expect(existsSync(legacy)).toBe(false);
+		expect(existsSync(sealedScreenshotPath(hub.config.dataDir, kept))).toBe(true);
 	});
 });
 

@@ -17,7 +17,9 @@ export function jobSummaryText(summary: JobSummary): string {
 	}
 	if (summary.kind === "event")
 		return [text.kinds.event, summary.type, summary.project ?? text.deletedProject].join(" · ");
-	return text.kinds.maintenance;
+	return summary.task === "maintenance"
+		? text.kinds.maintenance
+		: `${text.kinds.maintenance} · ${text.tasks[summary.task]}`;
 }
 
 /** The Jobs view's filters, as the address holds them (`?state=dead&kind=email`). */
@@ -45,5 +47,5 @@ export function jobsSearch(filters: JobViewFilters): string {
 /** Whether Retry now applies: a dead job, or a retry scheduled. */
 export const canRetry = (state: JobState): boolean => state === "dead" || state === "retrying";
 
-/** Whether Cancel applies: a pending job. */
-export const canCancel = (state: JobState): boolean => state === "pending";
+/** Whether Cancel applies: a pending job, or a retry scheduled. */
+export const canCancel = (state: JobState): boolean => state === "pending" || state === "retrying";

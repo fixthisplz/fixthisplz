@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { memberAccess, projectOrigins, projects, reports } from "../src/server/db/schema/index.js";
 import { projectForPublicKey } from "../src/server/projects.js";
-import { screenshotPath } from "../src/server/screenshots.js";
+import { sealedScreenshotPath } from "../src/server/screenshots.js";
 import type { Rights } from "../src/shared/access.js";
 import { call, HUB_URL, memberSignedIn, signedIn, type TestSession, testApp } from "./helpers.js";
 import { addReport } from "./report-fixtures.js";
@@ -16,7 +16,13 @@ type ProjectBody = {
 	color: string;
 	rights: Rights;
 	archivedAt: string | null;
-	key: { publicKey: string; endpoint: string; settingsUrl: string; previousKeyExpiresAt: string | null } | null;
+	key: {
+		publicKey: string;
+		endpoint: string;
+		settingsUrl: string;
+		widgetUrl: string;
+		previousKeyExpiresAt: string | null;
+	} | null;
 	masking: { enabled: boolean; keys: string[] } | null;
 };
 
@@ -65,6 +71,7 @@ describe("POST /api/v1/projects", () => {
 				publicKey: expect.stringMatching(/^pk_[A-Za-z0-9_-]{24}$/),
 				endpoint: `${HUB_URL}/api/v1/projects/${project.key?.publicKey}/reports`,
 				settingsUrl: `${HUB_URL}/api/v1/projects/${project.key?.publicKey}/widget-settings`,
+				widgetUrl: `${HUB_URL}/widget.js`,
 				previousKeyExpiresAt: null,
 			},
 			masking: DEFAULT_MASKING,
@@ -375,8 +382,8 @@ describe("DELETE /api/v1/projects/{id}", () => {
 
 		expect(response.status).toBe(204);
 		expect(hub.db.select({ id: reports.id }).from(reports).all()).toEqual([{ id: other }]);
-		expect(existsSync(screenshotPath(hub.config.dataDir, withScreenshot))).toBe(false);
-		expect(existsSync(screenshotPath(hub.config.dataDir, other))).toBe(true);
+		expect(existsSync(sealedScreenshotPath(hub.config.dataDir, withScreenshot))).toBe(false);
+		expect(existsSync(sealedScreenshotPath(hub.config.dataDir, other))).toBe(true);
 	});
 
 	it("answers 403 to a member who sees the project, 404 to one who does not", async () => {
@@ -515,6 +522,7 @@ describe("POST /api/v1/projects/{id}/key", () => {
 			publicKey: expect.stringMatching(/^pk_/),
 			endpoint: `${HUB_URL}/api/v1/projects/${body.key.publicKey}/reports`,
 			settingsUrl: `${HUB_URL}/api/v1/projects/${body.key.publicKey}/widget-settings`,
+			widgetUrl: `${HUB_URL}/widget.js`,
 			previousKeyExpiresAt: new Date(START.getTime() + DAY).toISOString(),
 		});
 	});

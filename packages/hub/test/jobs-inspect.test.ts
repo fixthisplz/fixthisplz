@@ -90,7 +90,7 @@ describe("the jobs view's reads", () => {
 	it("filters by kind, the counters too, and summarises webhooks and events without URL or description", async () => {
 		const { hub, now, add } = await queueInStates();
 		const shop = createProject(hub.db, { name: "Shop", color: "orange" });
-		const created = createWebhook(hub.db, webhookCrypto(hub.config.secret), shop.id, {
+		const created = createWebhook(hub.db, webhookCrypto(hub.config), shop.id, {
 			url: SLACK,
 			format: "slack",
 			events: ["report.created"],
@@ -149,7 +149,24 @@ describe("the jobs view's reads", () => {
 		hub.db.update(jobs).set({ failedAt: now, lastError: "Unexpected error" }).where(eq(jobs.kind, "jobs.prune")).run();
 		expect(listRecurring(hub.db, now)).toEqual([]);
 		expect(listJobs(hub.db, { kind: "maintenance" }, now).jobs).toMatchObject([
-			{ state: "dead", summary: { kind: "maintenance" } },
+			{ state: "dead", summary: { kind: "maintenance", task: "maintenance" } },
+		]);
+	});
+
+	it("sorts the secret's reseal, the screenshots' sealing, the retention and Back up now into the maintenance", async () => {
+		const { hub, now } = await queueInStates();
+		hub.db.transaction((tx) => {
+			enqueue(tx, { kind: "security.reseal", payload: {} });
+			enqueue(tx, { kind: "security.seal_screenshots", payload: {} });
+			enqueue(tx, { kind: "privacy.retention", payload: {} });
+			enqueue(tx, { kind: "backup.run", payload: { name: "fixthisplz-2026-11-26-101112-manual.db" } });
+		});
+
+		expect(listJobs(hub.db, { kind: "maintenance" }, now).jobs.map((job) => job.summary)).toEqual([
+			{ kind: "maintenance", task: "backup" },
+			{ kind: "maintenance", task: "retention" },
+			{ kind: "maintenance", task: "sealScreenshots" },
+			{ kind: "maintenance", task: "reseal" },
 		]);
 	});
 
@@ -189,6 +206,17 @@ describe("retryJob() and cancelJob()", () => {
 		expect(retryJob(hub.db, noHandlers, ids.pending, now)).toMatchObject({ state: "pending" });
 	});
 
+	it("cancels a job waiting for a retry, but not the recurring maintenance waiting for one", async () => {
+		const { hub, now, ids, set } = await queueInStates();
+		ensureRecurring(hub.db, now);
+		const recurring = listRecurring(hub.db, now)[0]?.id ?? 0;
+		set(recurring, { attempts: 1, lastError: "disk full" });
+
+		expect(cancelJob(hub.db, noHandlers, ids.retrying, now)).toMatchObject({ state: "dead", lastError: "Cancelled" });
+		expect(listRecurring(hub.db, now)[0]).toMatchObject({ state: "retrying" });
+		expect(cancelJob(hub.db, noHandlers, recurring, now)).toBe("state");
+	});
+
 	it("refuses what the state does not allow, and an unknown or done job", async () => {
 		const { hub, now, ids } = await queueInStates();
 		ensureRecurring(hub.db, now);
@@ -197,7 +225,6 @@ describe("retryJob() and cancelJob()", () => {
 		expect(retryJob(hub.db, noHandlers, ids.pending, now)).toBe("state");
 		expect(retryJob(hub.db, noHandlers, ids.running, now)).toBe("state");
 		expect(cancelJob(hub.db, noHandlers, ids.running, now)).toBe("state");
-		expect(cancelJob(hub.db, noHandlers, ids.retrying, now)).toBe("state");
 		expect(cancelJob(hub.db, noHandlers, ids.dead, now)).toBe("state");
 		expect(cancelJob(hub.db, noHandlers, recurring, now)).toBe("state");
 		expect(retryJob(hub.db, noHandlers, ids.done, now)).toBe("unknown");
@@ -233,6 +260,16 @@ describe("retryJob() and cancelJob()", () => {
 			state: "dead",
 		});
 		expect(stateOf(cancelled.id)).toBe("skipped");
+
+		changeDeliverySettings(hub.db, { maxAttempts: 2, retryDelaysSeconds: [60] });
+		const waiting = deliver();
+		await runJobs(hub);
+		expect(stateOf(waiting.id)).toBe("retrying");
+		expect(cancelJob(hub.db, hub.handlers, jobOf(waiting.id)?.id ?? 0, hub.clock.now())).toMatchObject({
+			state: "dead",
+		});
+		expect(stateOf(waiting.id)).toBe("skipped");
+		changeDeliverySettings(hub.db, { maxAttempts: 1, retryDelaysSeconds: [] });
 
 		const failed = deliver();
 		await runJobs(hub);

@@ -18,7 +18,8 @@ const EMAIL_WINDOW_MS = 60_000;
 /**
  * What a handler made of one attempt. `retry` tries again after the next delay (or `afterMs`, from a `Retry-After`,
  * capped at the longest delay) until the attempts run out; `fail` is dead at once; `skip` is done without sending;
- * `reschedule` runs the same job again at `at`, as a fresh one (recurring jobs). Errors and reasons are fixed texts or
+ * `reschedule` runs the same job again at `at`, as a fresh one (recurring jobs, work done in batches), with `payload` when
+ * given (what the batches done so far counted). Errors and reasons are fixed texts or
  * status codes: never an address, a URL, a token or a description.
  */
 export type JobOutcome =
@@ -26,7 +27,7 @@ export type JobOutcome =
 	| { status: "retry"; error: string; afterMs?: number }
 	| { status: "fail"; error: string }
 	| { status: "skip"; reason: string }
-	| { status: "reschedule"; at: Date };
+	| { status: "reschedule"; at: Date; payload?: object };
 
 /**
  * Runs one kind of job; `finishedPayload` keeps only its non-secret fields once the job is done (a dead job keeps its
@@ -151,7 +152,13 @@ export function createWorker({
 		} else if (outcome.status === "fail") {
 			dead(outcome.error);
 		} else if (outcome.status === "reschedule") {
-			update({ runAt: outcome.at, attempts: 0, lockedUntil: null, lastError: null });
+			update({
+				runAt: outcome.at,
+				attempts: 0,
+				lockedUntil: null,
+				lastError: null,
+				...(outcome.payload && { payload: outcome.payload }),
+			});
 		} else {
 			const delay = retryDelayMs(settings, job.attempts, random);
 			if (job.attempts >= settings.maxAttempts || delay === undefined) {

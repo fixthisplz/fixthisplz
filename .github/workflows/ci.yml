@@ -62,3 +62,19 @@ jobs:
             packages/hub/playwright-report/
             packages/hub/test-results/
           retention-days: 14
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+      # Built and checked only: publishing to ghcr.io comes once V1 is validated (spec §12).
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packages/hub/Dockerfile
+          tags: fixthisplz-hub:ci
+          load: true
+          push: false
+      - run: scripts/docker-smoke.sh fixthisplz-hub:ci

@@ -132,6 +132,7 @@ export function publicReportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): v
 		db,
 		dataDir: config.dataDir,
 		reporterEmail: deps.reporterEmail,
+		screenshotSealer: deps.screenshotSealer,
 		limits: deps.reportLimits,
 		log,
 	};

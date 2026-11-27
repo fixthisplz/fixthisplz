@@ -27,6 +27,8 @@ export const hubErrors = {
 	jobState: { code: "hub_job_state", status: 409 },
 	webhookLimit: { code: "hub_webhook_limit", status: 409 },
 	deliveryPending: { code: "hub_delivery_pending", status: 409 },
+	privacyChanged: { code: "hub_privacy_changed", status: 409 },
+	backupRunning: { code: "hub_backup_running", status: 409 },
 	invitationExpired: { code: "hub_invitation_expired", status: 410 },
 	invitationUsed: { code: "hub_invitation_used", status: 410 },
 	invitationCancelled: { code: "hub_invitation_cancelled", status: 410 },

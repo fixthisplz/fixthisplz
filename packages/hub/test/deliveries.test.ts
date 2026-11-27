@@ -356,7 +356,7 @@ describe("pruneDeliveries()", () => {
 	it("runs with the daily maintenance", async () => {
 		const { hub, now, left } = await filledLog(12);
 		changeDeliverySettings(hub.hub.db, { deliveriesKept: 10, deliveryRetentionDays: null });
-		const prune = recurringHandlers(hub.hub.db)["jobs.prune"];
+		const prune = recurringHandlers({ db: hub.hub.db, dataDir: hub.hub.config.dataDir, log: () => {} })["jobs.prune"];
 
 		await prune?.run(
 			{},

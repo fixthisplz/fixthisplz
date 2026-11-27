@@ -1,9 +1,9 @@
-import { useId } from "react";
+import { type Ref, useId } from "react";
 
 /**
  * A checkbox drawn by the dashboard (styles.css) around the real input, which keeps the keyboard (Space), the label
  * and the screen readers' checked state; the hint is its description; `name`, starting with the label, replaces it
- * for screen readers when the label alone is ambiguous. Controlled: `onChange` gets the new state.
+ * for screen readers when the label alone is ambiguous. Controlled: `onChange` gets the new state; `ref` is the input's.
  */
 export function Checkbox({
 	label,
@@ -12,6 +12,7 @@ export function Checkbox({
 	checked,
 	disabled,
 	onChange,
+	ref,
 }: {
 	label: string;
 	name?: string;
@@ -19,11 +20,13 @@ export function Checkbox({
 	checked: boolean;
 	disabled?: boolean;
 	onChange: (checked: boolean) => void;
+	ref?: Ref<HTMLInputElement>;
 }) {
 	const id = useId();
 	return (
 		<div className="checkbox">
 			<input
+				ref={ref}
 				id={id}
 				type="checkbox"
 				checked={checked}

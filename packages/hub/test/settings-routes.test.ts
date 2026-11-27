@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { listAudit } from "../src/server/audit.js";
+import { listRecurring } from "../src/server/jobs/inspect.js";
+import { ensureRecurring } from "../src/server/jobs/recurring.js";
 import { MailError } from "../src/server/notify/mailer.js";
-import { DEFAULT_DELIVERY_SETTINGS, DEFAULT_GENERAL_SETTINGS } from "../src/shared/settings-values.js";
+import {
+	DEFAULT_BACKUP_SETTINGS,
+	DEFAULT_DELIVERY_SETTINGS,
+	DEFAULT_GENERAL_SETTINGS,
+	DEFAULT_PRIVACY_SETTINGS,
+} from "../src/shared/settings-values.js";
 import { ADMIN, call, memberSignedIn, signedIn, TEST_SMTP_URL, testApp } from "./helpers.js";
 
 const json = async (response: Response) => ({ status: response.status, body: await response.json() });
@@ -17,6 +25,10 @@ describe("hub settings routes", () => {
 		["PATCH", "/api/v1/settings/general", { hubName: "Acme" }],
 		["GET", "/api/v1/settings/delivery", undefined],
 		["PATCH", "/api/v1/settings/delivery", { concurrency: 2 }],
+		["GET", "/api/v1/settings/privacy", undefined],
+		["PATCH", "/api/v1/settings/privacy", { auditKeptDays: 60 }],
+		["GET", "/api/v1/settings/backups", undefined],
+		["PATCH", "/api/v1/settings/backups", { enabled: false }],
 		["GET", "/api/v1/settings/email", undefined],
 		["POST", "/api/v1/settings/email/test", undefined],
 	])("%s %s is for admins only", async (method, path, body) => {
@@ -298,5 +310,80 @@ describe("/api/v1/settings/email", () => {
 	it("no longer lists failed e-mails: the Jobs view does", async () => {
 		const { hub, admin } = await hubWithAdmin();
 		expect((await call(hub.app, "GET", "/api/v1/settings/email/failures", { session: admin })).status).toBe(404);
+	});
+});
+
+describe.each([
+	["/api/v1/settings/privacy", "privacy", DEFAULT_PRIVACY_SETTINGS, { doneReportsKeptMonths: 24, auditKeptDays: null }],
+	["/api/v1/settings/backups", "backups", DEFAULT_BACKUP_SETTINGS, { enabled: false, dailyKept: null }],
+])("%s", (path, section, defaults, body) => {
+	it("answers the defaults, then the change, audited with each value's from and to", async () => {
+		const { hub, admin } = await hubWithAdmin();
+		expect(await json(await call(hub.app, "GET", path, { session: admin }))).toEqual({ status: 200, body: defaults });
+
+		expect(await json(await call(hub.app, "PATCH", path, { session: admin, body }))).toEqual({
+			status: 200,
+			body: { ...defaults, ...body },
+		});
+
+		const [entry] = listAudit(hub.db, { group: "settings" }).entries;
+		const changes = Object.fromEntries(
+			Object.entries(body).map(([key, to]) => [key, { from: defaults[key as keyof typeof defaults], to }]),
+		);
+		expect(entry).toMatchObject({
+			action: "settings.changed",
+			actor: { name: ADMIN.name },
+			data: { section, changes },
+		});
+	});
+
+	it("refuses a value out of its bounds, an unknown field and nothing, and audits nothing", async () => {
+		const { hub, admin } = await hubWithAdmin();
+		for (const wrong of [{ auditKeptDays: 29 }, { dailyKept: 91 }, { colour: "red" }, {}]) {
+			const answer = await json(await call(hub.app, "PATCH", path, { session: admin, body: wrong }));
+			expect(answer.status).toBe(400);
+		}
+		expect(listAudit(hub.db, { group: "settings" }).entries).toEqual([]);
+	});
+});
+
+describe("PATCH /api/v1/settings/delivery maintenanceHourUtc", () => {
+	it("moves the waiting maintenance to the new hour", async () => {
+		const { hub, admin } = await hubWithAdmin();
+		ensureRecurring(hub.db, new Date());
+
+		await call(hub.app, "PATCH", "/api/v1/settings/delivery", { session: admin, body: { maintenanceHourUtc: 17 } });
+
+		const [maintenance] = listRecurring(hub.db, new Date());
+		expect(new Date(maintenance?.nextRunAt ?? 0).getUTCHours()).toBe(17);
+	});
+});
+
+describe("settings.changed", () => {
+	it("records the general and delivery changes, only the values that changed", async () => {
+		const { hub, admin } = await hubWithAdmin();
+		await call(hub.app, "PATCH", "/api/v1/settings/general", {
+			session: admin,
+			body: { hubName: "Acme", notificationRefreshSeconds: 30 },
+		});
+		await call(hub.app, "PATCH", "/api/v1/settings/delivery", { session: admin, body: { maintenanceHourUtc: 5 } });
+
+		expect(listAudit(hub.db, { group: "settings" }).entries.map((entry) => entry.data)).toEqual([
+			{ section: "delivery", changes: { maintenanceHourUtc: { from: 3, to: 5 } } },
+			{ section: "general", changes: { hubName: { from: "FixThisPlz", to: "Acme" } } },
+		]);
+	});
+
+	it("records a saved mail server with whether its password changed, never the password", async () => {
+		const { hub, admin } = await hubWithAdmin();
+		await call(hub.app, "PUT", "/api/v1/settings/email", { session: admin, body: SERVER });
+		await call(hub.app, "DELETE", "/api/v1/settings/email", { session: admin });
+
+		const entries = listAudit(hub.db, { group: "settings" }).entries;
+		expect(entries.map((entry) => [entry.action, entry.data])).toEqual([
+			["email.server_removed", {}],
+			["email.server_saved", { host: "smtp.example.com", port: 587, security: "starttls", passwordChanged: true }],
+		]);
+		expect(JSON.stringify(entries)).not.toContain(SERVER.password);
 	});
 });

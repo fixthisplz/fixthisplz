@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateLocale, describeDevice, formatAge, initials } from "../../src/ui/format.js";
+import { dateLocale, describeDevice, formatAge, formatSize, initials } from "../../src/ui/format.js";
 
 const FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
 const CHROME_WINDOWS =
@@ -64,5 +64,17 @@ describe("dateLocale", () => {
 		expect(dateLocale("fr-FR")).toBe("en-FR");
 		expect(dateLocale("de")).toBe("en-DE");
 		expect(dateLocale("en-US")).toBe("en-US");
+	});
+});
+
+describe("formatSize", () => {
+	it.each([
+		[512, "0.5 kB"],
+		[20_480, "20 kB"],
+		[5 * 1024 * 1024, "5 MB"],
+		[1536 * 1024 * 1024, "1.5 GB"],
+		[3 * 1024 ** 4, "3,072 GB"],
+	])("shows %d bytes as %s", (bytes, shown) => {
+		expect(formatSize(bytes)).toBe(shown);
 	});
 });

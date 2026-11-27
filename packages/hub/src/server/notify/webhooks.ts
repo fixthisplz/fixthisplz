@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, count, desc, eq } from "drizzle-orm";
 import type { NewWebhook, Webhook, WebhookDetail, WebhookPatch } from "../../shared/webhooks.js";
-import { type Sealer, sealer } from "../crypto.js";
+import { keyring, type Sealer, type Secrets } from "../crypto.js";
 import type { HubDatabase } from "../db/database.js";
 import { webhookDeliveries, webhooks } from "../db/schema/index.js";
 import { readDeliverySettings } from "../settings.js";
@@ -17,8 +17,8 @@ export interface WebhookCrypto {
 }
 
 /** Builds `WebhookCrypto` from `FIXTHISPLZ_SECRET`; once, then pass it. */
-export function webhookCrypto(secret: Buffer): WebhookCrypto {
-	return { url: sealer(secret, "webhook url"), secret: sealer(secret, "webhook secret") };
+export function webhookCrypto(secrets: Secrets): WebhookCrypto {
+	return { url: keyring(secrets, "webhook url"), secret: keyring(secrets, "webhook secret") };
 }
 
 // 256 random bits in hex, the HMAC key of the generic format's signature.
@@ -39,6 +39,9 @@ function lastDelivery(db: HubDatabase, webhookId: number): Webhook["lastDelivery
 	return row ? { state: row.state, at: (row.at ?? row.createdAt).toISOString() } : null;
 }
 
+/** The `url_enc` of a webhook whose URL the forget mode lost (spec §11.1): disabled until a URL is entered again. */
+export const LOST_URL = "";
+
 function describe(db: HubDatabase, row: WebhookRow): Webhook {
 	return {
 		id: row.id,
@@ -47,6 +50,7 @@ function describe(db: HubDatabase, row: WebhookRow): Webhook {
 		format: row.format,
 		events: row.events,
 		enabled: row.enabled,
+		urlLost: row.urlEnc === LOST_URL,
 		createdAt: row.createdAt.toISOString(),
 		lastDelivery: lastDelivery(db, row.id),
 	};
@@ -79,7 +83,7 @@ export function describeWebhook(
 	row: WebhookRow,
 	withUrl: boolean,
 ): WebhookDetail {
-	return { ...describe(db, row), url: withUrl ? crypto.url.open(row.urlEnc) : null };
+	return { ...describe(db, row), url: withUrl && row.urlEnc !== LOST_URL ? crypto.url.open(row.urlEnc) : null };
 }
 
 /**

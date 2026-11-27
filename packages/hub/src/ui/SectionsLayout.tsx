@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { NavLink, useLocation } from "react-router";
+import { AttentionDot } from "./AttentionDot.js";
 
 /**
  * The mockup's second sidebar: a nav of sections, each its own route, beside the pane of the current one. Below
@@ -12,7 +13,8 @@ export function SectionsLayout({
 }: {
 	/** Names the nav for assistive technology ("Settings sections"). */
 	label: string;
-	links: { to: string; label: string }[];
+	/** `attention` shows the warning dot on the link. */
+	links: { to: string; label: string; attention?: boolean }[];
 	children: ReactNode;
 }) {
 	const nav = useRef<HTMLElement>(null);
@@ -33,9 +35,10 @@ export function SectionsLayout({
 	return (
 		<div className="sections">
 			<nav ref={nav} aria-label={label}>
-				{links.map(({ to, label: text }) => (
+				{links.map(({ to, label: text, attention }) => (
 					<NavLink key={to} to={to}>
 						{text}
+						{attention ? <AttentionDot /> : null}
 					</NavLink>
 				))}
 			</nav>

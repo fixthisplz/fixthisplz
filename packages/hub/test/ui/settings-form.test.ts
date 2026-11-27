@@ -6,8 +6,10 @@ import {
 	DELIVERY_SECTIONS,
 	delayText,
 	fromSeconds,
+	fromTextValues,
 	resizeDelays,
 	toSeconds,
+	toTextValues,
 } from "../../src/ui/settings-form.js";
 
 describe("resizeDelays", () => {
@@ -69,6 +71,12 @@ describe("changedFields", () => {
 	it("is empty when nothing changed", () => {
 		expect(changedFields(current, { ...current })).toEqual({});
 	});
+
+	it("compares any section's values", () => {
+		expect(changedFields({ enabled: true, dailyKept: 7 }, { enabled: false, dailyKept: 7 })).toEqual({
+			enabled: false,
+		});
+	});
 });
 
 describe("boundsText", () => {
@@ -92,8 +100,21 @@ describe("boundsText", () => {
 });
 
 describe("DELIVERY_SECTIONS", () => {
+	it("shows the maintenance hour with the other Jobs values", () => {
+		expect(DELIVERY_SECTIONS.jobs).toContain("maintenanceHourUtc");
+	});
+
 	it("shows every delivery value in exactly one section", () => {
 		const shown = Object.values(DELIVERY_SECTIONS).flat();
 		expect([...shown].sort()).toEqual(Object.keys(DEFAULT_DELIVERY_SETTINGS).sort());
+	});
+});
+
+describe("toTextValues and fromTextValues", () => {
+	it("turn the chosen numbers into text and back, keep forever as null", () => {
+		const values: Record<"a" | "b" | "c", number | null> = { a: 5, b: null, c: 7 };
+		const typed = toTextValues(values, ["a", "b"]);
+		expect(typed).toEqual({ a: "5", b: null });
+		expect(fromTextValues(typed)).toEqual({ a: 5, b: null });
 	});
 });

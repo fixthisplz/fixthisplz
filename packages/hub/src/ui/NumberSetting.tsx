@@ -33,18 +33,28 @@ export function RestoreButton({
 	);
 }
 
+/** What `null` means for a value: kept forever, every one kept (a count), or kept as long as its report. */
+export type ForeverKind = "forever" | "all" | "report";
+
+const FOREVER: Record<ForeverKind, { label: string; name: (field: string) => string; bounds: string }> = {
+	forever: { label: text.keepForever, name: text.keepForeverOf, bounds: text.orKeepForever },
+	all: { label: text.keepAll, name: text.keepAllOf, bounds: text.orKeepAll },
+	report: { label: text.keepAsReport, name: text.keepAsReportOf, bounds: text.orKeepAsReport },
+};
+
 /**
  * One adjustable number of Settings (spec §9) as a `SettingRow`: the field within its bounds and its unit, the bounds
- * and default shown compactly, "Keep forever" (`keepsAll`: "Keep them all") where the bounds allow `null`, and Restore
- * the default while it differs. `value` is the text typed, `null` to keep forever.
+ * and default shown compactly, "Keep forever" (`forever`: "Keep them all", "As long as the report") where the bounds
+ * allow `null`, and Restore the default while it differs. `value` is the text typed, `null` to keep forever;
+ * `defaultValue` may be `null` too, and unchecking "Keep forever" then starts from the lowest bound.
  */
 export function NumberSetting({
 	label,
 	help,
 	unit,
 	bounds,
-	fallback,
-	keepsAll = false,
+	defaultValue,
+	forever = "forever",
 	value,
 	onChange,
 }: {
@@ -52,33 +62,45 @@ export function NumberSetting({
 	help: string;
 	unit: string;
 	bounds: SettingBounds;
-	/** The default, and what "Keep forever" unchecked comes back to. */
-	fallback: number;
-	keepsAll?: boolean;
+	/** The default; a number is also what "Keep forever" unchecked comes back to. */
+	defaultValue: number | null;
+	forever?: ForeverKind;
 	value: string | null;
 	onChange: (value: string | null) => void;
 }) {
 	const id = useId();
 	const input = useRef<HTMLInputElement>(null);
+	const checkbox = useRef<HTMLInputElement>(null);
+	const keep = FOREVER[forever];
+	const restored = defaultValue === null ? null : String(defaultValue);
+	const shownBounds =
+		defaultValue === null
+			? boundsText({ min: bounds.min, max: bounds.max }, keep.label.toLowerCase(), unit)
+			: boundsText(bounds, defaultValue, unit, keep.bounds);
 
 	return (
 		<SettingRow
 			id={id}
 			label={label}
 			help={help}
-			bounds={boundsText(bounds, fallback, unit, keepsAll ? text.orKeepAll : text.orKeepForever)}
+			bounds={shownBounds}
 			actions={
 				<>
 					{bounds.orForever ? (
 						<Checkbox
-							label={keepsAll ? text.keepAll : text.keepForever}
-							name={keepsAll ? text.keepAllOf(label) : text.keepForeverOf(label)}
+							ref={checkbox}
+							label={keep.label}
+							name={keep.name(label)}
 							checked={value === null}
-							onChange={(forever) => onChange(forever ? null : String(fallback))}
+							onChange={(kept) => onChange(kept ? null : String(defaultValue ?? bounds.min))}
 						/>
 					) : null}
-					{value === String(fallback) ? null : (
-						<RestoreButton label={label} onClick={() => onChange(String(fallback))} focusTarget={() => input.current} />
+					{value === restored ? null : (
+						<RestoreButton
+							label={label}
+							onClick={() => onChange(restored)}
+							focusTarget={() => (restored === null ? checkbox.current : input.current)}
+						/>
 					)}
 				</>
 			}

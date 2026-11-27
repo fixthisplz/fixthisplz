@@ -61,13 +61,16 @@ const detail = (id: number): ReportDetail => ({
 	},
 	hasScreenshot: false,
 	reporterEmail: null,
-	reporterEmailUnreadable: false,
 	status: "seen",
 	priority: "normal",
 	assigneeId: null,
 	seenAt: null,
 	statusChangedAt: null,
 	doneAt: null,
+	screenshotRemovedAt: null,
+	reporterEmailRemovedAt: null,
+	anonymisedAt: null,
+	screenshotMissing: false,
 });
 
 function renderBrowser(

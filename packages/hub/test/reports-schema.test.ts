@@ -183,6 +183,9 @@ describe("reports", () => {
 			statusChangedAt: null,
 			doneAt: null,
 			boardPosition: 0,
+			screenshotRemovedAt: null,
+			reporterEmailRemovedAt: null,
+			anonymisedAt: null,
 		});
 	});
 

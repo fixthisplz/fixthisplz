@@ -1,14 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { rmSync } from "node:fs";
 import type { MaskingSettings } from "@fixthisplz/schema";
 import { and, asc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { MemberAccess } from "../shared/access.js";
 import type { ProjectColor } from "../shared/project-colors.js";
 import type { Project } from "../shared/projects.js";
 import { type Actor, can, effectiveRights, visibleProjects } from "./access.js";
+import { recordAudit } from "./audit.js";
 import type { HubDatabase } from "./db/database.js";
 import { projectOrigins, projects, reports } from "./db/schema/index.js";
-import { screenshotPath } from "./screenshots.js";
+import { removeScreenshot } from "./screenshots.js";
 import { seedTracker } from "./tracker.js";
 
 /** A `projects` row. */
@@ -30,6 +30,11 @@ export function reportEndpoint(hubUrl: string, publicKey: string): string {
 /** Where the widget reads a project's settings (its `settingsUrl` option), beside the report URL. */
 export function widgetSettingsUrl(hubUrl: string, publicKey: string): string {
 	return `${hubUrl}/api/v1/projects/${publicKey}/widget-settings`;
+}
+
+/** The widget's CDN build as this hub serves it (spec §12): the snippet's `import` of the hub-served form. */
+export function hubWidgetUrl(hubUrl: string): string {
+	return `${hubUrl}/widget.js`;
 }
 
 /** The project's masking setting, as the widget and the hub apply it. */
@@ -88,10 +93,12 @@ export function updateProject(
 
 /**
  * Deletes a project (spec §5.1): its origins, access rows, statuses, priorities and reports (with their history) go with it by foreign
- * keys, then the screenshot files of those reports, read before the row goes, are removed once it is committed.
+ * keys, recorded in the audit by `byUserId`; then the screenshot files of those reports, read before the row goes, are
+ * removed once it is committed.
  */
-export function deleteProject(db: HubDatabase, dataDir: string, id: number): void {
+export function deleteProject(db: HubDatabase, dataDir: string, id: number, byUserId: string): void {
 	const withScreenshot = db.transaction((tx) => {
+		recordAudit(tx, { actor: byUserId, action: "project.deleted", projectId: id });
 		const rows = tx
 			.select({ id: reports.id })
 			.from(reports)
@@ -100,7 +107,7 @@ export function deleteProject(db: HubDatabase, dataDir: string, id: number): voi
 		tx.delete(projects).where(eq(projects.id, id)).run();
 		return rows;
 	});
-	for (const report of withScreenshot) rmSync(screenshotPath(dataDir, report.id), { force: true });
+	for (const report of withScreenshot) removeScreenshot(dataDir, report.id);
 }
 
 /**
@@ -199,6 +206,7 @@ export function describeProject(row: ProjectRow, actor: Actor, hubUrl: string): 
 					publicKey: row.publicKey,
 					endpoint: reportEndpoint(hubUrl, row.publicKey),
 					settingsUrl: widgetSettingsUrl(hubUrl, row.publicKey),
+					widgetUrl: hubWidgetUrl(hubUrl),
 					previousKeyExpiresAt: graceEnd && graceEnd.getTime() > Date.now() ? graceEnd.toISOString() : null,
 				}
 			: null,

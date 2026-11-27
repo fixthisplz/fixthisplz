@@ -89,13 +89,16 @@ const REPORT: ReportDetail = {
 	},
 	hasScreenshot: false,
 	reporterEmail: null,
-	reporterEmailUnreadable: false,
 	status: "seen",
 	priority: "low",
 	assigneeId: null,
 	seenAt: "2026-11-24T10:01:00.000Z",
 	statusChangedAt: null,
 	doneAt: null,
+	screenshotRemovedAt: null,
+	reporterEmailRemovedAt: null,
+	anonymisedAt: null,
+	screenshotMissing: false,
 };
 
 const ASSIGNEES: Assignee[] = [
@@ -151,7 +154,9 @@ function renderPane({
 	onDeleted = () => {},
 	onClose = () => {},
 	me = ME,
+	report = REPORT,
 }: {
+	report?: ReportDetail;
 	reports?: "read" | "write";
 	activity?: ReportActivityEntry[];
 	onDeleted?: () => void;
@@ -165,7 +170,7 @@ function renderPane({
 	client.setQueryData(queryKeys.assignees(PROJECT.id), { assignees: ASSIGNEES });
 	client.setQueryData(queryKeys.statuses, { statuses: STATUSES });
 	client.setQueryData(queryKeys.priorities, { priorities: PRIORITIES });
-	client.setQueryData(queryKeys.report(REPORT.id), REPORT);
+	client.setQueryData(queryKeys.report(REPORT.id), report);
 	client.setQueryData(queryKeys.reportActivity(REPORT.id), { activity });
 	render(
 		<QueryClientProvider client={client}>
@@ -407,5 +412,72 @@ describe("ReportPane", () => {
 		});
 		expect(escapeKey.defaultPrevented).toBe(true);
 		expect(screen.queryByRole("listbox", { name: text.mentionList })).toBeNull();
+	});
+});
+
+describe("what retention or an erasure removed", () => {
+	it("says the e-mail and the screenshot were removed by the retention", () => {
+		renderPane({
+			report: {
+				...REPORT,
+				reporterEmail: null,
+				reporterEmailRemovedAt: "2026-11-20T03:00:00.000Z",
+				hasScreenshot: false,
+				screenshotRemovedAt: "2026-11-20T03:00:00.000Z",
+			},
+		});
+		expect(screen.getByText(text.emailRemoved, { exact: false })).not.toBeNull();
+		expect(screen.queryByText(text.anonymous, { exact: false })).toBeNull();
+		expect(screen.getByText(text.screenshotRemoved)).not.toBeNull();
+	});
+
+	it("says a screenshot whose file is gone is no longer available, without an image", () => {
+		renderPane({ report: { ...REPORT, hasScreenshot: true, screenshotMissing: true } });
+		expect(screen.getByText(text.screenshotMissing)).not.toBeNull();
+		expect(screen.queryByRole("img")).toBeNull();
+	});
+
+	it("shows a banner on an anonymised report", () => {
+		renderPane({
+			report: {
+				...REPORT,
+				description: "Erased at the reporter's request",
+				reporterEmail: null,
+				anonymisedAt: "2026-11-25T10:00:00.000Z",
+			},
+		});
+		const banner = screen.getByRole("note");
+		expect(banner.textContent).toContain("Erased at the reporter's request on");
+		expect(screen.queryByText(text.anonymous, { exact: false })).toBeNull();
+	});
+
+	it("shows only the page's origin and the widget version of an anonymised report, not removed facts", () => {
+		renderPane({
+			report: {
+				...REPORT,
+				description: "Erased at the reporter's request",
+				pageUrl: "https://shop.example.com",
+				context: {
+					...REPORT.context,
+					url: "https://shop.example.com",
+					title: "",
+					locale: "",
+					timezone: "",
+					user_agent: "",
+					viewport: "",
+				},
+				anonymisedAt: "2026-11-25T10:00:00.000Z",
+			},
+		});
+
+		const facts = document.querySelector<HTMLElement>("dl.facts");
+		expect(
+			within(facts as HTMLElement)
+				.getAllByRole("term")
+				.map((term) => term.textContent),
+		).toEqual([text.facts.page, text.facts.widget]);
+		expect(screen.queryByText(text.facts.wholePage)).toBeNull();
+		expect(screen.queryByRole("heading", { name: text.browserLog })).toBeNull();
+		expect(screen.queryByText(text.nothingLogged)).toBeNull();
 	});
 });

@@ -5,6 +5,8 @@ import { meSchema } from "../../shared/account.js";
 import { hubErrors } from "../../shared/errors.js";
 import { MAX_PASSWORD_LENGTH } from "../../shared/passwords.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
+import { userIdByEmail } from "../auth/accounts.js";
 import { clientAddress } from "../http/client-address.js";
 import type { HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
@@ -52,7 +54,7 @@ const signOut = createRoute({
 
 /** Sign-in with the lockout of spec §6.2, and sign-out. */
 export function signInRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
-	const { auth, lockout, log, config } = deps;
+	const { auth, lockout, log, config, db } = deps;
 	const checkPassword = (email: string, password: string, headers: Headers) =>
 		auth.api.signInEmail({ body: { email, password }, headers, returnHeaders: true });
 
@@ -64,9 +66,16 @@ export function signInRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 			trustProxy: config.trustProxy,
 		});
 		const attempt = { address, email };
-		// The address stays out of the log: addresses are kept in memory only (spec §11).
-		const logFailure = (reason: "invalid_credentials" | "locked") =>
-			log({ level: "warn", message: "sign-in failed", email, reason });
+		// The client's address and the typed e-mail stay out of the log and the audit (spec §11); a failure against an
+		// existing account names it by id, and only such a failure is audited (spec §11.4): a wrong password each time,
+		// a lock once, when it locks the account, so refused attempts never fill the audit.
+		const logFailure = (reason: "invalid_credentials" | "locked", accountLocked = false) => {
+			const userId = userIdByEmail(db, email);
+			log({ level: "warn", message: "sign-in failed", reason, ...(userId && { userId }) });
+			if (!userId || reason === "locked") return;
+			recordAudit(db, { actor: userId, action: "sign_in_failed" });
+			if (accountLocked) recordAudit(db, { actor: userId, action: "locked" });
+		};
 
 		// Counted before the password check, so simultaneous attempts cannot get past the limit.
 		if (!lockout.begin(attempt)) {
@@ -81,11 +90,11 @@ export function signInRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 				lockout.release(attempt);
 				throw error;
 			}
-			lockout.recordFailure(attempt);
-			logFailure("invalid_credentials");
+			logFailure("invalid_credentials", lockout.recordFailure(attempt));
 			return fail(c, hubErrors.signInFailed, "Wrong e-mail or password.");
 		}
 		lockout.recordSuccess(attempt);
+		recordAudit(db, { actor: signedIn.response.user.id, action: "sign_in" });
 		for (const cookie of signedIn.headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
 		return c.json(describeMe(deps, signedIn.response.user.id, signedIn.response.token), 200);
 	});

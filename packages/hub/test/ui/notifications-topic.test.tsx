@@ -26,6 +26,7 @@ const WEBHOOK: Webhook = {
 	format: "slack",
 	events: ["report.created", "report.assigned"],
 	enabled: true,
+	urlLost: false,
 	createdAt: "2026-11-24T10:00:00.000Z",
 	lastDelivery: { state: "failed", at: "2026-11-25T10:00:00.000Z" },
 };
@@ -142,6 +143,14 @@ describe("the project's Notifications topic", () => {
 		expect(screen.getByText(text.readOnly)).not.toBeNull();
 		expect(screen.queryByRole("button", { name: text.add })).toBeNull();
 		expect(screen.queryByRole("button", { name: text.editLabel(WEBHOOK.urlHint) })).toBeNull();
+	});
+
+	it("says a webhook's URL was lost, so it is entered again", async () => {
+		webhooks = [{ ...JSON_HOOK, urlLost: true }];
+		renderPage("/projects/1/notifications");
+
+		const lost = await row(JSON_HOOK.urlHint);
+		expect(lost.textContent).toContain(text.urlLost);
 	});
 
 	it("says when there is no webhook yet", async () => {

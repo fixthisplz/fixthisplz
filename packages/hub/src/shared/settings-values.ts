@@ -46,6 +46,8 @@ export interface DeliverySettings {
 	webhookTimeoutSeconds: number;
 	/** Minutes an e-mailed link (password reset, sign-in link) works. */
 	authLinkMinutes: number;
+	/** The hour (UTC) the daily maintenance runs at. */
+	maintenanceHourUtc: number;
 }
 
 /** The values of a hub where no admin changed any. */
@@ -62,6 +64,7 @@ export const DEFAULT_DELIVERY_SETTINGS: DeliverySettings = {
 	emailExcerptLength: 300,
 	webhookTimeoutSeconds: 5,
 	authLinkMinutes: 30,
+	maintenanceHourUtc: 3,
 };
 
 /** One value's bounds, both included; `orForever` when `null` (keep forever) is allowed too. */
@@ -91,4 +94,64 @@ export const DELIVERY_BOUNDS: Record<keyof DeliverySettings, SettingBounds> = {
 	emailExcerptLength: { min: 0, max: 1000 },
 	webhookTimeoutSeconds: { min: 1, max: 30 },
 	authLinkMinutes: { min: 5, max: 1440 },
+	maintenanceHourUtc: { min: 0, max: 23 },
+};
+
+/** Settings → Privacy (spec §10.6, §11.2): how long each kind of data is kept; `null` keeps it forever. */
+export interface PrivacySettings {
+	/** Months a done report is kept, counted from done. */
+	doneReportsKeptMonths: number | null;
+	/** Days the screenshot of a done report is kept; `null`: as long as the report. */
+	screenshotsKeptDays: number | null;
+	/** Days the reporter's e-mail of a done report is kept. */
+	reporterEmailsKeptDays: number | null;
+	/** Days an accepted, cancelled or expired invitation is kept. */
+	closedInvitationsKeptDays: number | null;
+	/** Days an audit entry is kept. */
+	auditKeptDays: number | null;
+}
+
+/** The retention of a hub where no admin changed any. */
+export const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
+	doneReportsKeptMonths: null,
+	screenshotsKeptDays: null,
+	reporterEmailsKeptDays: 90,
+	closedInvitationsKeptDays: 30,
+	auditKeptDays: 365,
+};
+
+/** The bounds of each retention value (spec §10.6). */
+export const PRIVACY_BOUNDS: Record<keyof PrivacySettings, SettingBounds> = {
+	doneReportsKeptMonths: { min: 1, max: 120, orForever: true },
+	screenshotsKeptDays: { min: 1, max: 3650, orForever: true },
+	reporterEmailsKeptDays: { min: 1, max: 3650, orForever: true },
+	closedInvitationsKeptDays: { min: 1, max: 365, orForever: true },
+	auditKeptDays: { min: 30, max: 3650, orForever: true },
+};
+
+/** Settings → Backups (spec §10.6, §12): the daily backup and the copies kept; `null` keeps them all. */
+export interface BackupSettings {
+	/** Whether the daily maintenance writes a backup. */
+	enabled: boolean;
+	/** Daily backups kept, the newest. */
+	dailyKept: number | null;
+	/** Copies made before a migration kept, the newest. */
+	beforeMigrationKept: number | null;
+	/** Free disk space, in MB, under which Settings warns. */
+	lowDiskWarningMb: number;
+}
+
+/** The backups of a hub where no admin changed any. */
+export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
+	enabled: true,
+	dailyKept: 7,
+	beforeMigrationKept: 3,
+	lowDiskWarningMb: 1024,
+};
+
+/** The bounds of each backup number (spec §10.6). */
+export const BACKUP_BOUNDS: Record<Exclude<keyof BackupSettings, "enabled">, SettingBounds> = {
+	dailyKept: { min: 1, max: 90, orForever: true },
+	beforeMigrationKept: { min: 1, max: 20, orForever: true },
+	lowDiskWarningMb: { min: 100, max: 102_400 },
 };

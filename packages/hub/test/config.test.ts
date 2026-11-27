@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ConfigError, loadConfig } from "../src/server/config.js";
+import { tempDataDir } from "./helpers.js";
 
 const secret = randomBytes(32).toString("base64");
 const required = { FIXTHISPLZ_SECRET: secret, FIXTHISPLZ_URL: "https://bugs.example.com" };
@@ -28,6 +31,8 @@ describe("loadConfig", () => {
 			smtpFrom: "FixThisPlz <no-reply@bugs.example.com>",
 			trustProxy: false,
 			allowLocalWebhooks: false,
+			previousSecret: undefined,
+			forgetSealedData: false,
 		});
 	});
 
@@ -103,5 +108,70 @@ describe("loadConfig", () => {
 		const error = errorOf({ FIXTHISPLZ_URL: "nope", PORT: "0" });
 
 		expect(error.message.split("\n").filter((line) => line.startsWith("  - "))).toHaveLength(3);
+	});
+
+	it("reads the previous secret of a rotation and the forget mode", () => {
+		const previous = randomBytes(32).toString("base64");
+		const config = loadConfig({
+			...required,
+			FIXTHISPLZ_SECRET_PREVIOUS: previous,
+			FIXTHISPLZ_FORGET_SEALED_DATA: "true",
+		});
+
+		expect(config.previousSecret).toEqual(Buffer.from(previous, "base64"));
+		expect(config.forgetSealedData).toBe(true);
+	});
+
+	it.each([
+		["FIXTHISPLZ_SECRET_PREVIOUS", randomBytes(31).toString("base64")],
+		["FIXTHISPLZ_FORGET_SEALED_DATA", "maybe"],
+	])("refuses %s without echoing it", (name, value) => {
+		const error = errorOf({ ...required, [name]: value });
+
+		expect(error.message).toContain(name);
+		expect(error.message).not.toContain(value);
+	});
+
+	describe("FIXTHISPLZ_SECRET_FILE", () => {
+		function secretFile(content: string): string {
+			const file = join(tempDataDir(), "secret");
+			writeFileSync(file, content);
+			return file;
+		}
+
+		it("reads the secret from the file, surrounding white space ignored", () => {
+			const config = loadConfig({
+				FIXTHISPLZ_URL: required.FIXTHISPLZ_URL,
+				FIXTHISPLZ_SECRET_FILE: secretFile(`\n ${secret}\n`),
+			});
+
+			expect(config.secret).toEqual(Buffer.from(secret, "base64"));
+		});
+
+		it("refuses the file and the variable together", () => {
+			const error = errorOf({ ...required, FIXTHISPLZ_SECRET_FILE: secretFile(secret) });
+
+			expect(error.message).toContain("FIXTHISPLZ_SECRET_FILE");
+			expect(error.message).not.toContain(secret);
+		});
+
+		it("names the file variable, never the path's content, when it cannot be read", () => {
+			const folder = join(tempDataDir(), "a-folder");
+			mkdirSync(folder);
+			for (const path of [join(tempDataDir(), "missing"), folder]) {
+				const error = errorOf({ FIXTHISPLZ_URL: required.FIXTHISPLZ_URL, FIXTHISPLZ_SECRET_FILE: path });
+
+				expect(error.message).toContain("FIXTHISPLZ_SECRET_FILE cannot be read");
+				expect(error.message).not.toContain(path);
+			}
+		});
+
+		it("refuses a short secret in the file under the file's name, without echoing it", () => {
+			const short = randomBytes(31).toString("base64");
+			const error = errorOf({ FIXTHISPLZ_URL: required.FIXTHISPLZ_URL, FIXTHISPLZ_SECRET_FILE: secretFile(short) });
+
+			expect(error.message).toContain("FIXTHISPLZ_SECRET_FILE must decode to at least 32 bytes");
+			expect(error.message).not.toContain(short);
+		});
 	});
 });

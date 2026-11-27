@@ -1,15 +1,15 @@
-import { randomBytes } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorCodes } from "@fixthisplz/schema";
 import { asc, desc, eq, sql } from "drizzle-orm";
+import type { Sealer } from "../crypto.js";
 import type { HubDatabase } from "../db/database.js";
 import { priorities, reportActivity, reports } from "../db/schema/index.js";
 import { describeError, type Log } from "../log.js";
 import { queueReportCreated } from "../notify/events.js";
 import type { ReporterEmailCrypto } from "../reporter-email.js";
 import { topOfColumn } from "../reports.js";
-import { SCREENSHOTS_FOLDER, screenshotPath } from "../screenshots.js";
+import { SCREENSHOTS_FOLDER, sealedScreenshotPath, temporaryScreenshotPath } from "../screenshots.js";
 import type { Refusal } from "./messages.js";
 import type { Submission } from "./submission.js";
 
@@ -18,6 +18,8 @@ export interface StoreDeps {
 	db: HubDatabase;
 	dataDir: string;
 	reporterEmail: ReporterEmailCrypto;
+	/** Seals the screenshot before it reaches the disk (spec §11.1). */
+	screenshotSealer: Sealer;
 	log: Log;
 }
 
@@ -29,7 +31,7 @@ export type StoredReport = { id: number; number: string };
 
 /**
  * Stores a checked submission as a `new` report of the project (spec §5.1), with the project's default priority, at
- * the top of its board column. The screenshot is written under a
+ * the top of its board column. The screenshot is sealed and written under a
  * temporary name first, then takes the report's id once the row is committed, so no row ever names a missing file
  * and a failed insert leaves no file. The number, the row, its `created` activity and its `report.created` event are
  * written in one transaction.
@@ -55,15 +57,14 @@ export async function storeReport(
 
 	let temporary: string | undefined;
 	if (submission.screenshot) {
-		const folder = join(dataDir, SCREENSHOTS_FOLDER);
-		temporary = join(folder, `${randomBytes(16).toString("hex")}.tmp`);
+		temporary = temporaryScreenshotPath(dataDir);
 		try {
-			await mkdir(folder, { recursive: true });
+			await mkdir(join(dataDir, SCREENSHOTS_FOLDER), { recursive: true });
 		} catch (error) {
 			return failed(error, STORE_FAILED);
 		}
 		try {
-			await writeFile(temporary, submission.screenshot, { flag: "wx" });
+			await writeFile(temporary, deps.screenshotSealer.sealBytes(submission.screenshot), { flag: "wx" });
 		} catch (error) {
 			await rm(temporary, { force: true });
 			return failed(error, STORE_FAILED);
@@ -80,7 +81,7 @@ export async function storeReport(
 
 	if (temporary) {
 		try {
-			await rename(temporary, screenshotPath(dataDir, stored.id));
+			await rename(temporary, sealedScreenshotPath(dataDir, stored.id));
 		} catch (error) {
 			await rm(temporary, { force: true });
 			db.delete(reports).where(eq(reports.id, stored.id)).run();

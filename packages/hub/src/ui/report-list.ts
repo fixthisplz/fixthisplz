@@ -38,7 +38,7 @@ const MAX_KEY_LENGTH = 100;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** Local midnight of a `YYYY-MM-DD` day, `days` later; undefined when it is no such day (`2026-02-30`). */
-function localMidnight(day: string, days = 0): Date | undefined {
+export function localMidnight(day: string, days = 0): Date | undefined {
 	const [, year, month, date] = DAY.exec(day)?.map(Number) ?? [];
 	if (year === undefined || month === undefined || date === undefined) return undefined;
 	const midnight = localDay(year, month - 1, date);
@@ -55,7 +55,8 @@ function localDay(year: number, monthIndex: number, date: number): Date {
 
 const keyOrNull = (value: string | null) =>
 	value !== null && value !== "" && value.length <= MAX_KEY_LENGTH ? value : null;
-const dayOrNull = (value: string | null) => (value !== null && localMidnight(value) ? value : null);
+/** A `YYYY-MM-DD` day of an address, or null when it is no such day. */
+export const dayOrNull = (value: string | null) => (value !== null && localMidnight(value) ? value : null);
 
 /** The filters an address asks for; a value the list cannot use counts as not set. */
 export function parseListFilters(search: URLSearchParams): ListFilters {

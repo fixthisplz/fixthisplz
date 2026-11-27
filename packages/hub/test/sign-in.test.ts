@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ADMIN, call, signedIn, testApp } from "./helpers.js";
+import { listAudit } from "../src/server/audit.js";
+import { userIdByEmail } from "../src/server/auth/accounts.js";
+import { ADMIN, call, signedIn, signInAgain, testApp } from "./helpers.js";
 
 const signIn = (
 	app: ReturnType<typeof testApp>["app"],
@@ -106,18 +108,62 @@ describe("POST /api/v1/sign-in", () => {
 		expect(responses.filter((response) => response.status === 429)).toHaveLength(3);
 	});
 
-	it("logs every failure as JSON without the password or the address", async () => {
-		const { app, logs } = testApp();
+	it("logs every failure as JSON without the password, the typed e-mail or the address", async () => {
+		const { app, db, logs } = testApp();
 		await signedIn(app);
 		for (let i = 0; i < 6; i++) await signIn(app, "hunter2-not-the-password");
+		await call(app, "POST", "/api/v1/sign-in", {
+			body: { email: "nobody-here@example.com", password: "x" },
+			address: "198.51.100.7",
+		});
 
 		const failures = logs.filter((entry) => entry.message === "sign-in failed");
-		expect(failures).toHaveLength(6);
-		expect(failures[0]).toMatchObject({ level: "warn", email: ADMIN.email, reason: "invalid_credentials" });
-		expect(failures[5]).toMatchObject({ reason: "locked" });
+		expect(failures).toHaveLength(7);
+		const adminId = userIdByEmail(db, ADMIN.email);
+		expect(failures[0]).toEqual({
+			level: "warn",
+			message: "sign-in failed",
+			reason: "invalid_credentials",
+			userId: adminId,
+		});
+		expect(failures[5]).toMatchObject({ reason: "locked", userId: adminId });
+		expect(failures[6]).toEqual({ level: "warn", message: "sign-in failed", reason: "invalid_credentials" });
 		const written = JSON.stringify(logs);
 		expect(written).not.toContain("hunter2");
 		expect(written).not.toContain("203.0.113.1");
+		expect(written).not.toContain(ADMIN.email);
+		expect(written).not.toContain("nobody-here");
+	});
+
+	it("audits a sign-in, a failure and a lock against an existing account, never an unknown address", async () => {
+		const { app, db } = testApp();
+		await signedIn(app);
+		db.$client.exec("DELETE FROM audit_log");
+		await signInAgain(app);
+		for (let i = 0; i < 9; i++) await signIn(app, "hunter2-not-the-password");
+		await call(app, "POST", "/api/v1/sign-in", { body: { email: "nobody-here@example.com", password: "x" } });
+
+		const entries = listAudit(db, { group: "sign_in" }).entries;
+		expect(entries.map((entry) => entry.action).toReversed()).toEqual([
+			"sign_in",
+			...Array.from({ length: 5 }, () => "sign_in_failed"),
+			"locked",
+		]);
+		expect(entries.every((entry) => entry.actor?.name === ADMIN.name)).toBe(true);
+		expect(JSON.stringify(entries)).not.toContain("hunter2");
+		expect(JSON.stringify(entries)).not.toContain("@");
+	});
+
+	it("audits no lock against an account that is not locked itself", async () => {
+		const { app, db } = testApp();
+		await signedIn(app);
+		for (let i = 0; i < 5; i++) await signIn(app, "x", "198.51.100.9", `user${i}@example.com`);
+		db.$client.exec("DELETE FROM audit_log");
+
+		const refused = await signIn(app, "hunter2-not-the-password", "198.51.100.9");
+
+		expect(refused.status).toBe(429);
+		expect(listAudit(db, { group: "sign_in" }).entries).toEqual([]);
 	});
 
 	it("refuses a sign-in posted from another origin", async () => {

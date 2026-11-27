@@ -4,6 +4,7 @@ import { messages } from "./messages.js";
 import { Screen } from "./Screen.js";
 import { SectionsLayout } from "./SectionsLayout.js";
 import { useMe } from "./session.js";
+import { useNeedsAttention } from "./status-queries.js";
 
 // Spec §9: the hub-wide sections for admins, each one subject with one Save, then each person's own. Each project's
 // statuses and priorities are a topic of its own page.
@@ -13,13 +14,19 @@ const sections = [
 	{ to: "/settings/email", label: messages.settings.email.title, adminOnly: true },
 	{ to: "/settings/webhooks", label: messages.settings.webhooks.title, adminOnly: true },
 	{ to: "/settings/jobs", label: messages.settings.jobs.title, adminOnly: true },
+	{ to: "/settings/privacy", label: messages.privacySettings.title, adminOnly: true },
+	{ to: "/settings/audit", label: messages.audit.title, adminOnly: true },
+	{ to: "/settings/backups", label: messages.backupSettings.title, adminOnly: true },
 	{ to: "/settings/preferences", label: messages.preferences.title, adminOnly: false },
 ];
 
-/** The settings sections the signed-in user sees, in order. */
+/** The settings sections the signed-in user sees, in order; Backups with the warning dot while it applies. */
 function useSections() {
 	const isAdmin = useMe().user.role === "admin";
-	return sections.filter(({ adminOnly }) => isAdmin || !adminOnly);
+	const attention = useNeedsAttention();
+	return sections
+		.filter(({ adminOnly }) => isAdmin || !adminOnly)
+		.map((section) => ({ ...section, attention: attention && section.to === "/settings/backups" }));
 }
 
 /**

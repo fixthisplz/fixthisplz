@@ -5,11 +5,11 @@ import {
 	type GeneralSettings,
 	MAX_HUB_NAME_LENGTH,
 } from "../../shared/settings-values.js";
-import { Done } from "../Done.js";
 import { FormAlert } from "../FormAlert.js";
 import { messages } from "../messages.js";
 import { NumberSetting } from "../NumberSetting.js";
 import { SettingRow, settingDescription } from "../SettingRow.js";
+import { SettingsSave } from "../SettingsSave.js";
 import { AdminSettingsPane } from "../SettingsScreen.js";
 import { boundsText } from "../settings-form.js";
 import { useChangeGeneralSettings, useGeneralSettings } from "../settings-queries.js";
@@ -92,17 +92,12 @@ function GeneralSettingsForm({ stored }: { stored: GeneralSettings }) {
 					help={text.help[field]}
 					unit={text.fields[field].unit}
 					bounds={GENERAL_BOUNDS[field]}
-					fallback={DEFAULT_GENERAL_SETTINGS[field] ?? GENERAL_BOUNDS[field].min}
+					defaultValue={DEFAULT_GENERAL_SETTINGS[field]}
 					value={draft[field]}
 					onChange={(value) => setDraft({ ...draft, [field]: value })}
 				/>
 			))}
-			<div className="actions setting-save">
-				<button className="btn primary" type="submit" disabled={save.isPending}>
-					{save.isPending ? text.saving : text.save}
-				</button>
-				<Done message={save.isSuccess ? text.saved : null} />
-			</div>
+			<SettingsSave pending={save.isPending} saved={save.isSuccess} />
 		</form>
 	);
 }

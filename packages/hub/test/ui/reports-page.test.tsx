@@ -436,13 +436,16 @@ describe("ReportsPage open report", () => {
 			context: { url: "https://shop.example.com/cart", console: [], network: [] },
 			hasScreenshot: false,
 			reporterEmail: null,
-			reporterEmailUnreadable: false,
 			status: "seen",
 			priority: "normal",
 			assigneeId: null,
 			seenAt: null,
 			statusChangedAt: null,
 			doneAt: null,
+			screenshotRemovedAt: null,
+			reporterEmailRemovedAt: null,
+			anonymisedAt: null,
+			screenshotMissing: false,
 		};
 		const listed = vi.mocked(api.get).getMockImplementation();
 		vi.mocked(api.get).mockImplementation(async (path: string) => {

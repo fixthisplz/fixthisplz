@@ -60,19 +60,23 @@ export function rightsSummary(rights: Rights, role: Role): string {
 }
 
 /**
- * The two ways to add the widget to a site, its `endpoint` and `settingsUrl` (where it reads the masking setting)
- * filled in; `version` pins the CDN build.
+ * The three ways to add the widget to a site, its `endpoint` and `settingsUrl` (where it reads the masking setting)
+ * filled in: npm, a script tag loading the CDN build pinned at `version`, and a script tag loading the build this
+ * hub serves at `widgetUrl`.
  */
 export function widgetSnippets(
 	endpoint: string,
 	settingsUrl: string,
+	widgetUrl: string,
 	version: string,
-): { npm: string; script: string } {
+): { npm: string; script: string; hub: string } {
 	const init = `FixThisPlz.init({ endpoint: ${JSON.stringify(endpoint)}, settingsUrl: ${JSON.stringify(settingsUrl)} });`;
-	const cdn = `https://cdn.jsdelivr.net/npm/@fixthisplz/widget@${version}/dist/cdn/index.js`;
+	const scriptTag = (url: string) =>
+		`<script type="module">\n\timport { FixThisPlz } from ${JSON.stringify(url)};\n\t${init}\n</script>`;
 	return {
 		npm: `npm install @fixthisplz/widget\n\nimport { FixThisPlz } from "@fixthisplz/widget";\n\n${init}`,
-		script: `<script type="module">\n\timport { FixThisPlz } from ${JSON.stringify(cdn)};\n\t${init}\n</script>`,
+		script: scriptTag(`https://cdn.jsdelivr.net/npm/@fixthisplz/widget@${version}/dist/cdn/index.js`),
+		hub: scriptTag(widgetUrl),
 	};
 }
 

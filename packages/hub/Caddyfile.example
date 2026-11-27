@@ -1,0 +1,4 @@
+# Copy to Caddyfile (see compose.yaml) and replace the domain with the one in FIXTHISPLZ_URL.
+bugs.example.com {
+	reverse_proxy hub:3000
+}

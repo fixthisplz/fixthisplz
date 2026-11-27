@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { EmailSecurity, EmailStatus, MailServerInput } from "../../shared/settings.js";
 import type { Config } from "../config.js";
-import { type Sealer, sealer } from "../crypto.js";
+import { keyring, type Sealer, type Secrets } from "../crypto.js";
 import type { HubDatabase } from "../db/database.js";
 import { settings } from "../db/schema/index.js";
 
@@ -18,8 +18,8 @@ export interface StoredMailServer {
 const KEY = "email.server";
 
 /** The sealer of the stored mail server's password. */
-export function mailServerSealer(secret: Buffer): Sealer {
-	return sealer(secret, "smtp password");
+export function mailServerSealer(secrets: Secrets): Sealer {
+	return keyring(secrets, "smtp password");
 }
 
 /** The mail server an admin saved, if any. */
@@ -48,9 +48,14 @@ export function saveMailServer(
 		}
 	}
 	const stored: StoredMailServer = { ...server, passwordSealed };
+	writeMailServer(db, stored);
+	return stored;
+}
+
+/** Stores the mail server as given, its password already sealed (the reseal and the forget mode of `security.ts`). */
+export function writeMailServer(db: Pick<HubDatabase, "insert">, stored: StoredMailServer): void {
 	const value = sql`${JSON.stringify(stored)}`;
 	db.insert(settings).values({ key: KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
-	return stored;
 }
 
 function sameServer(a: Omit<StoredMailServer, "passwordSealed" | "from">, b: typeof a): boolean {

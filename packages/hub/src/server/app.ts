@@ -13,6 +13,7 @@ import { answerThrown, fail } from "./http/errors.js";
 import type { Later } from "./http/later.js";
 import { securityHeaders } from "./http/security-headers.js";
 import { readSession } from "./http/session.js";
+import { widgetRoutes } from "./http/widget.js";
 import { createReportLimits, type ReportLimits } from "./ingest/rate-limit.js";
 import { jobSealer } from "./jobs/queue.js";
 import type { JobHandlers, Poke } from "./jobs/worker.js";
@@ -21,27 +22,32 @@ import type { Mailers } from "./notify/mailer.js";
 import type { Resolve } from "./notify/webhook-url.js";
 import { type WebhookCrypto, webhookCrypto } from "./notify/webhooks.js";
 import { type ReporterEmailCrypto, reporterEmailCrypto } from "./reporter-email.js";
+import { auditRoutes } from "./routes/audit.js";
 import { authLinkRoutes } from "./routes/auth-links.js";
+import { backupRoutes } from "./routes/backups.js";
 import { healthRoutes } from "./routes/health.js";
 import { invitationRoutes } from "./routes/invitations.js";
 import { jobRoutes } from "./routes/jobs.js";
 import { meRoutes } from "./routes/me.js";
 import { noteRoutes } from "./routes/notes.js";
 import { notificationRoutes } from "./routes/notifications.js";
+import { privacyRoutes } from "./routes/privacy.js";
 import { projectRoutes } from "./routes/projects.js";
 import { publicReportRoutes } from "./routes/public-reports.js";
 import { reportRoutes } from "./routes/reports.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { setupRoutes } from "./routes/setup.js";
 import { signInRoutes } from "./routes/sign-in.js";
+import { statusRoutes } from "./routes/status.js";
 import { trackerRoutes } from "./routes/tracker.js";
 import { userRoutes } from "./routes/users.js";
 import { webhookRoutes } from "./routes/webhooks.js";
+import { screenshotSealer } from "./screenshots.js";
 
 /** What the routes need, built once by `main.ts` (or by a test, on a temporary data folder). */
 export interface AppDeps {
 	db: HubDatabase;
-	/** The folder of the Drizzle Kit migrations, for the readiness check. */
+	/** The folder of the Drizzle Kit migrations, for the readiness check (counted once). */
 	migrationsFolder: string;
 	config: Config;
 	log: Log;
@@ -49,6 +55,8 @@ export interface AppDeps {
 	setupCode: string | undefined;
 	/** The dashboard's build (`dist/ui`); without it the hub serves the API only (tests, the Vite dev server). */
 	uiFolder: string | undefined;
+	/** The widget's CDN build (`dist/widget`), served at `/widget/`; without it the hub serves no widget (tests, development). */
+	widgetFolder: string | undefined;
 	/** The hub's mailer of the moment (`createMailers()`): while it has none, e-mail is off and none is queued (spec §10.1). */
 	mailers: Mailers;
 	/** The queue's worker, poked after a commit that queued jobs so they run at once rather than at its next poll. */
@@ -59,12 +67,19 @@ export interface AppDeps {
 	resolve: Resolve;
 	/** Work started once an answer is sent (`createLater()`), settled before the database closes. */
 	later: Later;
+	/** Set by `main.ts` as the hub begins to stop: `/health/ready` then answers 503. */
+	lifecycle: Lifecycle;
+}
+
+/** Where the hub process stands. */
+export interface Lifecycle {
+	stopping: boolean;
 }
 
 /**
  * `AppDeps` plus what `createApp()` builds from them once: the Better Auth instance, the lockout, the CSRF key, the
- * reporter e-mail crypto, the public endpoint's rate limits, the e-mailed links' limits, the sealer of job payloads and
- * the webhooks' sealers.
+ * reporter e-mail crypto, the public endpoint's rate limits, the e-mailed links' limits, the sealer of job payloads,
+ * the webhooks' sealers and the screenshots' sealer.
  */
 export interface RouteDeps extends AppDeps {
 	auth: HubAuth;
@@ -75,11 +90,12 @@ export interface RouteDeps extends AppDeps {
 	linkLimits: LinkLimits;
 	jobSealer: Sealer;
 	webhookCrypto: WebhookCrypto;
+	screenshotSealer: Sealer;
 }
 
 /** Every route of the hub, testable with `app.request()` without a network. */
 export function createApp(deps: AppDeps): OpenAPIHono<HubEnv> {
-	const sealer = jobSealer(deps.config.secret);
+	const sealer = jobSealer(deps.config);
 	const routeDeps: RouteDeps = {
 		...deps,
 		auth: createAuth(deps.db, deps.config, deps.log, (kind, email, token) =>
@@ -87,11 +103,12 @@ export function createApp(deps: AppDeps): OpenAPIHono<HubEnv> {
 		),
 		lockout: new SignInLockout(),
 		csrfKey: deriveKey(deps.config.secret, "csrf"),
-		reporterEmail: reporterEmailCrypto(deps.config.secret),
+		reporterEmail: reporterEmailCrypto(deps.config),
 		reportLimits: createReportLimits(),
 		linkLimits: createLinkLimits(),
 		jobSealer: sealer,
-		webhookCrypto: webhookCrypto(deps.config.secret),
+		webhookCrypto: webhookCrypto(deps.config),
+		screenshotSealer: screenshotSealer(deps.config),
 	};
 	const app = new OpenAPIHono<HubEnv>({
 		// Lists what is wrong without echoing the values, which may be passwords.
@@ -121,7 +138,12 @@ export function createApp(deps: AppDeps): OpenAPIHono<HubEnv> {
 	userRoutes(app, routeDeps);
 	settingsRoutes(app, routeDeps);
 	jobRoutes(app, routeDeps);
+	auditRoutes(app, routeDeps);
+	privacyRoutes(app, routeDeps);
+	backupRoutes(app, routeDeps);
+	statusRoutes(app, routeDeps);
 	app.doc31("/api/v1/openapi.json", { openapi: "3.1.0", info: { title: "FixThisPlz hub API", version: "1" } });
+	if (deps.widgetFolder) widgetRoutes(app, deps.widgetFolder);
 	if (deps.uiFolder) dashboardRoutes(app, deps.uiFolder);
 	app.notFound((c) => fail(c, hubErrors.notFound, "No such route."));
 	app.onError(answerThrown(deps.log));

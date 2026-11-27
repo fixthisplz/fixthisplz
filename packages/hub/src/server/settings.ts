@@ -1,10 +1,23 @@
 import { like, sql } from "drizzle-orm";
-import { type DeliverySettingsPatch, deliverySettingsSchema, type GeneralSettingsPatch } from "../shared/settings.js";
+import type { z } from "zod";
 import {
+	type BackupSettingsPatch,
+	backupSettingsSchema,
+	type DeliverySettingsPatch,
+	deliverySettingsSchema,
+	type GeneralSettingsPatch,
+	type PrivacySettingsPatch,
+	privacySettingsSchema,
+} from "../shared/settings.js";
+import {
+	type BackupSettings,
+	DEFAULT_BACKUP_SETTINGS,
 	DEFAULT_DELIVERY_SETTINGS,
 	DEFAULT_GENERAL_SETTINGS,
+	DEFAULT_PRIVACY_SETTINGS,
 	type DeliverySettings,
 	type GeneralSettings,
+	type PrivacySettings,
 } from "../shared/settings-values.js";
 import type { HubDatabase } from "./db/database.js";
 import { settings } from "./db/schema/index.js";
@@ -54,17 +67,54 @@ export function readDeliverySettings(db: HubDatabase): DeliverySettings {
 }
 
 /**
- * Merges the change into the current values and stores it when the whole stays valid; otherwise writes nothing and
- * answers what is wrong, naming the field.
+ * Merges the change into a section's current values and stores it when the whole stays valid against `schema`;
+ * otherwise writes nothing and answers what is wrong, naming the field.
  */
+export function changeSection<T extends object>(
+	db: HubDatabase,
+	section: string,
+	schema: z.ZodType<T>,
+	current: T,
+	patch: Partial<T>,
+): T | { invalid: string } {
+	const checked = schema.safeParse({ ...current, ...patch });
+	if (!checked.success) {
+		return { invalid: checked.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") };
+	}
+	writeSection(db, section, patch);
+	return checked.data;
+}
+
+/** Stores a change of the delivery values when the whole stays valid (one retry delay fewer than the attempts). */
 export function changeDeliverySettings(
 	db: HubDatabase,
 	patch: DeliverySettingsPatch,
 ): DeliverySettings | { invalid: string } {
-	const checked = deliverySettingsSchema.safeParse({ ...readDeliverySettings(db), ...patch });
-	if (!checked.success) {
-		return { invalid: checked.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") };
-	}
-	writeSection(db, "delivery", patch);
-	return checked.data;
+	return changeSection(db, "delivery", deliverySettingsSchema, readDeliverySettings(db), patch);
+}
+
+/** Settings → Privacy (spec §10.6), each value stored or default. */
+export function readPrivacySettings(db: HubDatabase): PrivacySettings {
+	return readSection(db, "privacy", DEFAULT_PRIVACY_SETTINGS);
+}
+
+/** Stores a change of the retention values, each within its bounds. */
+export function changePrivacySettings(
+	db: HubDatabase,
+	patch: PrivacySettingsPatch,
+): PrivacySettings | { invalid: string } {
+	return changeSection(db, "privacy", privacySettingsSchema, readPrivacySettings(db), patch);
+}
+
+/** Settings → Backups (spec §10.6), each value stored or default. */
+export function readBackupSettings(db: HubDatabase): BackupSettings {
+	return readSection(db, "backup", DEFAULT_BACKUP_SETTINGS);
+}
+
+/** Stores a change of the backup values, each within its bounds. */
+export function changeBackupSettings(
+	db: HubDatabase,
+	patch: BackupSettingsPatch,
+): BackupSettings | { invalid: string } {
+	return changeSection(db, "backup", backupSettingsSchema, readBackupSettings(db), patch);
 }

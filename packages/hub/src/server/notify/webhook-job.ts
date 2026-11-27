@@ -7,7 +7,7 @@ import type { DeliveryRow } from "./deliveries.js";
 import { signBody, webhookBody } from "./webhook-payload.js";
 import { type PostOutcome, postWebhook } from "./webhook-send.js";
 import { checkWebhookUrl, pinnedLookup, type Resolve, type UrlRefusal } from "./webhook-url.js";
-import type { WebhookCrypto, WebhookRow } from "./webhooks.js";
+import { LOST_URL, type WebhookCrypto, type WebhookRow } from "./webhooks.js";
 
 /** What sending a webhook needs: the database, `FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS`, the sealers and the resolver. */
 export interface WebhookJobDeps {
@@ -18,10 +18,11 @@ export interface WebhookJobDeps {
 }
 
 // A URL refused when it is sent: a private address is for good, a name that does not resolve may come back.
-const REFUSED: Record<UrlRefusal, { error: string; permanent: boolean }> = {
+const REFUSED: Record<UrlRefusal | "lost", { error: string; permanent: boolean }> = {
 	private: { error: "Address not public", permanent: true },
 	scheme: { error: "URL no longer allowed", permanent: true },
 	unresolvable: { error: "Host not resolvable", permanent: false },
+	lost: { error: "URL lost: enter it again", permanent: true },
 };
 
 /**
@@ -37,7 +38,10 @@ export async function attemptDelivery(
 	{ now, attempts, timeoutMs, last = false }: { now: Date; attempts: number; timeoutMs: number; last?: boolean },
 ): Promise<PostOutcome> {
 	const allowLocal = config.allowLocalWebhooks;
-	const checked = await checkWebhookUrl(crypto.url.open(webhook.urlEnc), { resolve, allowLocal });
+	const checked =
+		webhook.urlEnc === LOST_URL
+			? { reason: "lost" as const }
+			: await checkWebhookUrl(crypto.url.open(webhook.urlEnc), { resolve, allowLocal });
 	let outcome: PostOutcome;
 	if ("reason" in checked) {
 		outcome = { ok: false, status: null, ms: null, excerpt: null, ...REFUSED[checked.reason] };

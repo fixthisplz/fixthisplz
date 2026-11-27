@@ -13,7 +13,11 @@ describe("jobSummaryText", () => {
 		[{ kind: "webhook", format: null, project: null, event: null }, "Webhook · deleted webhook"],
 		[{ kind: "event", type: "report.created", project: "Shop" }, "Event · report.created · Shop"],
 		[{ kind: "event", type: "note.mentioned", project: null }, "Event · note.mentioned · deleted project"],
-		[{ kind: "maintenance" }, "Maintenance"],
+		[{ kind: "maintenance", task: "maintenance" }, "Maintenance"],
+		[{ kind: "maintenance", task: "reseal" }, "Maintenance · Secret rotation"],
+		[{ kind: "maintenance", task: "sealScreenshots" }, "Maintenance · Screenshot sealing"],
+		[{ kind: "maintenance", task: "retention" }, "Maintenance · Retention"],
+		[{ kind: "maintenance", task: "backup" }, "Maintenance · Backup"],
 	] as const)("writes %j as %s", (summary, expected) => {
 		expect(jobSummaryText(summary)).toBe(expected);
 	});
@@ -33,13 +37,14 @@ describe("parseJobFilters and jobsSearch", () => {
 });
 
 describe("canRetry and canCancel", () => {
-	it("retries dead and scheduled jobs, cancels pending ones", () => {
+	it("retries dead and scheduled jobs, cancels pending and scheduled ones", () => {
 		expect(["pending", "running", "retrying", "dead"].filter((state) => canRetry(state as never))).toEqual([
 			"retrying",
 			"dead",
 		]);
 		expect(["pending", "running", "retrying", "dead"].filter((state) => canCancel(state as never))).toEqual([
 			"pending",
+			"retrying",
 		]);
 	});
 });

@@ -5,11 +5,15 @@
 	"description": "FixThisPlz hub: the self-hosted server that receives reports and the dashboard to triage and fix them.",
 	"license": "MIT",
 	"type": "module",
+	"files": [
+		"dist",
+		"migrations"
+	],
 	"engines": {
 		"node": ">=24"
 	},
 	"scripts": {
-		"build": "tsup && vite build",
+		"build": "tsup && vite build && node -e \"fs.rmSync('dist/widget',{recursive:true,force:true});fs.cpSync('../widget/dist/cdn','dist/widget',{recursive:true})\"",
 		"typecheck": "tsc",
 		"test": "vitest run",
 		"e2e": "playwright test",
@@ -31,6 +35,7 @@
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
+		"@fixthisplz/widget": "workspace:^",
 		"@fontsource-variable/bricolage-grotesque": "5.3.0",
 		"@fontsource-variable/inter": "5.3.0",
 		"@internationalized/date": "3.12.4",

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { sealer } from "../src/server/crypto.js";
+import { keyring } from "../src/server/crypto.js";
 import { settings } from "../src/server/db/schema/index.js";
 import {
 	mailServerSealer,
@@ -23,7 +23,7 @@ const SERVER = {
 function store() {
 	const { db } = testDatabase();
 	const secret = randomBytes(32);
-	return { db, secret, seal: mailServerSealer(secret) };
+	return { db, secret, seal: mailServerSealer({ secret }) };
 }
 
 describe("the stored mail server", () => {
@@ -37,7 +37,7 @@ describe("the stored mail server", () => {
 		expect(stored?.from).toBe(SERVER.from);
 		expect(JSON.stringify(db.select().from(settings).all())).not.toContain(SERVER.password);
 		expect(seal.open(stored?.passwordSealed ?? "")).toBe(SERVER.password);
-		expect(() => sealer(secret, "job payload").open(stored?.passwordSealed ?? "")).toThrow();
+		expect(() => keyring({ secret }, "job payload").open(stored?.passwordSealed ?? "")).toThrow();
 	});
 
 	it("keeps the stored password when none is sent and only the sender changes, and removes it on null", () => {

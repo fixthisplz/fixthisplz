@@ -54,6 +54,18 @@ export const queryKeys = {
 	generalSettings: ["settings", "general"],
 	/** `GET /settings/delivery`, the queue, e-mail and webhook values (admin). */
 	deliverySettings: ["settings", "delivery"],
+	/** `GET /settings/privacy`, the retention values (admin). */
+	privacySettings: ["settings", "privacy"],
+	/** `GET /privacy/retention/preview`, what the next retention run removes (admin). */
+	retentionPreview: ["privacy", "retention"],
+	/** `GET /settings/backups`, the daily backup and the copies kept (admin). */
+	backupSettings: ["settings", "backups"],
+	/** `GET /backups`, the backup files and where they stand (admin). */
+	backups: ["backups"],
+	/** `GET /status`, the soft signals behind the warning dot (admin). */
+	status: ["status"],
+	/** `GET /audit` with Settings → Audit's filters (admin); every filter under the prefix `["audit"]`. */
+	audit: (filters: object = {}) => ["audit", filters] as const,
 	/** `GET /settings/email`, e-mail delivery and its mail server (admin). */
 	emailStatus: ["settings", "email"],
 	/** `GET /jobs` with the Jobs view's filters (admin); every filter under the prefix `["jobs"]`. */

@@ -1,16 +1,14 @@
-import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { reports, user } from "../src/server/db/schema/index.js";
 import { createProject } from "../src/server/projects.js";
-import { reporterEmailCrypto } from "../src/server/reporter-email.js";
-import { screenshotPath } from "../src/server/screenshots.js";
+import { legacyScreenshotPath, screenshotSealer, sealedScreenshotPath } from "../src/server/screenshots.js";
 import type { Rights } from "../src/shared/access.js";
 import { reportSummarySchema } from "../src/shared/reports.js";
 import { ADMIN, call, memberSignedIn, signedIn, type TestSession, testApp } from "./helpers.js";
-import { addReport, CONTEXT } from "./report-fixtures.js";
+import { addReport, CONTEXT, jpeg } from "./report-fixtures.js";
 
 type Hub = ReturnType<typeof testApp>;
 
@@ -368,15 +366,41 @@ describe("GET /api/v1/reports/{id}", () => {
 			context: CONTEXT,
 			hasScreenshot: true,
 			reporterEmail: EMAIL,
-			reporterEmailUnreadable: false,
 			status: "new",
 			priority: "normal",
 			assigneeId: null,
 			seenAt: null,
 			statusChangedAt: null,
 			doneAt: null,
+			screenshotRemovedAt: null,
+			reporterEmailRemovedAt: null,
+			anonymisedAt: null,
+			screenshotMissing: false,
 		});
 		expect(statusOf(hub, inA)).toBe("new");
+	});
+
+	it("tells what retention removed, and a screenshot whose file is gone", async () => {
+		const { hub, admin, member, inA, inB } = await hubWith(only("reports", "read"));
+		const removedAt = new Date("2026-11-20T03:00:00.000Z");
+		hub.db
+			.update(reports)
+			.set({ reporterEmailEnc: null, reporterEmailHash: null, reporterEmailRemovedAt: removedAt })
+			.where(eq(reports.id, inA))
+			.run();
+		rmSync(sealedScreenshotPath(hub.config.dataDir, inA));
+		hub.db.update(reports).set({ screenshotRemovedAt: removedAt }).where(eq(reports.id, inB)).run();
+
+		expect((await json(await get(hub, `/api/v1/reports/${inA}`, member))).body).toMatchObject({
+			reporterEmail: null,
+			reporterEmailRemovedAt: removedAt.toISOString(),
+			hasScreenshot: true,
+			screenshotMissing: true,
+		});
+		expect((await json(await get(hub, `/api/v1/reports/${inB}`, admin))).body).toMatchObject({
+			screenshotRemovedAt: removedAt.toISOString(),
+			screenshotMissing: false,
+		});
 	});
 
 	it("answers 404 for a report the caller cannot read, as for one that does not exist", async () => {
@@ -393,31 +417,7 @@ describe("GET /api/v1/reports/{id}", () => {
 
 		expect((await json(await get(hub, `/api/v1/reports/${inB}`, admin))).body).toMatchObject({
 			reporterEmail: null,
-			reporterEmailUnreadable: false,
 		});
-	});
-
-	it("still opens and changes a report whose e-mail another secret encrypted, marking the e-mail unreadable", async () => {
-		const { hub, admin, inA } = await hubWith(only("reports", "read"));
-		const otherSecret = reporterEmailCrypto(randomBytes(32));
-		hub.db
-			.update(reports)
-			.set({ reporterEmailEnc: otherSecret.encrypt(EMAIL) })
-			.where(eq(reports.id, inA))
-			.run();
-		const unreadable = { reporterEmail: null, reporterEmailUnreadable: true };
-
-		expect(await json(await get(hub, `/api/v1/reports/${inA}`, admin))).toMatchObject({
-			status: 200,
-			body: unreadable,
-		});
-		expect(await json(await call(hub.app, "POST", `/api/v1/reports/${inA}/seen`, { session: admin }))).toMatchObject({
-			status: 200,
-			body: unreadable,
-		});
-		expect(
-			await json(await call(hub.app, "PATCH", `/api/v1/reports/${inA}`, { session: admin, body: { status: "fixed" } })),
-		).toMatchObject({ status: 200, body: { ...unreadable, status: "fixed" } });
 	});
 });
 
@@ -579,7 +579,20 @@ describe("GET /api/v1/reports/{id}/screenshot.jpg", () => {
 		expect(response.headers.get("content-type")).toBe("image/jpeg");
 		expect(response.headers.get("cache-control")).toBe("private, no-store");
 		expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-		expect(Buffer.from(await response.arrayBuffer())).toEqual(readFileSync(screenshotPath(hub.config.dataDir, inA)));
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(jpeg(640, 480));
+	});
+
+	it("serves a screenshot stored in clear before step 6 as well", async () => {
+		const { hub, member, inA } = await hubWith(only("reports", "read"));
+		const sealed = sealedScreenshotPath(hub.config.dataDir, inA);
+		const legacy = legacyScreenshotPath(hub.config.dataDir, inA);
+		writeFileSync(legacy, screenshotSealer(hub.config).openBytes(readFileSync(sealed)));
+		rmSync(sealed);
+
+		const response = await get(hub, `/api/v1/reports/${inA}/screenshot.jpg`, member);
+
+		expect(response.status).toBe(200);
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(jpeg(640, 480));
 	});
 
 	it("answers 404 without a screenshot or without the right to read the reports", async () => {

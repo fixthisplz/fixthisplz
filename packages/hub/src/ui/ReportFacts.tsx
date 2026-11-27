@@ -8,26 +8,51 @@ const text = messages.report;
 /**
  * Where a report happened, from its context: page (a link only for http and https, never opened with the hub as
  * referrer), page title, element, browser, viewport, language and time zone, widget version, then the site's
- * metadata. Every value is reporter-supplied text, rendered as text.
+ * metadata. An anonymised report keeps only its page's origin and the widget version: its banner says the rest was
+ * removed. Every value is reporter-supplied text, rendered as text.
  */
-export function ReportFacts({ context, pageUrl }: { context: ReportContext; pageUrl: string }) {
+export function ReportFacts({
+	context,
+	pageUrl,
+	anonymised = false,
+}: {
+	context: ReportContext;
+	pageUrl: string;
+	anonymised?: boolean;
+}) {
 	const href = pageHref(pageUrl);
 	const metadata = Object.entries(context.metadata ?? {});
+	const widget = (
+		<div>
+			<dt>{text.facts.widget}</dt>
+			<dd>{context.widget_version}</dd>
+		</div>
+	);
+	const page = (
+		<div>
+			<dt>{text.facts.page}</dt>
+			<dd>
+				{href ? (
+					<a href={href} target="_blank" rel="noopener noreferrer">
+						{pageUrl}
+					</a>
+				) : (
+					<span className="mono">{pageUrl}</span>
+				)}
+			</dd>
+		</div>
+	);
+	if (anonymised)
+		return (
+			<dl className="facts">
+				{page}
+				{widget}
+			</dl>
+		);
 	return (
 		<>
 			<dl className="facts">
-				<div>
-					<dt>{text.facts.page}</dt>
-					<dd>
-						{href ? (
-							<a href={href} target="_blank" rel="noopener noreferrer">
-								{pageUrl}
-							</a>
-						) : (
-							<span className="mono">{pageUrl}</span>
-						)}
-					</dd>
-				</div>
+				{page}
 				{context.title ? (
 					<div>
 						<dt>{text.facts.pageTitle}</dt>
@@ -58,10 +83,7 @@ export function ReportFacts({ context, pageUrl }: { context: ReportContext; page
 					<dt>{text.facts.locale}</dt>
 					<dd>{[context.locale, context.timezone].filter(Boolean).join(", ")}</dd>
 				</div>
-				<div>
-					<dt>{text.facts.widget}</dt>
-					<dd>{context.widget_version}</dd>
-				</div>
+				{widget}
 			</dl>
 			{metadata.length > 0 ? (
 				<section className="report-section" aria-labelledby="report-metadata">

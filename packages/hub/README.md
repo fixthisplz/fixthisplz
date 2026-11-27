@@ -2,7 +2,25 @@
 
 The [FixThisPlz](https://github.com/fixthisplz/fixthisplz) hub: the self-hosted server that receives the widget's reports, and the dashboard to triage and fix them. One Node process serves the HTTP API and the dashboard, with its data in one SQLite file.
 
-> **In progress (V1), not published.** What exists today: configuration, database and migrations, the first-run setup, signing in and out, the profile (name, password, sessions, notifications), projects with their allowed origins, public keys, per-project rights and widget settings, the team (invitations, roles and access, removing people), the public endpoint that receives the widget's reports, the tracker (inbox, reports list, board, report page with status, priority, assignee, notes with mentions and history, bulk actions, search, CSV export, each project's statuses and priorities), the notifications (a job queue, the bell in the dashboard, e-mails to the team, per-project webhooks with their delivery log), the settings (Team, General, E-mail, Webhooks and Jobs for admins, Preferences for everyone), the health checks and the OpenAPI document. Privacy and operations (retention, reporter export and erasure, audit, backups, Docker image) come next; the design is in [`docs/specs/2026-11-24-v1-hub-design.md`](../../docs/specs/2026-11-24-v1-hub-design.md).
+> **In progress (V1), not published.** What exists today: configuration, database and migrations, the first-run setup, signing in and out, the profile (name, password, sessions, notifications), projects with their allowed origins, public keys, per-project rights and widget settings, the team (invitations, roles and access, removing people), the public endpoint that receives the widget's reports, the tracker (inbox, reports list, board, report page with status, priority, assignee, notes with mentions and history, bulk actions, search, CSV export, each project's statuses and priorities), the notifications (a job queue, the bell in the dashboard, e-mails to the team, per-project webhooks with their delivery log), the settings (Team, General, E-mail, Webhooks, Jobs, Privacy, Audit and Backups for admins, Preferences for everyone), the audit of sensitive actions, encryption at rest, retention, reporter export and erasure, backups, the health checks and `/status`, the widget served from the hub, the OpenAPI document, and a Docker image (built and checked in CI, not published yet). The design is in [`docs/specs/2026-11-24-v1-hub-design.md`](../../docs/specs/2026-11-24-v1-hub-design.md).
+
+## Run it with Docker
+
+The image is built from the repository root (the workspace is its context) and is not published yet:
+
+```sh
+docker build -f packages/hub/Dockerfile -t fixthisplz-hub .
+docker run -d --name fixthisplz --stop-timeout 30 -p 3000:3000 -v fixthisplz:/data \
+  -e FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" -e FIXTHISPLZ_URL=http://localhost:3000 \
+  fixthisplz-hub
+docker logs fixthisplz     # the setup code (see First run)
+```
+
+Keep the secret: the hub refuses to start with another one (see [Encryption at rest](#encryption-at-rest)); with Docker or Compose secrets, give `FIXTHISPLZ_SECRET_FILE` instead. The image holds the hub's production files only (`pnpm deploy`, then `scripts/prune-deploy.mjs` drops the optional peers pnpm links from the workspace) and runs Node 24 on Alpine as the unprivileged `node` user under `dumb-init`, keeps everything it writes in the `/data` volume (so it also runs with `--read-only`), listens on 3000 and checks itself with `HEALTHCHECK` on `/health/ready`. `docker stop` sends `SIGTERM`: the hub stops taking requests, lets the jobs in flight finish (up to 10 seconds), then closes the database; `--stop-timeout 30` leaves it the time to do so. The CI builds the image and runs [`scripts/docker-smoke.sh`](../../scripts/docker-smoke.sh) on it: ready on an empty read-only volume, setup code logged, widget served, not root, a clean stop within the grace, and the size under its budget.
+
+### Compose and Caddy
+
+[`compose.yaml`](compose.yaml) runs the hub behind [Caddy](https://caddyserver.com), which gets and renews the HTTPS certificate: point your domain at the server, write `.env` beside it with `FIXTHISPLZ_SECRET` and `FIXTHISPLZ_URL=https://<your domain>`, copy [`Caddyfile.example`](Caddyfile.example) to `Caddyfile` with your domain, then `docker compose up -d` in `packages/hub` and read the setup code with `docker compose logs hub`. The hub is then reached through Caddy only, with `FIXTHISPLZ_TRUST_PROXY=true` so the rate limits see the visitors' addresses, and `stop_grace_period: 30s`.
 
 ## Configuration
 
@@ -10,7 +28,10 @@ The hub reads its settings from environment variables once at start-up and refus
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FIXTHISPLZ_SECRET` | none, required | At least 32 random bytes in base64 (`openssl rand -base64 32`). The session and CSRF keys, and the keys that encrypt and hash reporter e-mails, are derived from it; changing it signs everyone out and makes the stored e-mails unreadable: their reports still open, saying an e-mail was left but can no longer be read |
+| `FIXTHISPLZ_SECRET` | none, required | At least 32 random bytes in base64 (`openssl rand -base64 32`). The session and CSRF keys, and the keys of everything stored sealed (see [Encryption at rest](#encryption-at-rest)), are derived from it. The hub refuses to start with a secret that does not open what it sealed |
+| `FIXTHISPLZ_SECRET_FILE` | none | A file holding the secret, for Docker and Compose secrets; give it or `FIXTHISPLZ_SECRET`, not both. Surrounding white space is ignored |
+| `FIXTHISPLZ_SECRET_PREVIOUS` | none | The secret being replaced, during a [rotation](#changing-the-secret) |
+| `FIXTHISPLZ_FORGET_SEALED_DATA` | `false` | Only [when the secret is lost](#if-the-secret-is-lost): start once with a new secret and forget what the old one sealed. A warning is logged while it is on |
 | `FIXTHISPLZ_URL` | none, required | Public base URL of the hub, as the browser sees it (`https://bugs.example.com`). Writes from a browser must come from this origin |
 | `FIXTHISPLZ_DATA_DIR` | `/data` | Folder of `fixthisplz.db`, its `backups/` and the reports' `screenshots/` |
 | `PORT` | `3000` | Listening port |
@@ -53,11 +74,15 @@ A **project** is one site or app: a name, a colour from a small palette, a publi
 
 1. **Create a project** (admins): Projects → New project, with a name and a colour. One project per site or app.
 2. **Add the site's address** in the project's *Allowed addresses* topic, as the browser shows it: `https://www.example.com`, with the port when there is one (`http://localhost:5173`). Until one is added, the widget's reports are refused. Add each address the site is served from (production, staging, local).
-3. **Copy the snippet** from the project's *Widget* topic, with npm or with a `<script type="module">` that loads the widget from jsDelivr at a pinned version. Both call `FixThisPlz.init({ endpoint, settingsUrl })` with both filled in.
+3. **Copy the snippet** from the project's *Widget* topic: with npm, with a `<script type="module">` that loads the widget from jsDelivr at a pinned version, or with one that loads it from the hub itself (see [The widget from the hub](#the-widget-from-the-hub)). All three call `FixThisPlz.init({ endpoint, settingsUrl })` with both filled in.
 4. The **endpoint** is `<FIXTHISPLZ_URL>/api/v1/projects/<public key>/reports`, and the **settings URL** `<FIXTHISPLZ_URL>/api/v1/projects/<public key>/widget-settings`, where the widget reads the project's masking setting. The Widget topic shows the public key (`pk_…`), which can be copied or replaced there (see the public keys above).
 5. **Sensitive data**, in the Widget topic: *Mask sensitive data* is on by default, with a suggested list of URL parameter names (`token`, `key`, `secret`, `password`, `session`, `auth`, `code`, `email`). In every URL a report carries (the page, network requests, links…), the value of a query parameter whose name **contains** a listed name becomes `…` (`token` also masks `access_token`, `key` masks `api_key`; it also catches `keyword`: remove a name to keep such values readable); the other values stay readable, so `?mode=hub` shows as is; a readable value that carries its own query (`?next=/reset?token=…`, `redirect_uri=`, `state=`) has its listed values masked too. E-mail addresses, `Bearer` tokens, JWTs and long tokens in texts are masked too. Add or remove names (at most 50, each 1 to 64 characters without spaces or `& = # ?`), or restore the suggested list. Unchecked, **nothing** is masked, by the widget or by the hub. A change reaches the sites within about a minute, without redeploying them: the widget reads the setting each time a report starts (the answer is cached a minute), and the hub applies it again to every report it receives. A site served from the hub's own origin (the hub behind the same domain) reads it too, once that origin is among the project's allowed addresses: the browser sends no `Origin` on that request, so the hub relies on `Sec-Fetch-Site: same-origin`.
 
 Reports then land in the inbox. The example page in [`examples/basic`](../../examples/basic) can send to a hub project: see its README's *Hub mode*.
+
+### The widget from the hub
+
+The hub serves the widget's CDN build, the version it was built with, so a site needs no outside CDN: `<FIXTHISPLZ_URL>/widget.js` redirects to `/widget/index.js`, which imports its chunks from beside it. Any site may load these files (`Access-Control-Allow-Origin: *`, `Cross-Origin-Resource-Policy: cross-origin`, no cookie read); `index.js` and the redirect are revalidated each time, so a hub update reaches the sites at once, and the chunks, named by their content, are cached for good. A site with a Content-Security-Policy needs the hub's origin in `script-src` (for the widget) and in `connect-src` (for the reports and the settings).
 
 ## The public endpoint
 
@@ -98,11 +123,54 @@ CORS (the `POST` and its `OPTIONS` preflight) is granted to the project's allowe
 ## Privacy
 
 - **Masking**: the hub applies the project's masking setting again to every report it receives, before storing it (the page URL and the context: page facts, element, console and network entries), so a request made by hand cannot skip the widget's masking. What the widget already masked with the same setting comes through unchanged.
-- **Reporter e-mails** are stored only encrypted (AES-256-GCM, with a key derived from `FIXTHISPLZ_SECRET`), next to a keyed hash (HMAC-SHA-256 of the trimmed, lower-cased address, another derived key) to find a reporter's reports later without decrypting them. They are shown to the people who read the project's reports.
-- **Screenshots** are files in `<data dir>/screenshots/<id>.jpg`, never served as public files: `GET /api/v1/reports/{id}/screenshot.jpg` sends one only to a signed-in user with `reports: read` on its project, with `Cache-Control: private, no-store` and `nosniff`. Deleting a project removes its reports' screenshot files with it.
+- **Reporter e-mails** are stored only sealed (see below), next to a keyed hash (HMAC-SHA-256 of the trimmed, lower-cased address, another derived key) to find a reporter's reports later without decrypting them. They are shown to the people who read the project's reports.
+- **Screenshots** are sealed files in `<data dir>/screenshots/<id>.sealed`, never served as public files: `GET /api/v1/reports/{id}/screenshot.jpg` sends one only to a signed-in user with `reports: read` on its project, with `Cache-Control: private, no-store` and `nosniff`. Deleting a project removes its reports' screenshot files with it.
 - **Client addresses** are used for the rate limits in memory only: never written to the database, the disk or the log.
 - **Notifications** carry no reporter data: team e-mails call the reporter "a visitor", and webhooks send neither the reporter's e-mail, nor the screenshot, nor the context. Webhook URLs and signing secrets are stored encrypted, and a job keeps only non-secret fields once it is finished.
-- **The log** never holds e-mails, descriptions, contexts or addresses; a report that could not be stored is logged with its project, its error code and the error's cause, without the report's content.
+- **Deleted data does not linger**: the database is opened with `secure_delete` on (with FTS5's own `secure-delete` option on the search index), so deleted text is overwritten rather than left in free pages, and the WAL is checkpointed after a retention run or an erasure.
+- **Files**: the hub creates its files (the database, screenshots, backups, the erasure ledger) with umask `077`, readable by its own user only, in Docker or not.
+- **The log** never holds e-mails (not even the one typed at a failed sign-in, which names the account by its id when it exists), descriptions, contexts or addresses; a report that could not be stored is logged with its project, its error code and the error's cause, without the report's content.
+
+### Encryption at rest
+
+Sealed with AES-256-GCM, each with a key of its own derived from the secret (HKDF): reporter e-mails, the tokens of queued e-mails, the mail server's password, webhook URLs and signing secrets, and screenshots (a binary `FTP1` header, the IV, the ciphertext and its tag). Screenshots stored before this version (`<id>.jpg`) are sealed by a one-off job of the queue (*Maintenance · Screenshot sealing*); they are served meanwhile. Not sealed, so search and lists work: descriptions, page URLs, contexts and the team's e-mail addresses; put the data folder on an encrypted volume for those.
+
+The database keeps a **key check**, a constant sealed with the secret. At every start the hub opens it, and refuses to start when it does not open, with a message naming the three ways out below. A hub upgraded from an earlier version writes it at its first start, once a sealed value opens with the secret; values an earlier secret had sealed (a secret changed before this version) are then forgotten as the forget mode does, and the audit says so.
+
+#### Changing the secret
+
+1. Stop the hub. Put the current secret in `FIXTHISPLZ_SECRET_PREVIOUS` and a new one (`openssl rand -base64 32`) in `FIXTHISPLZ_SECRET`, then start it.
+2. Sealed values open with either secret; new ones are sealed with the new one. A job of the queue (*Maintenance · Secret rotation*) seals every stored value again with the new secret, 500 of each kind at a time, then audits "Rotated the secret" and logs `secret rotated, remove FIXTHISPLZ_SECRET_PREVIOUS`.
+3. Remove `FIXTHISPLZ_SECRET_PREVIOUS` and restart. Everyone signs in again: sessions end with the old secret.
+
+#### If the secret is lost
+
+Start once with a new `FIXTHISPLZ_SECRET` and `FIXTHISPLZ_FORGET_SEALED_DATA=true`. What the old secret sealed is forgotten: reporter e-mails and their hashes, sealed screenshots (the report says why they are gone), the mail server's password (enter it again in *Settings → E-mail*), queued e-mails with a token (dead, "Secret changed"), and webhook URLs: each webhook is disabled with a new signing secret and shows "URL lost: enter it again". The audit records it with the counts. Then remove the variable: while it is set the hub logs a warning (with a secret that matches, it changes nothing).
+
+### Retention
+
+The daily maintenance, at the maintenance hour, applies the retention values of *Settings → Privacy*; *Apply now* there runs it at once (*Maintenance · Retention* in the queue), and the page says what the next run would remove. Counted from the day a report is done (reports that are not done are never deleted):
+
+- **Done reports** (months): the report goes with its history, notes, mentions, notifications, search entry, screenshot file and the queue's copies of it (waiting e-mails and fan-outs whose event names it, webhook deliveries carrying it, their log included). A waiting event that names it among other reports goes whole.
+- **Screenshots of done reports** (days): the file goes; the report says "Screenshot removed (retention)".
+- **Reporter e-mails of done reports** (days, 90 by default): the e-mail and its hash go; the report says "E-mail removed (retention)".
+- **Closed invitations** (days after acceptance, cancellation or expiry): the row goes, with the address it held.
+- **Audit entries** (days).
+
+Every run also deletes expired sessions and sign-in links, temporary files older than an hour and screenshot files whose report is gone (after a restore). Rows go 500 at a time; a step that fails is logged and the others still run. The run is audited by System ("Applied the retention") with what it removed.
+
+### Reporter requests
+
+*Settings → Privacy → Reporter requests* (admins) answers a reporter who asks what the hub holds about them, or to erase it. The address is sent only in request bodies, never in an address, the log or the audit (which records the counts and the report ids).
+
+- **Find** lists the reports the address left, in every project (by its hash, whatever its case or spaces), and below them the reports whose description mentions it, to tick one by one.
+- **Export** downloads a ZIP: `reports.json` (per report the project, number, dates, description, page, status and its history; for the address's own reports also the context as stored, the e-mail, and `screenshots/<project id>-<number>.jpg`) and the screenshots. A ticked report by someone else keeps their e-mail, context and screenshot out. *Include team notes* adds the notes, their authors and mentions shown as "Team member"; the team's names and e-mails are never in it.
+- **Erase…** deletes the reports as the retention does, or anonymises them: the number, status, priority, assignee, history and notes stay; the e-mail, screenshot, description ("Erased at the reporter's request"), context (reduced to the minimal valid one) and page address (reduced to its origin) go, and the report shows a banner. Both modes remove the queue's copies. The number of reports is typed to confirm.
+- **The erasure ledger**, `<data dir>/erasures.jsonl`, keeps one line per erasure (its time, mode and report ids; no address), written to the disk before the answer. At every start the hub applies it again to reports created before each line, so restoring an older backup over the database does not bring erased data back: restore the database file only, never an older copy of this file.
+
+### Audit
+
+*Settings → Audit* (admins) lists who did what, newest first, 50 at a time: sign-ins (successful, failed or locked out, only for an existing account), password and session changes, the team's invitations, roles and access, projects (created, deleted, archived, key replaced, addresses, masking), webhooks (named by their URL hint), settings changes (each value from and to; the mail server's password only as "changed"), job retries and cancels, deleted reports and CSV exports, reporter searches, exports and erasures (counts and report ids, never the address) and retention runs. Each entry keeps the name of its author and of its project as they were, so it still reads once they are deleted ("former member"); the hub's own work is "System". It is filtered by kind, person, project and dates. An entry never holds a password, token, URL, secret, typed e-mail or description, and is never changed; only its retention (*Settings → Privacy*) removes it. Entries are written in the transaction of the change they record (`recordAudit()`), so a change that fails leaves none.
 
 ## The inbox and the reports list
 
@@ -202,7 +270,7 @@ Each webhook has its **delivery log**: every delivery, newest first, with its ev
 
 ### Adjustable values
 
-*Settings* (admins) holds every value the queue works with, by section: *E-mail* (e-mails per minute, description in e-mails, e-mailed links' lifetime), *Webhooks* (webhooks per project, description, timeout, delivery log) and *Jobs* (attempts, retry delays, jobs at the same time, finished jobs kept). Each value is a row with its bounds and default ("1-20 · default 6"); a change applies at once, without a restart, and the API refuses one outside its bounds (`400 hub_invalid_request`).
+*Settings* (admins) holds every value the queue works with, by section: *E-mail* (e-mails per minute, description in e-mails, e-mailed links' lifetime), *Webhooks* (webhooks per project, description, timeout, delivery log) and *Jobs* (attempts, retry delays, jobs at the same time, finished jobs kept, the maintenance hour); *Privacy* holds the retention values and *Backups* the daily backup's. Each value is a row with its bounds and default ("1-20 · default 6"); a change applies at once, without a restart, and the API refuses one outside its bounds (`400 hub_invalid_request`).
 
 | Value | Default | Bounds |
 |---|---|---|
@@ -218,19 +286,45 @@ Each webhook has its **delivery log**: every delivery, newest first, with its ev
 | Webhook timeout | 5 s | 1–30 s |
 | Deliveries kept per webhook | 100 | 10–1000, or all |
 | Delivery log kept | 30 days | 1–365 days, or forever |
+| Maintenance hour | 3 (03:00 UTC) | 0–23, UTC |
+| Done reports kept, counted from done | Forever | 1–120 months, or forever |
+| Screenshots of done reports kept | As long as the report | 1–3650 days, or as long as the report |
+| Reporter e-mails of done reports kept | 90 days | 1–3650 days, or forever |
+| Closed invitations kept (accepted, cancelled or expired) | 30 days | 1–365 days, or forever |
+| Audit entries kept | 365 days | 30–3650 days, or forever |
+| Daily backup | On | On or off |
+| Daily backups kept | 7 | 1–90, or all |
+| Before-migration copies kept | 3 | 1–20, or all |
+| Low disk space warning below | 1024 MB | 100–102400 MB |
 
-*Settings → Jobs* (admins) shows the queue as it is: a counter per state (pending, running, retry scheduled, dead) that filters the list, a filter by kind (e-mail, webhook, event, maintenance), each job with a summary that never holds an address, a URL, a token or a description ("E-mail · Assigned → Ada"), its attempts, last error and next attempt; *Retry now* on a dead job (a fresh count of attempts) or a retry scheduled (at once), *Cancel* on a pending one (dead, "Cancelled", still retryable); the daily maintenance apart, with its next run. Dead jobs keep their encrypted payload until they are deleted, so they can be sent again.
+*Settings → Jobs* (admins) shows the queue as it is: a counter per state (pending, running, retry scheduled, dead) that filters the list, a filter by kind (e-mail, webhook, event, maintenance), each job with a summary that never holds an address, a URL, a token or a description ("E-mail · Assigned → Ada"), its attempts, last error and next attempt; *Retry now* on a dead job (a fresh count of attempts) or a retry scheduled (at once), *Cancel* on a pending one or a retry scheduled (dead, "Cancelled", still retryable; never the daily maintenance); the daily maintenance apart, with its next run. Dead jobs keep their encrypted payload until they are deleted, so they can be sent again.
 
-Finished jobs and old deliveries are deleted each night at 03:00 UTC; waiting and retrying deliveries are never deleted. *Settings → General* holds the hub name (1 to 60 characters, "FixThisPlz" by default), shown at the top of the rail and used in e-mail subjects and webhook payloads; the public pages keep "FixThisPlz".
+Finished jobs and old deliveries are deleted by the daily maintenance, after the retention (above) and before the daily backup ([Backups and restore](#backups-and-restore)), at the maintenance hour (03:00 UTC by default); moving the hour moves the next run at once; waiting and retrying deliveries are never deleted. *Settings → General* holds the hub name (1 to 60 characters, "FixThisPlz" by default), shown at the top of the rail and used in e-mail subjects and webhook payloads; the public pages keep "FixThisPlz".
+
+## Backups and restore
+
+The daily maintenance ends with a backup of the database, `backups/fixthisplz-<date>.db` in the data folder: SQLite's online backup, page by page, so the public endpoint is not blocked, written to a temporary file, checked with `PRAGMA quick_check`, set to `0600`, then renamed. It is skipped, and recorded as failed ("Not enough disk space"), when the disk's free space is under twice the database's size. *Settings → Backups* (admins) shows the last result and when, the next run, the free disk space, and the files with *Download* and *Delete* (both audited); *Back up now* writes `fixthisplz-<date>-<time>-manual.db` at once (one backup at a time: `409 hub_backup_running` meanwhile). The newest daily backups and before-migration copies are kept by their counts (7 and 3 by default, see [Adjustable values](#adjustable-values)); manual backups are kept until an admin deletes them. Turning the daily backup off stops the daily files, not the pruning, nor the copies made before a migration.
+
+A backup holds the database only: screenshots are files named by their report, never changed, so copy the whole data folder (`fixthisplz.db`'s backups, `screenshots/` and `erasures.jsonl`) off the server regularly; a backup that stays on the same disk does not survive the disk.
+
+To **restore**: stop the hub, copy the backup over `fixthisplz.db` and remove `fixthisplz.db-wal` and `fixthisplz.db-shm`, start the hub with the same secret. The erasure ledger is applied again at start, so an erasure made after the backup still holds; a report whose screenshot file is gone says "Screenshot no longer available", and the next daily maintenance removes the screenshot files whose report the backup does not have. Keep `erasures.jsonl` as it is: never restore an older copy of it.
+
+A low disk space (under *Low disk space warning below*) or a failed last backup puts a warning dot on *Settings* in the rail and on *Backups*, for admins; there is no bell notification.
+
+## Health
+
+- `GET /health/live`: `200 {"status":"ok"}` while the process answers, never cached. For a container's liveness.
+- `GET /health/ready`: `200 {"status":"ok","checks":{…}}` when the database answers, every migration is applied, the data folder and `screenshots/` are writable and the hub is not stopping; else `503 {"status":"unavailable","checks":{…}}`, each check `ok` or `failed`, never a path, a version or a count. On `SIGTERM` the hub answers 503 at once, then stops. For a load balancer and the image's `HEALTHCHECK`.
+- `GET /api/v1/status` (admins): the soft signals, which never make the hub not ready, since a single instance has nowhere else to go: the version, the free disk space and whether it is under the warning, the dead jobs and how long the oldest due job has waited, the last backup's result and the next one, a secret rotation in progress.
 
 ## Development
 
 Requirements: Node 24 and pnpm, with `pnpm install` run at the repository root.
 
-The server is built with tsup, then run from `dist/server/main.js`; there is no watch mode for it yet. From `packages/hub`:
+The server is built with tsup, then run from `dist/server/main.js`; there is no watch mode for it yet. The build copies the widget's CDN build, so build the widget first (`pnpm --filter "@fixthisplz/hub..." build` at the root builds the hub with its workspace dependencies). From `packages/hub`:
 
 ```sh
-pnpm build          # tsup builds the server into dist/server, vite build the dashboard into dist/ui
+pnpm build          # tsup builds the server into dist/server, vite build the dashboard into dist/ui, then the widget's CDN build is copied into dist/widget
 FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" \
 FIXTHISPLZ_URL=http://localhost:5173 \
 FIXTHISPLZ_DATA_DIR=./data \
@@ -249,7 +343,7 @@ The dashboard's fonts, Bricolage Grotesque and Inter (SIL Open Font License), co
 
 After a change to the Drizzle schema in `src/server/db/schema/`, `pnpm db:generate` writes the migration into `migrations/`. The hub applies pending migrations at start-up, after copying the database file to `backups/before-migration-<time>.db`.
 
-The OpenAPI document of every route is served at `/api/v1/openapi.json`; the health checks are `GET /health/live` and `GET /health/ready`.
+The OpenAPI document of every route is served at `/api/v1/openapi.json`; the health checks are described in [Health](#health).
 
 ## Tests
 
@@ -271,10 +365,10 @@ packages/hub/
 │   ├── index.ts             # names checked by check:catalogue; not importable (no exports field)
 │   ├── server/
 │   │   ├── main.ts          # reads the config, opens and migrates the database, logs the setup code, starts the worker, serves
-│   │   ├── folders.ts       # the migrations and dashboard folders, found from main
+│   │   ├── folders.ts       # the migrations, dashboard and widget folders, found from main
 │   │   ├── app.ts           # createApp(deps): every route, testable with app.request()
 │   │   ├── config.ts        # environment variables, validated with Zod
-│   │   ├── crypto.ts        # key derivation, constant-time comparison, sealers (AES-256-GCM)
+│   │   ├── crypto.ts        # key derivation, constant-time comparison, keyrings (AES-256-GCM, rotation)
 │   │   ├── log.ts           # structured JSON log
 │   │   ├── access.ts        # can(), the only place project rights are decided
 │   │   ├── projects.ts      # projects, origins and public keys
@@ -282,20 +376,30 @@ packages/hub/
 │   │   ├── reports.ts       # the tracker's rules: lists, status and priority changes, history
 │   │   ├── reporter-email.ts  # the reporter e-mail's encryption and keyed hash
 │   │   ├── settings.ts      # hub settings: defaults, bounds, read and write
+│   │   ├── audit.ts         # the audit: recordAudit() in the change's transaction, listAudit()
 │   │   ├── notification-prefs.ts  # who wants which notification, in the hub and by e-mail
-│   │   ├── screenshots.ts   # where screenshots are stored
+│   │   ├── screenshots.ts   # sealed screenshot files: write, read, remove
+│   │   ├── security.ts      # key check, refusal to start, the rotation's reseal, the forget mode
+│   │   ├── retention.ts     # the retention of Settings → Privacy and the daily clean-up
+│   │   ├── privacy.ts       # reporter requests: search, export, erasure, the erasure ledger
+│   │   ├── zip.ts           # a store-only ZIP writer, for the reporter's export
+│   │   ├── backups.ts       # the daily and manual backups, their pruning, list, download and delete
+│   │   ├── status.ts        # the soft signals of GET /status
 │   │   ├── ingest/          # protocol v1: body limit, field checks, rate limits, messages, storage
 │   │   ├── auth/            # Better Auth instance, first-run setup, sign-in lockout, invitations
 │   │   ├── db/              # database opening and migrations, Drizzle schema
 │   │   ├── jobs/            # the job queue, its worker, the daily maintenance
 │   │   ├── notify/          # events, fan-out, the bell's notifications, mailer and e-mails, webhooks and their delivery log
-│   │   ├── http/            # Hono middleware: session, CSRF and Origin guard, security headers, errors, dashboard
+│   │   ├── http/            # Hono middleware: session, CSRF and Origin guard, security headers, errors, dashboard, widget
 │   │   └── routes/          # thin Hono handlers, one file per resource, declared with @hono/zod-openapi
 │   ├── shared/              # Zod schemas, error codes and constants used by the server and the dashboard
 │   └── ui/                  # the React dashboard, built by Vite into dist/ui
 ├── migrations/              # Drizzle Kit migrations, applied at start-up
 ├── test/                    # Vitest tests; test/ui for the dashboard's pure logic
 ├── e2e/                     # Playwright tests against the built hub (playwright.config.ts)
+├── Dockerfile               # the image, built from the repository root (.dockerignore there)
+├── scripts/                 # prune-deploy.mjs, run by the Dockerfile
+├── compose.yaml             # the hub behind Caddy (Caddyfile.example)
 └── CATALOGUE.md             # every reusable element
 ```
 

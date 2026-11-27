@@ -50,16 +50,21 @@ export class SignInLockout {
 		return true;
 	}
 
-	/** Ends an attempt whose password was wrong. */
-	recordFailure(attempt: SignInAttempt): void {
+	/** Ends an attempt whose password was wrong; answers whether this failure locked the account. */
+	recordFailure(attempt: SignInAttempt): boolean {
 		const now = this.now();
-		for (const counter of this.#end(attempt)) {
+		this.#end(attempt);
+		let accountLocked = false;
+		for (const key of keysOf(attempt)) {
+			const counter = this.#counters.get(key);
+			if (!counter) continue;
 			counter.failures = [...counter.failures.filter((at) => at > now - WINDOW_MS), now];
-			if (counter.failures.length >= MAX_FAILURES) {
-				counter.failures = [];
-				counter.lockedUntil = now + LOCK_MS;
-			}
+			if (counter.failures.length < MAX_FAILURES) continue;
+			counter.failures = [];
+			counter.lockedUntil = now + LOCK_MS;
+			accountLocked ||= key === accountKey(attempt.email);
 		}
+		return accountLocked;
 	}
 
 	/**

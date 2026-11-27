@@ -5,7 +5,7 @@ import { replaceMemberAccess } from "../src/server/access.js";
 import { insertAccount } from "../src/server/auth/accounts.js";
 import { reportActivity, reports, user } from "../src/server/db/schema/index.js";
 import { createProject } from "../src/server/projects.js";
-import { screenshotPath } from "../src/server/screenshots.js";
+import { sealedScreenshotPath } from "../src/server/screenshots.js";
 import type { Rights } from "../src/shared/access.js";
 import { MAX_BULK_REPORTS, MAX_NOTE_LENGTH } from "../src/shared/limits.js";
 import { call, memberSignedIn, signedIn, type TestSession, testApp } from "./helpers.js";
@@ -205,7 +205,7 @@ describe("POST /api/v1/reports/{id}/notes", () => {
 describe("DELETE /api/v1/reports/{id}", () => {
 	it("deletes the report, its history and its screenshot for reports: write", async () => {
 		const { hub, member, inA } = await hubWith(only("reports", "write"));
-		const file = screenshotPath(hub.config.dataDir, inA);
+		const file = sealedScreenshotPath(hub.config.dataDir, inA);
 
 		const response = await send(hub, "DELETE", `/api/v1/reports/${inA}`, member);
 
@@ -229,7 +229,7 @@ describe("DELETE /api/v1/reports/{id}", () => {
 
 			expect([onA.status, onB.status, missing.status]).toEqual([expected, 404, 404]);
 			expect([row(hub, inA), row(hub, inB)].every(Boolean)).toBe(true);
-			expect(existsSync(screenshotPath(hub.config.dataDir, inA))).toBe(true);
+			expect(existsSync(sealedScreenshotPath(hub.config.dataDir, inA))).toBe(true);
 		}
 	});
 
@@ -284,7 +284,7 @@ describe("POST /api/v1/reports/bulk", () => {
 		expect(response.status).toBe(204);
 		expect([row(hub, inA), row(hub, alsoInA)]).toEqual([undefined, undefined]);
 		expect(kinds(hub, inA)).toEqual([]);
-		expect(existsSync(screenshotPath(hub.config.dataDir, inA))).toBe(false);
+		expect(existsSync(sealedScreenshotPath(hub.config.dataDir, inA))).toBe(false);
 	});
 
 	it("changes nothing and answers 404 when one report is hidden or missing, 403 when one is only readable", async () => {

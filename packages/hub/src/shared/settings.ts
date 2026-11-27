@@ -1,11 +1,23 @@
 import { z } from "zod";
 import {
+	BACKUP_BOUNDS,
+	type BackupSettings,
 	DELIVERY_BOUNDS,
 	type DeliverySettings,
 	GENERAL_BOUNDS,
 	type GeneralSettings,
 	MAX_HUB_NAME_LENGTH,
+	PRIVACY_BOUNDS,
+	type PrivacySettings,
+	type SettingBounds,
 } from "./settings-values.js";
+
+// A change of some values: at least one, the others kept.
+const patchOf = <T extends z.ZodRawShape>(schema: z.ZodObject<T>) =>
+	schema
+		.partial()
+		.strict()
+		.refine((patch) => Object.keys(patch).length > 0, { message: "Change at least one setting" });
 
 const generalNumber = (field: keyof typeof GENERAL_BOUNDS) => {
 	const { min, max } = GENERAL_BOUNDS[field];
@@ -23,10 +35,7 @@ export const generalSettingsSchema = z.object({
 }) satisfies z.ZodType<GeneralSettings>;
 
 /** A change of some general settings: at least one, the others kept. */
-export const generalSettingsPatchSchema = generalSettingsSchema
-	.partial()
-	.strict()
-	.refine((patch) => Object.keys(patch).length > 0, { message: "Change at least one setting" });
+export const generalSettingsPatchSchema = patchOf(generalSettingsSchema);
 
 export type GeneralSettingsPatch = z.infer<typeof generalSettingsPatchSchema>;
 
@@ -49,6 +58,7 @@ const deliveryFields = z.object({
 	emailExcerptLength: bounded("emailExcerptLength"),
 	webhookTimeoutSeconds: bounded("webhookTimeoutSeconds"),
 	authLinkMinutes: bounded("authLinkMinutes"),
+	maintenanceHourUtc: bounded("maintenanceHourUtc"),
 });
 
 /** Every value of spec §10.4 within its bounds, with exactly one retry delay fewer than the attempts. */
@@ -58,12 +68,35 @@ export const deliverySettingsSchema = deliveryFields.refine(
 ) satisfies z.ZodType<DeliverySettings>;
 
 /** A change of some values, each within its bounds; the whole is checked again once merged with the others. */
-export const deliverySettingsPatchSchema = deliveryFields
-	.partial()
-	.strict()
-	.refine((patch) => Object.keys(patch).length > 0, { message: "Change at least one setting" });
+export const deliverySettingsPatchSchema = patchOf(deliveryFields);
 
 export type DeliverySettingsPatch = z.infer<typeof deliverySettingsPatchSchema>;
+
+// An integer within its bounds.
+const within = ({ min, max }: SettingBounds) => z.number().int().min(min).max(max);
+
+/** Settings → Privacy (spec §10.6): the retention of each kind of data, `null` forever. */
+export const privacySettingsSchema = z.object({
+	doneReportsKeptMonths: within(PRIVACY_BOUNDS.doneReportsKeptMonths).nullable(),
+	screenshotsKeptDays: within(PRIVACY_BOUNDS.screenshotsKeptDays).nullable(),
+	reporterEmailsKeptDays: within(PRIVACY_BOUNDS.reporterEmailsKeptDays).nullable(),
+	closedInvitationsKeptDays: within(PRIVACY_BOUNDS.closedInvitationsKeptDays).nullable(),
+	auditKeptDays: within(PRIVACY_BOUNDS.auditKeptDays).nullable(),
+}) satisfies z.ZodType<PrivacySettings>;
+
+export const privacySettingsPatchSchema = patchOf(privacySettingsSchema);
+export type PrivacySettingsPatch = z.infer<typeof privacySettingsPatchSchema>;
+
+/** Settings → Backups (spec §10.6): the daily backup on or off, the copies kept (`null`: all), the disk warning. */
+export const backupSettingsSchema = z.object({
+	enabled: z.boolean(),
+	dailyKept: within(BACKUP_BOUNDS.dailyKept).nullable(),
+	beforeMigrationKept: within(BACKUP_BOUNDS.beforeMigrationKept).nullable(),
+	lowDiskWarningMb: within(BACKUP_BOUNDS.lowDiskWarningMb),
+}) satisfies z.ZodType<BackupSettings>;
+
+export const backupSettingsPatchSchema = patchOf(backupSettingsSchema);
+export type BackupSettingsPatch = z.infer<typeof backupSettingsPatchSchema>;
 
 /** How the hub talks to its mail server: in clear, STARTTLS (required), or TLS from the start. */
 export const emailSecurities = ["none", "starttls", "tls"] as const;

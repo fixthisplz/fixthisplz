@@ -10,6 +10,7 @@ import {
 } from "../../shared/team.js";
 import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
 import {
 	acceptInvitation,
 	cancelInvitation,
@@ -196,7 +197,16 @@ export function invitationRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): voi
 	app.openapi(createInvitationRoute, (c) => {
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
 		const sealer = emailWith();
-		const created = createInvitation(db, c.var.signedIn.user.id, c.req.valid("json"), sealer);
+		const invite = c.req.valid("json");
+		const actor = c.var.signedIn.user.id;
+		const created = db.transaction(() => {
+			const answer = createInvitation(db, actor, invite, sealer);
+			if (typeof answer === "object") {
+				const data = { role: invite.role, access: invite.role === "member" ? invite.access : null };
+				recordAudit(db, { actor, action: "invitation.created", target: { kind: "invitation", id: answer.id }, data });
+			}
+			return answer;
+		});
 		if (created === "unknown_project") return fail(c, hubErrors.invalidRequest, "A chosen project does not exist.");
 		if (created === "email_taken") return fail(c, hubErrors.emailTaken, "An account with this e-mail exists already.");
 		if (created === "invitation_exists") {
@@ -209,14 +219,31 @@ export function invitationRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): voi
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
 		const { id } = c.req.valid("param");
 		const sealer = emailWith();
-		const token = resendInvitation(db, id, sealer);
+		const token = db.transaction(() => {
+			const issued = resendInvitation(db, id, sealer);
+			if (issued) {
+				const target = { kind: "invitation", id };
+				recordAudit(db, { actor: c.var.signedIn.user.id, action: "invitation.resent", target });
+			}
+			return issued;
+		});
 		if (!token) return fail(c, hubErrors.notFound, "No such open invitation.");
 		return c.json(answerLink(id, token, sealer !== undefined), 200);
 	});
 
 	app.openapi(cancelRoute, (c) => {
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
-		if (!cancelInvitation(db, c.req.valid("param").id)) return fail(c, hubErrors.notFound, "No such open invitation.");
+		const { id } = c.req.valid("param");
+		const cancelled = db.transaction(() => {
+			if (!cancelInvitation(db, id)) return false;
+			recordAudit(db, {
+				actor: c.var.signedIn.user.id,
+				action: "invitation.cancelled",
+				target: { kind: "invitation", id },
+			});
+			return true;
+		});
+		if (!cancelled) return fail(c, hubErrors.notFound, "No such open invitation.");
 		return c.body(null, 204);
 	});
 }

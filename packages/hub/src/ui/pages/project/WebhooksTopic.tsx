@@ -60,6 +60,7 @@ export function WebhooksTopic({ projectId, canEdit }: { projectId: number; canEd
 									<td>
 										<span className="mono">{webhook.urlHint}</span>
 										<span className="hint">{text.formats[webhook.format]}</span>
+										{webhook.urlLost ? <span className="hint">{text.urlLost}</span> : null}
 									</td>
 									<td>{eventsText(webhook.events)}</td>
 									<td>{webhook.enabled ? text.on : <span className="muted">{text.off}</span>}</td>

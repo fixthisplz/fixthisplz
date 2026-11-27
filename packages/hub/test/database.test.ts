@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DEFAULT_MASKED_PARAMS } from "@fixthisplz/schema";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { DATABASE_FILE, type HubDatabase, isDatabaseReady, openDatabase } from "../src/server/db/database.js";
+import { DATABASE_FILE, type HubDatabase, openDatabase } from "../src/server/db/database.js";
 import { projects, settings } from "../src/server/db/schema/index.js";
 import { createProject } from "../src/server/projects.js";
 import { migrationsFolder, migrationsUpTo, tempDataDir, testDatabase } from "./helpers.js";
@@ -173,28 +173,6 @@ describe("migration 0005_search", () => {
 		db.$client.exec("DELETE FROM projects");
 		expect(matches(db, '"cart"')).toEqual([]);
 		integrityCheck(db);
-	});
-});
-
-describe("isDatabaseReady", () => {
-	it("is true once the database is open and migrated", () => {
-		const { db } = testDatabase();
-
-		expect(isDatabaseReady(db, migrationsFolder)).toBe(true);
-	});
-
-	it("is false when a migration is not applied", () => {
-		const { db } = testDatabase();
-		db.$client.exec("DELETE FROM schema_version");
-
-		expect(isDatabaseReady(db, migrationsFolder)).toBe(false);
-	});
-
-	it("is false once the database is closed", () => {
-		const { db } = testDatabase();
-		db.$client.close();
-
-		expect(isDatabaseReady(db, migrationsFolder)).toBe(false);
 	});
 });
 

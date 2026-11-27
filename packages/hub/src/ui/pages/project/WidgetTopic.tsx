@@ -37,8 +37,8 @@ export function WidgetTopic({
 			setConfirming(false);
 		},
 	});
-	const { publicKey, endpoint, settingsUrl, previousKeyExpiresAt } = projectKey;
-	const snippets = widgetSnippets(endpoint, settingsUrl, widgetVersion);
+	const { publicKey, endpoint, settingsUrl, widgetUrl, previousKeyExpiresAt } = projectKey;
+	const snippets = widgetSnippets(endpoint, settingsUrl, widgetUrl, widgetVersion);
 	let done: string | null = null;
 	if (replace.data) {
 		const graceEnd = replace.data.key?.previousKeyExpiresAt;
@@ -70,6 +70,7 @@ export function WidgetTopic({
 			<Section title={text.widgetHeading}>
 				<Snippet title={text.npmHeading} code={snippets.npm} copyLabel={text.copyNpm} />
 				<Snippet title={text.scriptHeading} code={snippets.script} copyLabel={text.copyScript} />
+				<Snippet title={text.hubScriptHeading} code={snippets.hub} copyLabel={text.copyHubScript} />
 				<p className="hint">{text.snippetHint}</p>
 			</Section>
 			{confirming ? (

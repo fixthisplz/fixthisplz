@@ -1,18 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { settings } from "../src/server/db/schema/index.js";
 import {
+	changeBackupSettings,
 	changeDeliverySettings,
 	changeGeneralSettings,
+	changePrivacySettings,
 	hubName,
+	readBackupSettings,
 	readDeliverySettings,
 	readGeneralSettings,
+	readPrivacySettings,
 } from "../src/server/settings.js";
 import {
+	BACKUP_BOUNDS,
+	DEFAULT_BACKUP_SETTINGS,
 	DEFAULT_DELIVERY_SETTINGS,
 	DEFAULT_GENERAL_SETTINGS,
 	DEFAULT_HUB_NAME,
+	DEFAULT_PRIVACY_SETTINGS,
 	DELIVERY_BOUNDS,
 	type DeliverySettings,
+	PRIVACY_BOUNDS,
 } from "../src/shared/settings-values.js";
 import { testDatabase } from "./helpers.js";
 
@@ -53,6 +61,7 @@ describe("delivery settings", () => {
 			emailExcerptLength: 300,
 			webhookTimeoutSeconds: 5,
 			authLinkMinutes: 30,
+			maintenanceHourUtc: 3,
 		});
 	});
 
@@ -145,5 +154,83 @@ describe("delivery settings", () => {
 			const answer = changeDeliverySettings(db, { [field]: null });
 			expect("invalid" in answer, field).toBe(!forever.includes(field));
 		}
+	});
+});
+
+describe("privacy settings", () => {
+	it("answers the defaults of spec §10.6 until an admin changes them", () => {
+		const { db } = testDatabase();
+		expect(readPrivacySettings(db)).toEqual({
+			doneReportsKeptMonths: null,
+			screenshotsKeptDays: null,
+			reporterEmailsKeptDays: 90,
+			closedInvitationsKeptDays: 30,
+			auditKeptDays: 365,
+		});
+		expect(DEFAULT_PRIVACY_SETTINGS).toEqual(readPrivacySettings(db));
+	});
+
+	it.each(Object.entries(PRIVACY_BOUNDS))(
+		"accepts %s at its bounds and forever, refuses it outside",
+		(field, { min, max }) => {
+			const { db } = testDatabase();
+			const change = (value: number | null) => changePrivacySettings(db, { [field]: value });
+			expect(change(min)).toMatchObject({ [field]: min });
+			expect(change(max)).toMatchObject({ [field]: max });
+			expect(change(null)).toMatchObject({ [field]: null });
+			expect(change(min - 1)).toEqual({ invalid: expect.stringContaining(field) });
+			expect(change(max + 1)).toEqual({ invalid: expect.stringContaining(field) });
+			expect(readPrivacySettings(db)).toMatchObject({ [field]: null });
+		},
+	);
+
+	it("keeps the months of done reports between 1 and 120 and the audit at least 30 days", () => {
+		expect(PRIVACY_BOUNDS.doneReportsKeptMonths).toEqual({ min: 1, max: 120, orForever: true });
+		expect(PRIVACY_BOUNDS.auditKeptDays).toEqual({ min: 30, max: 3650, orForever: true });
+	});
+});
+
+describe("backup settings", () => {
+	it("answers the defaults of spec §10.6 until an admin changes them", () => {
+		const { db } = testDatabase();
+		expect(readBackupSettings(db)).toEqual({
+			enabled: true,
+			dailyKept: 7,
+			beforeMigrationKept: 3,
+			lowDiskWarningMb: 1024,
+		});
+		expect(DEFAULT_BACKUP_SETTINGS).toEqual(readBackupSettings(db));
+	});
+
+	it.each(Object.entries(BACKUP_BOUNDS))("accepts %s at its bounds, refuses it outside", (field, bounds) => {
+		const { db } = testDatabase();
+		const change = (value: number | null) => changeBackupSettings(db, { [field]: value });
+		expect(change(bounds.min)).toMatchObject({ [field]: bounds.min });
+		expect(change(bounds.max)).toMatchObject({ [field]: bounds.max });
+		expect(change(bounds.min - 1)).toEqual({ invalid: expect.stringContaining(field) });
+		expect(change(bounds.max + 1)).toEqual({ invalid: expect.stringContaining(field) });
+		expect("invalid" in change(null)).toBe(!bounds.orForever);
+	});
+
+	it("turns the daily backup off and keeps every copy with null", () => {
+		const { db } = testDatabase();
+		expect(changeBackupSettings(db, { enabled: false, dailyKept: null, beforeMigrationKept: null })).toEqual({
+			enabled: false,
+			dailyKept: null,
+			beforeMigrationKept: null,
+			lowDiskWarningMb: 1024,
+		});
+	});
+});
+
+describe("maintenance hour", () => {
+	it("is 3 by default, from 0 to 23", () => {
+		const { db } = testDatabase();
+		expect(readDeliverySettings(db).maintenanceHourUtc).toBe(3);
+		expect(DELIVERY_BOUNDS.maintenanceHourUtc).toEqual({ min: 0, max: 23 });
+		expect(changeDeliverySettings(db, { maintenanceHourUtc: 0 })).toMatchObject({ maintenanceHourUtc: 0 });
+		expect(changeDeliverySettings(db, { maintenanceHourUtc: 24 })).toEqual({
+			invalid: expect.stringContaining("maintenanceHourUtc"),
+		});
 	});
 });

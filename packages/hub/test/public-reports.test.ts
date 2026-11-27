@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { reportActivity, reports } from "../src/server/db/schema/index.js";
 import { addOrigin, createProject, replacePublicKey, updateProject } from "../src/server/projects.js";
 import { reporterEmailCrypto } from "../src/server/reporter-email.js";
+import { screenshotSealer } from "../src/server/screenshots.js";
 import { signedIn, testApp } from "./helpers.js";
 import { CONTEXT, jpeg } from "./report-fixtures.js";
 
@@ -140,21 +141,24 @@ describe("POST /api/v1/projects/{publicKey}/reports", () => {
 		await submit(hub, key, { fields: { reporter_email: ` ${EMAIL} ` } });
 
 		const [row] = allReports(hub);
-		const crypto = reporterEmailCrypto(hub.config.secret);
+		const crypto = reporterEmailCrypto(hub.config);
 		expect(row?.reporterEmailEnc).not.toContain("Claire");
 		expect(crypto.decrypt(row?.reporterEmailEnc ?? "")).toBe(EMAIL);
 		expect(row?.reporterEmailHash).toBe(crypto.hash(EMAIL));
 	});
 
-	it("stores the screenshot as screenshots/<id>.jpg and leaves no temporary file", async () => {
+	it("stores the screenshot sealed as screenshots/<id>.sealed, never in clear, and leaves no temporary file", async () => {
 		const { hub, key } = hubWithProject();
 		const bytes = jpeg(1280, 720);
 
 		const { body } = await json(await submit(hub, key, { fields: { screenshot: new Blob([bytes]) } }));
 
 		expect(allReports(hub)[0]?.hasScreenshot).toBe(true);
-		expect(screenshotFiles(hub)).toEqual([`${body.id}.jpg`]);
-		expect(new Uint8Array(readFileSync(join(hub.config.dataDir, "screenshots", `${body.id}.jpg`)))).toEqual(bytes);
+		expect(screenshotFiles(hub)).toEqual([`${body.id}.sealed`]);
+		const stored = readFileSync(join(hub.config.dataDir, "screenshots", `${body.id}.sealed`));
+		expect(stored.subarray(0, 4).toString("latin1")).toBe("FTP1");
+		expect(stored.includes(Buffer.from(bytes).subarray(0, 64))).toBe(false);
+		expect(new Uint8Array(screenshotSealer(hub.config).openBytes(stored))).toEqual(bytes);
 	});
 
 	it("answers a filled honeypot with the fake success and stores nothing", async () => {
@@ -591,7 +595,7 @@ describe("POST /api/v1/projects/{publicKey}/reports", () => {
 
 		it("removes the report again when the screenshot cannot take its name", async () => {
 			const { hub, key } = hubWithProject();
-			mkdirSync(join(hub.config.dataDir, "screenshots", "1.jpg"), { recursive: true });
+			mkdirSync(join(hub.config.dataDir, "screenshots", "1.sealed"), { recursive: true });
 
 			const response = await submit(hub, key, { fields: { screenshot: screenshot() } });
 
@@ -599,7 +603,7 @@ describe("POST /api/v1/projects/{publicKey}/reports", () => {
 			expect((await response.json()).code).toBe("fixthisplz_store_failed");
 			expect(allReports(hub)).toEqual([]);
 			expect(hub.db.select().from(reportActivity).where(eq(reportActivity.reportId, 1)).all()).toEqual([]);
-			expect(screenshotFiles(hub)).toEqual(["1.jpg"]);
+			expect(screenshotFiles(hub)).toEqual(["1.sealed"]);
 		});
 	});
 });

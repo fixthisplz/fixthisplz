@@ -114,7 +114,7 @@ function WebhookEditor({ projectId, stored, onSaved, onClose }: EditorProps & { 
 						aria-describedby={`${id}-url`}
 					/>
 					<span id={`${id}-url`} className="hint">
-						{text.urlHint}
+						{stored?.urlLost ? `${text.urlLost}. ${text.urlHint}` : text.urlHint}
 					</span>
 				</label>
 				<Select

@@ -1,4 +1,5 @@
 // Every table of the hub, for Drizzle queries and for Drizzle Kit (drizzle.config.ts).
+export { auditLog } from "./audit.js";
 export { account, session, user, verification } from "./auth.js";
 export { jobs } from "./jobs.js";
 export { notificationPrefs, notifications } from "./notifications.js";

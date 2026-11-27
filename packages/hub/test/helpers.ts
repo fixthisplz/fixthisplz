@@ -55,9 +55,8 @@ export function tempDataDir(): string {
 	return dataDir;
 }
 
-/** A migrated database in a temporary data folder, closed and removed after the test. */
-export function testDatabase(): { db: HubDatabase; dataDir: string } {
-	const dataDir = tempDataDir();
+/** A migrated database in a temporary data folder (or in `dataDir`, opened again), closed and removed after the test. */
+export function testDatabase(dataDir = tempDataDir()): { db: HubDatabase; dataDir: string } {
 	const db = openDatabase(dataDir, migrationsFolder);
 	cleanups.unshift(() => db.$client.open && db.$client.close());
 	return { db, dataDir };
@@ -171,23 +170,28 @@ export async function webhookReceiver() {
 /**
  * A hub on a temporary database, with its configuration, every line it logged, and its queue's worker on a clock of
  * its own (`testClock()`; `runJobs()` runs the jobs its routes queue); `uiFolder` serves a dashboard
- * build, `env` adds environment variables (`FIXTHISPLZ_TRUST_PROXY`…). With `email`, e-mails are on (`TEST_SMTP_URL`);
+ * build, `widgetFolder` a widget CDN build, `env` adds environment variables (`FIXTHISPLZ_TRUST_PROXY`…). With `email`, e-mails are on (`TEST_SMTP_URL`);
  * without, they are off until a mail server is saved in Settings → E-mail. Either way they go to `mailer`
  * (`memoryMailer()`), and `mailerBuilds` lists each mailer the hub built (its transport options and sender).
- * Host names resolve with `resolve`, every one to `PUBLIC_ADDRESS` by default.
+ * Host names resolve with `resolve`, every one to `PUBLIC_ADDRESS` by default. `dataDir` opens a test hub's data
+ * folder again, as a restart does (give its secret in `env`); `lifecycle.stopping` set marks the hub as stopping.
  */
 export function testApp({
 	uiFolder,
+	widgetFolder,
 	env = {},
 	email = false,
 	resolve = resolvesTo(PUBLIC_ADDRESS),
+	dataDir: existing,
 }: {
 	uiFolder?: string;
+	widgetFolder?: string;
 	env?: Record<string, string>;
 	email?: boolean;
 	resolve?: Resolve;
+	dataDir?: string;
 } = {}) {
-	const { db, dataDir } = testDatabase();
+	const { db, dataDir } = testDatabase(existing);
 	const config: Config = loadConfig({
 		FIXTHISPLZ_SECRET: randomBytes(32).toString("base64"),
 		FIXTHISPLZ_URL: HUB_URL,
@@ -209,7 +213,7 @@ export function testApp({
 		},
 	});
 	const clock = testClock();
-	const handlers = jobHandlers({ db, config, mailers, resolve });
+	const handlers = jobHandlers({ db, config, mailers, resolve, log });
 	const worker = createWorker({
 		db,
 		handlers,
@@ -218,6 +222,7 @@ export function testApp({
 		random: () => 0.5,
 	});
 	const later = createLater(log);
+	const lifecycle = { stopping: false };
 	const app = createApp({
 		db,
 		migrationsFolder,
@@ -225,13 +230,15 @@ export function testApp({
 		log,
 		setupCode: SETUP_CODE,
 		uiFolder,
+		widgetFolder,
 		mailers,
 		queue: worker,
 		handlers,
 		resolve,
 		later,
+		lifecycle,
 	});
-	return { app, db, config, logs, worker, clock, mailer, mailerBuilds, handlers, later };
+	return { app, db, config, logs, worker, clock, mailer, mailerBuilds, handlers, later, lifecycle };
 }
 
 type TestApp = ReturnType<typeof testApp>["app"];

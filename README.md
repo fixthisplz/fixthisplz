@@ -75,8 +75,12 @@ And because many freelancers and small agencies have **no tracker at all** (bugs
 **1. Run the hub**
 
 ```bash
-docker run -d -p 3000:3000 -v fixthisplz:/data ghcr.io/fixthisplz/hub
+docker run -d --stop-timeout 30 -p 3000:3000 -v fixthisplz:/data \
+  -e FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" -e FIXTHISPLZ_URL=http://localhost:3000 \
+  ghcr.io/fixthisplz/hub
 ```
+
+Keep the secret: the hub refuses to start with another one. The image is not published yet: build it from this repository with `docker build -f packages/hub/Dockerfile -t fixthisplz-hub .` (see the [hub's README](packages/hub/README.md#run-it-with-docker)).
 
 Open `http://localhost:3000`, create a project, copy its public key.
 

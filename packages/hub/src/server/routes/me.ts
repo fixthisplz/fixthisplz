@@ -12,6 +12,7 @@ import { hubErrors } from "../../shared/errors.js";
 import { notificationPrefsSchema, notificationPrefsUpdateSchema } from "../../shared/notifications.js";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "../../shared/passwords.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
 import { session, user } from "../db/schema/index.js";
 import { actorOf } from "../http/actor.js";
 import { csrfTokenFor } from "../http/browser-writes.js";
@@ -265,11 +266,13 @@ export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 				returnHeaders: true,
 			});
 			for (const cookie of headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
-			if (mailers.current()) {
-				const userId = response.user.id;
-				db.transaction((tx) => enqueue(tx, { kind: "email.send", payload: { template: "passwordChanged", userId } }));
-				queue.poke();
-			}
+			const userId = response.user.id;
+			const emailOn = mailers.current() !== undefined;
+			db.transaction((tx) => {
+				recordAudit(tx, { actor: userId, action: "password_changed" });
+				if (emailOn) enqueue(tx, { kind: "email.send", payload: { template: "passwordChanged", userId } });
+			});
+			if (emailOn) queue.poke();
 			// With revokeOtherSessions, Better Auth always answers the new session's token.
 			return c.json(describeMe(deps, response.user.id, response.token as string), 200);
 		} catch (error) {
@@ -303,11 +306,15 @@ export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(revokeSession, (c) => {
 		const { user: me } = c.var.signedIn;
-		const { changes } = db
-			.delete(session)
-			.where(and(eq(session.id, c.req.valid("param").id), eq(session.userId, me.id)))
-			.run();
-		if (changes === 0) return fail(c, hubErrors.notFound, "No such session.");
+		const revoked = db.transaction(() => {
+			const { changes } = db
+				.delete(session)
+				.where(and(eq(session.id, c.req.valid("param").id), eq(session.userId, me.id)))
+				.run();
+			if (changes > 0) recordAudit(db, { actor: me.id, action: "session_revoked" });
+			return changes > 0;
+		});
+		if (!revoked) return fail(c, hubErrors.notFound, "No such session.");
 		return c.body(null, 204);
 	});
 }

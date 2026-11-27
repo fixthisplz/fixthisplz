@@ -28,6 +28,8 @@ export interface ApiClient {
 	patch<T>(path: string, body?: unknown): Promise<T>;
 	put<T>(path: string, body?: unknown): Promise<T>;
 	delete<T = void>(path: string, body?: unknown): Promise<T>;
+	/** A POST whose answer is a file (a reporter's export), for the browser to save. */
+	postForBlob(path: string, body: unknown): Promise<Blob>;
 	/** Remembers the session's CSRF token for the next writes; `null` forgets it (signed out). */
 	setCsrfToken(token: string | null): void;
 }
@@ -36,7 +38,7 @@ export interface ApiClient {
 export function createApiClient(fetchFn: typeof fetch = fetch, base = API_BASE): ApiClient {
 	let csrfToken: string | null = null;
 
-	async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+	async function send(method: string, path: string, body?: unknown): Promise<Response> {
 		const headers = new Headers({ Accept: "application/json" });
 		if (body !== undefined) headers.set("Content-Type", "application/json");
 		if (method !== "GET" && csrfToken) headers.set(CSRF_HEADER, csrfToken);
@@ -49,6 +51,11 @@ export function createApiClient(fetchFn: typeof fetch = fetch, base = API_BASE):
 		});
 
 		if (!response.ok) throw await toApiError(response);
+		return response;
+	}
+
+	async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+		const response = await send(method, path, body);
 		// 204, and a 202 that only says the request was taken (an e-mailed link), carry no body.
 		const text = await response.text();
 		return (text ? JSON.parse(text) : undefined) as T;
@@ -60,6 +67,7 @@ export function createApiClient(fetchFn: typeof fetch = fetch, base = API_BASE):
 		patch: (path, body) => request("PATCH", path, body),
 		put: (path, body) => request("PUT", path, body),
 		delete: (path, body) => request("DELETE", path, body),
+		postForBlob: async (path, body) => (await send("POST", path, body)).blob(),
 		setCsrfToken: (token) => {
 			csrfToken = token;
 		},

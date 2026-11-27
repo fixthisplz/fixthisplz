@@ -91,6 +91,12 @@ export const reports = sqliteTable(
 		doneAt: integer("done_at", { mode: "timestamp_ms" }),
 		/** Its place in its board column (one project, one status), smallest first; the id breaks ties. */
 		boardPosition: integer("board_position").default(0).notNull(),
+		/** When retention, an erasure or the forget mode removed the screenshot, so the report page tells why (spec §5.1). */
+		screenshotRemovedAt: integer("screenshot_removed_at", { mode: "timestamp_ms" }),
+		/** When retention, an erasure or the forget mode removed the reporter's e-mail. */
+		reporterEmailRemovedAt: integer("reporter_email_removed_at", { mode: "timestamp_ms" }),
+		/** When an erasure anonymised the report (spec §11.3). */
+		anonymisedAt: integer("anonymised_at", { mode: "timestamp_ms" }),
 	},
 	(table) => [
 		foreignKey({

@@ -49,6 +49,8 @@ export const projectSchema = z.object({
 			endpoint: z.string(),
 			/** The URL the widget's `settingsUrl` option takes: where it reads the masking setting. */
 			settingsUrl: z.string(),
+			/** The widget's build served by this hub (`/widget.js`), the version it was built with. */
+			widgetUrl: z.string(),
 			/** Until when the replaced key still works, or null when no replaced key does. */
 			previousKeyExpiresAt: z.string().nullable(),
 		})

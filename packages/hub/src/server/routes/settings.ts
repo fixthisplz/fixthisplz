@@ -1,7 +1,10 @@
 import { createRoute, type OpenAPIHono, type z } from "@hono/zod-openapi";
 import type { Context } from "hono";
+import type { AuditValue } from "../../shared/audit.js";
 import { hubErrors } from "../../shared/errors.js";
 import {
+	backupSettingsPatchSchema,
+	backupSettingsSchema,
 	deliverySettingsPatchSchema,
 	deliverySettingsSchema,
 	emailStatusSchema,
@@ -9,22 +12,31 @@ import {
 	generalSettingsPatchSchema,
 	generalSettingsSchema,
 	mailServerInputSchema,
+	privacySettingsPatchSchema,
+	privacySettingsSchema,
 } from "../../shared/settings.js";
 import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
+import type { HubDatabase } from "../db/database.js";
 import { actorOf } from "../http/actor.js";
 import type { HubEnv, SignedIn } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
+import { rescheduleMaintenance } from "../jobs/recurring.js";
 import { testEmail } from "../notify/email-templates.js";
 import { describeEmailStatus, mailServerSealer, removeMailServer, saveMailServer } from "../notify/mail-server.js";
 import { MailError } from "../notify/mailer.js";
 import {
+	changeBackupSettings,
 	changeDeliverySettings,
 	changeGeneralSettings,
+	changePrivacySettings,
 	hubName,
+	readBackupSettings,
 	readDeliverySettings,
 	readGeneralSettings,
+	readPrivacySettings,
 } from "../settings.js";
 
 const tags = ["Hub settings"];
@@ -115,6 +127,76 @@ const patchDelivery = createRoute({
 	},
 });
 
+const privacy = {
+	description: "The retention of each kind of data, stored or default",
+	content: { "application/json": { schema: privacySettingsSchema } },
+};
+const backups = {
+	description: "The daily backup, the copies kept and the low disk warning, stored or default",
+	content: { "application/json": { schema: backupSettingsSchema } },
+};
+const outOfBounds = errorResponse("A value out of its bounds, or an unknown one (`hub_invalid_request`)");
+
+const getPrivacy = createRoute({
+	method: "get",
+	path: "/api/v1/settings/privacy",
+	tags,
+	summary: "How long done reports, screenshots, reporter e-mails, closed invitations and the audit are kept (admin)",
+	middleware: [requireSignedIn] as const,
+	responses: { 200: privacy, 401: signedOut, 403: notAdmin },
+});
+
+const patchPrivacy = createRoute({
+	method: "patch",
+	path: "/api/v1/settings/privacy",
+	tags,
+	summary: "Change some retention values (admin)",
+	description:
+		"Sends only the values it changes, each checked against its bounds; `null` keeps forever (for screenshots: as long as the report). The daily maintenance applies them.",
+	middleware: [requireSignedIn] as const,
+	request: {
+		body: {
+			content: {
+				"application/json": {
+					schema: privacySettingsPatchSchema.meta({
+						example: { doneReportsKeptMonths: 24, reporterEmailsKeptDays: null },
+					}),
+				},
+			},
+			required: true,
+		},
+	},
+	responses: { 200: privacy, 400: outOfBounds, 401: signedOut, 403: notAdmin },
+});
+
+const getBackups = createRoute({
+	method: "get",
+	path: "/api/v1/settings/backups",
+	tags,
+	summary: "The daily backup on or off, the copies kept, the low disk warning (admin)",
+	middleware: [requireSignedIn] as const,
+	responses: { 200: backups, 401: signedOut, 403: notAdmin },
+});
+
+const patchBackups = createRoute({
+	method: "patch",
+	path: "/api/v1/settings/backups",
+	tags,
+	summary: "Change some backup values (admin)",
+	description:
+		"Sends only the values it changes, each checked against its bounds; `null` keeps every copy of that kind.",
+	middleware: [requireSignedIn] as const,
+	request: {
+		body: {
+			content: {
+				"application/json": { schema: backupSettingsPatchSchema.meta({ example: { enabled: true, dailyKept: 14 } }) },
+			},
+			required: true,
+		},
+	},
+	responses: { 200: backups, 400: outOfBounds, 401: signedOut, 403: notAdmin },
+});
+
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
 	description,
 	content: { "application/json": { schema } },
@@ -198,35 +280,128 @@ const testEmailRoute = createRoute({
 	},
 });
 
-/** Hub-wide settings (spec §7.2, §10.6): General, the delivery values and the mail server, for admins. */
+// The values a change moved, each from and to; unchanged ones left out.
+function changesOf<T extends object>(before: T, after: T): Record<string, AuditValue> {
+	const entries = Object.entries(after).filter(
+		([key, to]) => JSON.stringify(before[key as keyof T]) !== JSON.stringify(to),
+	);
+	return Object.fromEntries(entries.map(([key, to]) => [key, { from: before[key as keyof T] as AuditValue, to }]));
+}
+
+/**
+ * Runs a change of a section in one transaction with its `settings.changed` entry (only when a value moved); answers
+ * what `change` answered.
+ */
+function auditedChange<T extends object>(
+	db: HubDatabase,
+	actor: string,
+	section: string,
+	read: () => T,
+	change: () => T | { invalid: string },
+): T | { invalid: string } {
+	return db.transaction(() => {
+		const before = read();
+		const after = change();
+		if ("invalid" in after) return after;
+		const changes = changesOf(before, after);
+		if (Object.keys(changes).length > 0)
+			recordAudit(db, { actor, action: "settings.changed", data: { section, changes } });
+		return after;
+	});
+}
+
+/** Hub-wide settings (spec §7.2, §10.6): General, delivery, privacy, backups and the mail server, for admins. */
 export function settingsRoutes(app: OpenAPIHono<HubEnv>, { db, config, mailers }: RouteDeps): void {
 	const admin = (signedIn: SignedIn) => isAdmin(actorOf(db, signedIn));
 	const onlyAdmins = (c: Context) => fail(c, hubErrors.forbidden, "Only an admin changes the hub's settings.");
-	const seal = mailServerSealer(config.secret);
+	const seal = mailServerSealer(config);
 	const setByEnvironment = (c: Context) =>
 		fail(c, hubErrors.emailFromEnvironment, "SMTP_URL sets the mail server: change it in the hub's environment.");
 
 	app.openapi(getGeneral, (c) => (admin(c.var.signedIn) ? c.json(readGeneralSettings(db), 200) : onlyAdmins(c)));
 
+	// Answers a change of a section, `400` when it is out of bounds.
+	const changeOf = <T extends object>(
+		c: Context,
+		signedIn: SignedIn,
+		section: string,
+		read: () => T,
+		change: () => T | { invalid: string },
+	) => {
+		if (!admin(signedIn)) return onlyAdmins(c);
+		const answer = auditedChange(db, signedIn.user.id, section, read, change);
+		if ("invalid" in answer) return fail(c, hubErrors.invalidRequest, answer.invalid);
+		return c.json(answer, 200);
+	};
+
 	app.openapi(patchGeneral, (c) =>
-		admin(c.var.signedIn) ? c.json(changeGeneralSettings(db, c.req.valid("json")), 200) : onlyAdmins(c),
+		changeOf(
+			c,
+			c.var.signedIn,
+			"general",
+			() => readGeneralSettings(db),
+			() => changeGeneralSettings(db, c.req.valid("json")),
+		),
 	);
 
 	app.openapi(getDelivery, (c) => (admin(c.var.signedIn) ? c.json(readDeliverySettings(db), 200) : onlyAdmins(c)));
 
-	app.openapi(patchDelivery, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
-		const answer = changeDeliverySettings(db, c.req.valid("json"));
-		if ("invalid" in answer) return fail(c, hubErrors.invalidRequest, answer.invalid);
-		return c.json(answer, 200);
-	});
+	app.openapi(patchDelivery, (c) =>
+		changeOf(
+			c,
+			c.var.signedIn,
+			"delivery",
+			() => readDeliverySettings(db),
+			() => {
+				const answer = changeDeliverySettings(db, c.req.valid("json"));
+				if (!("invalid" in answer)) rescheduleMaintenance(db, new Date());
+				return answer;
+			},
+		),
+	);
+
+	app.openapi(getPrivacy, (c) => (admin(c.var.signedIn) ? c.json(readPrivacySettings(db), 200) : onlyAdmins(c)));
+
+	app.openapi(patchPrivacy, (c) =>
+		changeOf(
+			c,
+			c.var.signedIn,
+			"privacy",
+			() => readPrivacySettings(db),
+			() => changePrivacySettings(db, c.req.valid("json")),
+		),
+	);
+
+	app.openapi(getBackups, (c) => (admin(c.var.signedIn) ? c.json(readBackupSettings(db), 200) : onlyAdmins(c)));
+
+	app.openapi(patchBackups, (c) =>
+		changeOf(
+			c,
+			c.var.signedIn,
+			"backups",
+			() => readBackupSettings(db),
+			() => changeBackupSettings(db, c.req.valid("json")),
+		),
+	);
 
 	app.openapi(getEmail, (c) => (admin(c.var.signedIn) ? c.json(describeEmailStatus(db, config), 200) : onlyAdmins(c)));
 
 	app.openapi(putEmail, (c) => {
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
 		if (config.smtpUrl) return setByEnvironment(c);
-		if (saveMailServer(db, seal, c.req.valid("json")) === "password needed") {
+		const input = c.req.valid("json");
+		const saved = db.transaction(() => {
+			if (saveMailServer(db, seal, input) === "password needed") return false;
+			const { host, port, security } = input;
+			const passwordChanged = input.password !== undefined;
+			recordAudit(db, {
+				actor: c.var.signedIn.user.id,
+				action: "email.server_saved",
+				data: { host, port, security, passwordChanged },
+			});
+			return true;
+		});
+		if (!saved) {
 			return fail(c, hubErrors.invalidRequest, "Type the password again: the host, port, security or user changed.");
 		}
 		// Builds the new mailer now, so its check of the server is logged at once (`smtp ready` or `smtp unreachable`).
@@ -237,7 +412,10 @@ export function settingsRoutes(app: OpenAPIHono<HubEnv>, { db, config, mailers }
 	app.openapi(deleteEmail, (c) => {
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
 		if (config.smtpUrl) return setByEnvironment(c);
-		removeMailServer(db);
+		db.transaction(() => {
+			removeMailServer(db);
+			recordAudit(db, { actor: c.var.signedIn.user.id, action: "email.server_removed" });
+		});
 		mailers.current();
 		return c.body(null, 204);
 	});

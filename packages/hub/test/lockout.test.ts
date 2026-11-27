@@ -32,6 +32,28 @@ describe("SignInLockout", () => {
 		expect(lockout.isLocked(attempt("198.51.100.9", "bob@example.com"))).toBe(false);
 	});
 
+	it("says which failure locked the account, and only that one", () => {
+		const { lockout } = lockoutAt();
+		const ada = attempt("203.0.113.1", "ada@example.com");
+		const locks = Array.from({ length: 5 }, (_, i) => {
+			const signIn = attempt(`203.0.113.${i}`, ada.email);
+			lockout.begin(signIn);
+			return lockout.recordFailure(signIn);
+		});
+
+		expect(locks).toEqual([false, false, false, false, true]);
+	});
+
+	it("does not say the account is locked when only the address is", () => {
+		const { lockout } = lockoutAt();
+		for (let i = 0; i < 4; i++) failOnce(lockout, attempt("203.0.113.1", `user${i}@example.com`));
+		const ada = attempt("203.0.113.1", "ada@example.com");
+		lockout.begin(ada);
+
+		expect(lockout.recordFailure(ada)).toBe(false);
+		expect(lockout.isLocked(ada)).toBe(true);
+	});
+
 	it("locks the address after five failures, for any account", () => {
 		const { lockout } = lockoutAt();
 		for (let i = 0; i < 5; i++) failOnce(lockout, attempt("203.0.113.1", `user${i}@example.com`));

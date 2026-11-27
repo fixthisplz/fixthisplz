@@ -1,8 +1,9 @@
-import { type Sealer, sealer } from "../crypto.js";
+import { keyring, type Sealer, type Secrets } from "../crypto.js";
 import type { HubDatabase } from "../db/database.js";
 import { jobs } from "../db/schema/index.js";
 import type { EmailPayload } from "../notify/email-job.js";
 import type { HubEvent } from "../notify/events.js";
+import type { SealedCounts } from "../security.js";
 
 /** Each kind of job with its payload (spec §10.3). */
 export interface JobPayloads {
@@ -14,6 +15,14 @@ export interface JobPayloads {
 	"webhook.deliver": { deliveryId: number };
 	/** The daily maintenance (`recurring.ts`). */
 	"jobs.prune": Record<string, never>;
+	/** A secret rotation's reseal (`security.ts`), in batches; `resealed` counts the batches done. */
+	"security.reseal": { resealed?: SealedCounts };
+	/** Seals the screenshots stored in clear before step 6 (`security.ts`), in batches. */
+	"security.seal_screenshots": Record<string, never>;
+	/** The retention at once, outside the daily maintenance (Settings → Privacy, Apply now; `retention.ts`). */
+	"privacy.retention": Record<string, never>;
+	/** Back up now (Settings → Backups; `backups.ts`): the backup it writes. */
+	"backup.run": { name: string };
 }
 
 export type JobKind = keyof JobPayloads;
@@ -30,8 +39,8 @@ export interface Job<K extends JobKind = JobKind> {
 export const JOB_LEASE_MS = 120_000;
 
 /** The sealer of a job payload's secret fields (invitation tokens), the same in the routes and the worker. */
-export function jobSealer(secret: Buffer): Sealer {
-	return sealer(secret, "job payload");
+export function jobSealer(secrets: Secrets): Sealer {
+	return keyring(secrets, "job payload");
 }
 
 /** Drizzle's transaction, or the database itself. */

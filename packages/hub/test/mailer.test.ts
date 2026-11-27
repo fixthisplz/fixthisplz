@@ -80,7 +80,7 @@ describe("createMailers()", () => {
 			return { send: async () => {}, close: () => (entry.closed = true) };
 		};
 		const mailers = createMailers({ db, config, log: () => {}, build });
-		return { db, config, mailers, built, seal: mailServerSealer(config.secret) };
+		return { db, config, mailers, built, seal: mailServerSealer(config) };
 	}
 
 	it("has no mailer without a mail server", () => {

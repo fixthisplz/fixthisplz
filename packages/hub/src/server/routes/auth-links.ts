@@ -7,6 +7,8 @@ import { meSchema } from "../../shared/account.js";
 import type { LinkKind } from "../../shared/email-links.js";
 import { hubErrors } from "../../shared/errors.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
+import { userIdByEmail } from "../auth/accounts.js";
 import { freshLink, linkAddressKey } from "../auth/email-links.js";
 import { user } from "../db/schema/index.js";
 import { clientAddress } from "../http/client-address.js";
@@ -135,8 +137,7 @@ export function authLinkRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void 
 		// Issued once the answer is sent, so a known address answers as fast as an unknown one.
 		const headers = c.req.raw.headers;
 		later.run(async () => {
-			const known = db.select({ id: user.id }).from(user).where(eq(user.email, email)).get();
-			if (!known || !linkLimits.perEmail.take(linkAddressKey(email))) return;
+			if (!userIdByEmail(db, email) || !linkLimits.perEmail.take(linkAddressKey(email))) return;
 			if (kind === "passwordReset") await auth.api.requestPasswordReset({ body: { email } });
 			else await auth.api.signInMagicLink({ body: { email }, headers });
 		});
@@ -156,10 +157,12 @@ export function authLinkRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void 
 			if (!(error instanceof APIError) || error.statusCode !== 400) throw error;
 			return refuseLink(c);
 		}
-		if (mailers.current()) {
-			db.transaction((tx) => enqueue(tx, { kind: "email.send", payload: { template: "passwordChanged", userId } }));
-			queue.poke();
-		}
+		const emailOn = mailers.current() !== undefined;
+		db.transaction((tx) => {
+			recordAudit(tx, { actor: userId, action: "password_reset" });
+			if (emailOn) enqueue(tx, { kind: "email.send", payload: { template: "passwordChanged", userId } });
+		});
+		if (emailOn) queue.poke();
 		return c.body(null, 204);
 	});
 
@@ -178,6 +181,7 @@ export function authLinkRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void 
 				returnHeaders: true,
 			});
 			for (const cookie of headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
+			recordAudit(db, { actor: response.user.id, action: "sign_in_link_used" });
 			return c.json(describeMe(deps, response.user.id, response.token), 200);
 		} catch (error) {
 			// Better Auth answers a refused link with a redirect to its error page.

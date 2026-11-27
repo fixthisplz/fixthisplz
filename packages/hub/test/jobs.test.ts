@@ -1,9 +1,15 @@
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HubDatabase } from "../src/server/db/database.js";
 import { openDatabase } from "../src/server/db/database.js";
 import { jobs } from "../src/server/db/schema/index.js";
 import { claimJob, enqueue, JOB_LEASE_MS } from "../src/server/jobs/queue.js";
-import { ensureRecurring, nextMaintenance, recurringHandlers } from "../src/server/jobs/recurring.js";
+import {
+	ensureRecurring,
+	nextMaintenance,
+	recurringHandlers,
+	rescheduleMaintenance,
+} from "../src/server/jobs/recurring.js";
 import {
 	createWorker,
 	type JobHandlers,
@@ -353,11 +359,11 @@ describe("the worker", () => {
 
 describe("jobs.prune", () => {
 	function pruneQueue() {
-		const { db } = testDatabase();
+		const { db, dataDir } = testDatabase();
 		const clock = testClock(Date.UTC(2026, 10, 26, 12));
 		const worker = createWorker({
 			db,
-			handlers: recurringHandlers(db),
+			handlers: recurringHandlers({ db, dataDir, log: () => {} }),
 			log: () => {},
 			now: clock.now,
 			random: () => 0.5,
@@ -378,9 +384,42 @@ describe("jobs.prune", () => {
 		return { db, clock, worker, old, kinds };
 	}
 
-	it("runs at the next 03:00 UTC", () => {
-		expect(nextMaintenance(new Date(Date.UTC(2026, 10, 26, 2, 59)))).toEqual(new Date(Date.UTC(2026, 10, 26, 3)));
-		expect(nextMaintenance(new Date(Date.UTC(2026, 10, 26, 3)))).toEqual(new Date(Date.UTC(2026, 10, 27, 3)));
+	it("runs at the next maintenance hour, UTC", () => {
+		const at = (day: number, hour: number, minute = 0) => new Date(Date.UTC(2026, 10, day, hour, minute));
+		expect(nextMaintenance(at(26, 2, 59), 3)).toEqual(at(26, 3));
+		expect(nextMaintenance(at(26, 3), 3)).toEqual(at(27, 3));
+		expect(nextMaintenance(at(26, 3, 1), 3)).toEqual(at(27, 3));
+		expect(nextMaintenance(at(26, 23, 30), 0)).toEqual(at(27, 0));
+		expect(nextMaintenance(at(26, 0), 23)).toEqual(at(26, 23));
+		expect(nextMaintenance(at(26, 23), 23)).toEqual(at(27, 23));
+	});
+
+	it("follows a change of the hour, unless it is running", () => {
+		const { db, clock, kinds } = pruneQueue();
+		ensureRecurring(db, clock.now());
+		changeDeliverySettings(db, { maintenanceHourUtc: 22 });
+
+		rescheduleMaintenance(db, clock.now());
+		expect(kinds().at(-1)).toMatchObject({ kind: "jobs.prune", runAt: new Date(Date.UTC(2026, 10, 26, 22)) });
+
+		db.update(jobs)
+			.set({ lockedUntil: new Date(clock.now().getTime() + 60_000) })
+			.where(eq(jobs.kind, "jobs.prune"))
+			.run();
+		changeDeliverySettings(db, { maintenanceHourUtc: 5 });
+		rescheduleMaintenance(db, clock.now());
+		expect(kinds().at(-1)).toMatchObject({ runAt: new Date(Date.UTC(2026, 10, 26, 22)) });
+	});
+
+	it("is queued at the hour set, and runs again at it", async () => {
+		const { db, clock, worker, kinds } = pruneQueue();
+		changeDeliverySettings(db, { maintenanceHourUtc: 6 });
+		ensureRecurring(db, clock.now());
+		expect(kinds().at(-1)).toMatchObject({ runAt: new Date(Date.UTC(2026, 10, 27, 6)) });
+
+		await runJobs({ worker, clock }, { advanceMs: 19 * 3_600_000 });
+
+		expect(kinds().at(-1)).toMatchObject({ kind: "jobs.prune", runAt: new Date(Date.UTC(2026, 10, 28, 6)) });
 	});
 
 	it("is queued once, however often the hub starts", () => {

@@ -76,10 +76,8 @@ export const reportDetailSchema = z.object({
 	/** What the widget captured, as report.schema.json describes it; show it as text, never as HTML. */
 	context: z.looseObject({}).describe("The report's context (report.schema.json)"),
 	hasScreenshot: z.boolean(),
-	/** The address the reporter left, decrypted; null when none, or when it no longer decrypts. */
+	/** The address the reporter left, decrypted; null when none. */
 	reporterEmail: z.string().nullable(),
-	/** The reporter left an address that no longer decrypts: `FIXTHISPLZ_SECRET` changed since. */
-	reporterEmailUnreadable: z.boolean(),
 	status: z.string(),
 	priority: z.string(),
 	/** The user the report is assigned to; null when unassigned or when that user is gone. */
@@ -89,6 +87,14 @@ export const reportDetailSchema = z.object({
 	statusChangedAt: z.string().nullable(),
 	/** When it reached a done status; null while it is not done. */
 	doneAt: z.string().nullable(),
+	/** When retention or the forget mode removed the screenshot (spec §9). */
+	screenshotRemovedAt: z.string().nullable(),
+	/** When retention or the forget mode removed the reporter's e-mail. */
+	reporterEmailRemovedAt: z.string().nullable(),
+	/** When an erasure anonymised the report at the reporter's request (spec §11.3). */
+	anonymisedAt: z.string().nullable(),
+	/** It has a screenshot whose file is gone (after a restore): "Screenshot no longer available". */
+	screenshotMissing: z.boolean(),
 });
 
 export type ReportDetail = z.infer<typeof reportDetailSchema>;

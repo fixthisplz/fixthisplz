@@ -52,15 +52,37 @@ export interface HubSeed {
 	projectId: number;
 	reportId: number;
 	webhookId: number;
+	/** A second report, anonymised at its reporter's request. */
+	anonymisedReportId: number;
 	/** The pending invitation's page, `/invitations/<token>`. */
 	invitationPath: string;
+}
+
+/** The reporter of the seed's first report: Settings → Privacy finds it. */
+export const SEED_REPORTER = "a.visitor.with.a.long.address@example.com";
+
+// Sends a report from the seeded site; the public endpoint takes 10 a minute from one address, and every worker seeds
+// its own hub data from the same one, so a refusal for the rate waits and tries again.
+async function sendReport(
+	request: APIRequestContext,
+	publicKey: string,
+	multipart: Record<string, string | { name: string; mimeType: string; buffer: Buffer }>,
+): Promise<{ id: number }> {
+	for (let attempt = 0; ; attempt++) {
+		const response = await request.post(`/api/v1/projects/${publicKey}/reports`, {
+			headers: { Origin: SITE },
+			multipart: { context: JSON.stringify(context), ...multipart },
+		});
+		if (response.status() !== 429 || attempt === 20) return ok<{ id: number }>(Promise.resolve(response));
+		await new Promise((done) => setTimeout(done, 5_000));
+	}
 }
 
 /**
  * Creates through the API, as the signed-in admin of `request`, what every screen needs to show its content: a project
  * with a long name and an allowed site, a report sent from that site with `screenshot` (a JPEG) and a long page
- * address, a note on it, a webhook to a closed local port (so the report's delivery fails and its job retries), and a
- * pending invitation.
+ * address, a note on it, a webhook to a closed local port (so the report's delivery fails and its job retries), a
+ * second report anonymised at its reporter's request, and a pending invitation.
  */
 export async function seedHub(request: APIRequestContext, screenshot: Buffer): Promise<HubSeed> {
 	const me = await ok<{ csrfToken: string }>(request.get("/api/v1/me"));
@@ -78,21 +100,27 @@ export async function seedHub(request: APIRequestContext, screenshot: Buffer): P
 		format: "slack",
 		events: ["report.created", "report.status_changed"],
 	});
-	const sent = await ok<{ id: number }>(
-		request.post(`/api/v1/projects/${project.key.publicKey}/reports`, {
-			headers: { Origin: SITE },
-			multipart: {
-				description:
-					"The Buy now button does nothing on the payment step, and the total under it overlaps the coupon field when the coupon is long.",
-				context: JSON.stringify(context),
-				reporter_email: "a.visitor.with.a.long.address@example.com",
-				screenshot: { name: "screenshot.jpg", mimeType: "image/jpeg", buffer: screenshot },
-			},
-		}),
-	);
+	const sent = await sendReport(request, project.key.publicKey, {
+		description:
+			"The Buy now button does nothing on the payment step, and the total under it overlaps the coupon field when the coupon is long.",
+		reporter_email: SEED_REPORTER,
+		screenshot: { name: "screenshot.jpg", mimeType: "image/jpeg", buffer: screenshot },
+	});
 	await post(`/api/v1/reports/${sent.id}/notes`, {
 		body: "Reproduced on a phone: https://shop.example.com/checkout/payment/a-rather-long-path-that-a-narrow-screen-has-to-wrap",
 		mentions: [],
+	});
+
+	// Unique per worker, so the erasure takes this worker's report only.
+	const erasedReporter = `erased.${Date.now()}.${Math.random().toString(36).slice(2)}@example.com`;
+	const anonymised = await sendReport(request, project.key.publicKey, {
+		description: "Please remove what I sent.",
+		reporter_email: erasedReporter,
+	});
+	await post("/api/v1/privacy/reporter/erase", {
+		email: erasedReporter,
+		reportIds: [anonymised.id],
+		mode: "anonymise",
 	});
 
 	const invitation = await post<{ link: string }>("/api/v1/invitations", {
@@ -102,10 +130,20 @@ export async function seedHub(request: APIRequestContext, screenshot: Buffer): P
 		access: { scope: "all", rights: { reports: "write", settings: "read", notifications: "none" } },
 	});
 
+	// A backup for Settings → Backups' list; another worker's may be the one being written (409).
+	const backUp = await request.post("/api/v1/backups", { headers });
+	expect([202, 409], await backUp.text()).toContain(backUp.status());
+	await expect
+		.poll(async () => (await ok<{ backups: unknown[] }>(request.get("/api/v1/backups"))).backups.length, {
+			timeout: 20_000,
+		})
+		.toBeGreaterThan(0);
+
 	return {
 		projectId: project.id,
 		reportId: sent.id,
 		webhookId: webhook.id,
+		anonymisedReportId: anonymised.id,
 		invitationPath: new URL(invitation.link).pathname,
 	};
 }
@@ -129,6 +167,13 @@ export interface HubPage {
 const openDialog = (button: string) => async (page: Page) => {
 	await page.getByRole("button", { name: button, exact: true }).click();
 	await expect(page.getByRole("dialog").getByRole("heading").first()).toBeVisible();
+};
+
+// Settings → Privacy with the seed's reporter found.
+const findReporter = (email: string) => async (page: Page) => {
+	await page.getByLabel("Reporter's e-mail").fill(email);
+	await page.getByRole("button", { name: "Find", exact: true }).click();
+	await expect(page.getByRole("heading", { name: /^Reports from this address/ })).toBeVisible();
 };
 
 /** Every screen of the hub, signed out and as the admin, with the dialogs, menus and panels they open. */
@@ -170,6 +215,7 @@ export function dashboardPages(seed: HubSeed): HubPage[] {
 			},
 		},
 		{ name: "report", path: report },
+		{ name: "report, anonymised", path: `/reports/${seed.anonymisedReportId}` },
 		{ name: "board", path: `/board${board}` },
 		{ name: "board, report open", path: `/board/${seed.reportId}${board}` },
 		{
@@ -211,6 +257,37 @@ export function dashboardPages(seed: HubSeed): HubPage[] {
 		{ name: "settings e-mail", path: "/settings/email" },
 		{ name: "settings webhooks", path: "/settings/webhooks" },
 		{ name: "settings jobs", path: "/settings/jobs" },
+		{ name: "settings privacy", path: "/settings/privacy" },
+		{ name: "settings privacy, reporter found", path: "/settings/privacy", open: findReporter(SEED_REPORTER) },
+		{
+			name: "settings privacy, nobody found",
+			path: "/settings/privacy",
+			open: findReporter("nobody.here@example.com"),
+		},
+		{
+			name: "settings privacy, erase dialog",
+			path: "/settings/privacy",
+			open: async (page) => {
+				await findReporter(SEED_REPORTER)(page);
+				await openDialog("Erase…")(page);
+			},
+		},
+		// The seed's own actions (project, webhook, invitation) give the audit its entries.
+		{ name: "settings audit", path: "/settings/audit" },
+		{ name: "settings audit, filtered to nothing", path: "/settings/audit?group=operations" },
+		// The seed's backup gives the list its row.
+		{ name: "settings backups", path: "/settings/backups" },
+		{
+			name: "settings backups, delete dialog",
+			path: "/settings/backups",
+			open: async (page) => {
+				await page
+					.getByRole("button", { name: /^Delete fixthisplz-/ })
+					.first()
+					.click();
+				await expect(page.getByRole("dialog").getByRole("heading").first()).toBeVisible();
+			},
+		},
 		{ name: "settings preferences", path: "/settings/preferences" },
 		{ name: "profile account", path: "/profile/account" },
 		{ name: "profile password", path: "/profile/password" },

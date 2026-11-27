@@ -139,7 +139,7 @@ describe("notification preferences", () => {
 			choices: DEFAULTS(false),
 			projects: [{ projectId: shop.id, hub: null, email: true }],
 		});
-		deleteProject(hub.db, hub.config.dataDir, shop.id);
+		deleteProject(hub.db, hub.config.dataDir, shop.id, member.id);
 
 		expect(readNotificationPrefs(hub.db, member).projects.map((entry) => entry.name)).toEqual(["Blog"]);
 		replaceNotificationPrefs(hub.db, member, { choices: DEFAULTS(false), projects: [] });

@@ -1,0 +1,40 @@
+# The hub behind Caddy, which gets and renews the HTTPS certificate (spec §12). From packages/hub:
+#   1. point the DNS of your domain (bugs.example.com below and in Caddyfile.example) at this server;
+#   2. write .env beside this file: FIXTHISPLZ_SECRET=<openssl rand -base64 32> and FIXTHISPLZ_URL=https://bugs.example.com;
+#   3. cp Caddyfile.example Caddyfile, set your domain, then `docker compose up -d` and read the setup code with
+#      `docker compose logs hub`.
+services:
+  hub:
+    build:
+      context: ../..
+      dockerfile: packages/hub/Dockerfile
+    env_file: .env
+    environment:
+      # Caddy is the only client the hub sees: the visitor's address comes from X-Forwarded-For.
+      FIXTHISPLZ_TRUST_PROXY: "true"
+    volumes:
+      - hub-data:/data
+    read_only: true
+    restart: unless-stopped
+    # The hub stops in up to 10 seconds, plus the database's close.
+    stop_grace_period: 30s
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      hub:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  hub-data:
+  caddy-data:
+  caddy-config:

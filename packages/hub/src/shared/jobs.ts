@@ -12,6 +12,12 @@ export type JobState = (typeof jobStates)[number];
 export const jobKinds = ["email", "webhook", "event", "maintenance"] as const;
 export type JobKindGroup = (typeof jobKinds)[number];
 
+/**
+ * What a maintenance job does: the daily maintenance, a secret rotation's reseal, the sealing of older screenshots,
+ * the retention run at once, Back up now.
+ */
+export const maintenanceTasks = ["maintenance", "reseal", "sealScreenshots", "retention", "backup"] as const;
+
 /** The e-mails a job sends, as `email.send` payloads name them. */
 export const emailTemplates = [
 	"invitation",
@@ -41,9 +47,17 @@ export const jobSummarySchema = z.discriminatedUnion("kind", [
 		event: z.string().nullable(),
 	}),
 	z.object({ kind: z.literal("event"), type: z.string(), project: z.string().nullable() }),
-	z.object({ kind: z.literal("maintenance") }),
+	z.object({
+		kind: z.literal("maintenance"),
+		task: z
+			.enum(maintenanceTasks)
+			.describe(
+				"The daily maintenance, or a one-off task: the secret's reseal, the screenshots' sealing, the retention, a backup",
+			),
+	}),
 ]);
 export type JobSummary = z.infer<typeof jobSummarySchema>;
+export type MaintenanceTask = (typeof maintenanceTasks)[number];
 
 /** One job of the Jobs view. */
 export const jobEntrySchema = z.object({

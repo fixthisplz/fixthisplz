@@ -126,7 +126,7 @@ export function createMailers({
 		let fromEnvironment: ClosableMailer | undefined;
 		return { current: () => (fromEnvironment ??= build({ url: smtpUrl }, config.smtpFrom, log)) };
 	}
-	const seal = mailServerSealer(config.secret);
+	const seal = mailServerSealer(config);
 	let built: { server: string; mailer: ClosableMailer } | undefined;
 	return {
 		current() {

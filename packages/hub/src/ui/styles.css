@@ -1200,6 +1200,22 @@ input[aria-invalid="true"] {
 	gap: 8px;
 }
 
+/* Settings → Audit: its filters, in a row that wraps, as the reports' filter bar but inside the pane. */
+.audit-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 12px 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+
+.audit-what .hint {
+	display: block;
+}
+
 /* Below 640px, where `.team` rows become blocks, a cell with a `data-label` names its column (jobs, deliveries). */
 @media (max-width: 640px) {
 	.team td[data-label]::before {
@@ -1844,6 +1860,22 @@ input[aria-invalid="true"] {
 	text-align: center;
 }
 
+/* The warning dot of Settings and Backups (spec §9): a non-text mark, 3:1 on the rail and on the pane in both themes. */
+.attention-dot {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-left: 6px;
+	border-radius: 50%;
+	background: var(--red);
+	vertical-align: middle;
+	flex: none;
+}
+
+.rail nav .attention-dot {
+	margin-left: auto;
+}
+
 .inbox {
 	display: grid;
 	grid-template-columns: minmax(356px, 42%) minmax(0, 1fr);
@@ -1998,11 +2030,13 @@ a.btn {
 
 /* On a phone the filters share the width, two by row, the project alone on the first one. */
 @media (max-width: 640px) {
-	.filters > .filter {
+	.filters > .filter,
+	.audit-filters > .filter {
 		flex: 1 1 calc(50% - 4px);
 	}
 
-	.filters > .date-range {
+	.filters > .date-range,
+	.audit-filters > .date-range {
 		flex-basis: 100%;
 	}
 
@@ -2539,8 +2573,19 @@ button.track-item[aria-disabled="true"] {
 	color: var(--purple);
 }
 
-.shot-failed {
+.shot-failed,
+.shot-gone {
 	margin-bottom: 26px;
+}
+
+/* An anonymised report's banner, above what is left of its description (spec §9). */
+.report-pane .notice {
+	margin: 0 0 12px;
+	padding: 10px 12px;
+	border-left: 3px solid var(--purple);
+	background: color-mix(in srgb, var(--purple) 10%, transparent);
+	border-radius: var(--r-s);
+	font-size: 13px;
 }
 
 .dialog:has(.shot-full) {
@@ -3764,4 +3809,91 @@ button.track-item[aria-disabled="true"] {
 	.per-project td {
 		width: auto;
 	}
+}
+
+/* Settings → Privacy: the retention's preview and Apply now, then the reporter requests. */
+.retention-preview {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	margin: 12px 0 16px;
+}
+
+.retention-counts {
+	margin: 0;
+}
+
+.reporter-find {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	margin: 12px 0;
+}
+
+.reporter-find-label {
+	font-weight: 600;
+}
+
+.reporter-find-input {
+	flex: 1 1 240px;
+	min-width: 0;
+}
+
+.found-note {
+	display: block;
+}
+
+.reporter-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-top: 16px;
+}
+
+.reporter-chosen {
+	margin: 0;
+}
+
+/* Settings → Backups: where the backups stand, the files, the restore's steps. */
+.backup-status {
+	margin: 12px 0 20px;
+}
+
+.backup-status :where(p) {
+	margin: 0 0 6px;
+}
+
+.backup-status .actions {
+	margin-top: 12px;
+}
+
+.backups .backup-name {
+	overflow-wrap: anywhere;
+}
+
+.backup-actions {
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+/* On a wide screen the dates, sizes and buttons keep to one line; the name wraps instead. */
+@media (min-width: 641px) {
+	.backups td:not(.backup-name) {
+		white-space: nowrap;
+	}
+
+	.backup-actions {
+		flex-wrap: nowrap;
+	}
+}
+
+.restore-steps {
+	margin: 8px 0 12px;
+	padding-left: 20px;
+}
+
+.restore-steps li + li {
+	margin-top: 4px;
 }

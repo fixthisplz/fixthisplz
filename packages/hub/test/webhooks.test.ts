@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { webhookDeliveries, webhooks } from "../src/server/db/schema/index.js";
 import { createProject } from "../src/server/projects.js";
@@ -235,6 +236,33 @@ describe("webhook routes", () => {
 			events: ["report.assigned"],
 			enabled: false,
 		});
+	});
+
+	it("shows a webhook whose URL the forget mode lost, and enables it again only with a new URL", async () => {
+		const { hub, admin, base, create } = await webhookHub();
+		const { body } = await create(admin);
+		hub.db.update(webhooks).set({ urlEnc: "", enabled: false }).where(eq(webhooks.id, body.webhook.id)).run();
+		const path = `${base}/${body.webhook.id}`;
+
+		expect(await (await call(hub.app, "GET", base, { session: admin })).json()).toMatchObject({
+			webhooks: [{ urlLost: true, enabled: false }],
+		});
+		expect(await (await call(hub.app, "GET", path, { session: admin })).json()).toMatchObject({
+			url: null,
+			urlLost: true,
+		});
+		const enabled = await call(hub.app, "PATCH", path, { session: admin, body: { enabled: true } });
+		expect(enabled.status).toBe(400);
+		expect((await enabled.json()).code).toBe("hub_invalid_request");
+		expect(await (await call(hub.app, "POST", `${path}/test`, { session: admin })).json()).toEqual({
+			ok: false,
+			status: null,
+			error: "URL lost: enter it again",
+		});
+
+		const fixed = await call(hub.app, "PATCH", path, { session: admin, body: { url: SLACK, enabled: true } });
+
+		expect(await fixed.json()).toMatchObject({ url: SLACK, urlLost: false, enabled: true });
 	});
 
 	it("reveals and rotates the secret", async () => {

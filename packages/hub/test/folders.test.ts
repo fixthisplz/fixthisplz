@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { packageFolders } from "../src/server/folders.js";
 
 describe("packageFolders", () => {
-	it("finds the migrations and the dashboard two levels above the server's module", () => {
+	it("finds the migrations, the dashboard and the widget two levels above the server's module", () => {
 		expect(packageFolders("file:///opt/hub/dist/server/main.js")).toEqual({
 			migrations: "/opt/hub/migrations",
 			ui: "/opt/hub/dist/ui",
+			widget: "/opt/hub/dist/widget",
 		});
 	});
 
@@ -13,6 +14,7 @@ describe("packageFolders", () => {
 		expect(packageFolders("file:///home/a%20b/proj%C3%A9t/hub/src/server/main.ts")).toEqual({
 			migrations: "/home/a b/projét/hub/migrations",
 			ui: "/home/a b/projét/hub/dist/ui",
+			widget: "/home/a b/projét/hub/dist/widget",
 		});
 	});
 });

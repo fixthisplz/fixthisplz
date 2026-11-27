@@ -1,0 +1,14 @@
+# The context of packages/hub/Dockerfile: the workspace without what the image builds again or never needs.
+**/node_modules
+**/dist
+**/data
+.git
+.claude
+adapters
+**/test-results
+**/playwright-report
+**/.vitest
+**/coverage
+image.png
+**/.env
+**/.env.*

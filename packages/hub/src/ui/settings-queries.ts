@@ -1,22 +1,41 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me } from "../shared/account.js";
 import type {
+	BackupSettingsPatch,
 	DeliverySettingsPatch,
 	EmailStatus,
 	EmailTestResult,
 	GeneralSettingsPatch,
 	MailServerInput,
+	PrivacySettingsPatch,
 } from "../shared/settings.js";
-import type { DeliverySettings, GeneralSettings } from "../shared/settings-values.js";
+import type { BackupSettings, DeliverySettings, GeneralSettings, PrivacySettings } from "../shared/settings-values.js";
 import { api } from "./api.js";
 import { queryKeys } from "./query-client.js";
 
+// A section of values as stored (`GET /settings/<section>`, admin).
+const useSection = <T>(queryKey: readonly string[], path: string) =>
+	useQuery({ queryKey, queryFn: () => api.get<T>(path) });
+
+// Changes some values of a section (`PATCH /settings/<section>`), then stores every value the hub answers; the audit
+// gains an entry, and what depends on the values (`stale`) is read again.
+function useChangeSection<T, P>(queryKey: readonly string[], path: string, stale: readonly (readonly string[])[] = []) {
+	const client = useQueryClient();
+	return useMutation({
+		mutationFn: (patch: P) => api.patch<T>(path, patch),
+		onSuccess: (answer) => {
+			client.setQueryData(queryKey, answer);
+			for (const key of [queryKeys.audit().slice(0, 1), ...stale]) void client.invalidateQueries({ queryKey: key });
+		},
+	});
+}
+
+// What the backup and maintenance values change: the next daily backup, the low disk warning, the dot behind them.
+const BACKUP_STATUS = [queryKeys.backups, queryKeys.status];
+
 /** Settings → General as stored (`GET /settings/general`, admin). */
 export function useGeneralSettings() {
-	return useQuery({
-		queryKey: queryKeys.generalSettings,
-		queryFn: () => api.get<GeneralSettings>("/settings/general"),
-	});
+	return useSection<GeneralSettings>(queryKeys.generalSettings, "/settings/general");
 }
 
 /** Changes the general settings (`PATCH /settings/general`); the rail and the bell follow at once. */
@@ -28,25 +47,49 @@ export function useChangeGeneralSettings() {
 			client.setQueryData(queryKeys.generalSettings, answer);
 			const hub = { name: answer.hubName, notificationRefreshSeconds: answer.notificationRefreshSeconds };
 			client.setQueryData<Me | null>(queryKeys.me, (me) => (me ? { ...me, hub } : me));
+			void client.invalidateQueries({ queryKey: queryKeys.audit().slice(0, 1) });
 		},
 	});
 }
 
 /** The queue, e-mail and webhook values as stored (`GET /settings/delivery`, admin). */
 export function useDeliverySettings() {
-	return useQuery({
-		queryKey: queryKeys.deliverySettings,
-		queryFn: () => api.get<DeliverySettings>("/settings/delivery"),
-	});
+	return useSection<DeliverySettings>(queryKeys.deliverySettings, "/settings/delivery");
 }
 
-/** Changes some of them (`PATCH /settings/delivery`), then stores every value the hub answers. */
+/** Changes some of them (`PATCH /settings/delivery`), then stores every value the hub answers; the maintenance hour moves the next backup. */
 export function useChangeDeliverySettings() {
-	const client = useQueryClient();
-	return useMutation({
-		mutationFn: (patch: DeliverySettingsPatch) => api.patch<DeliverySettings>("/settings/delivery", patch),
-		onSuccess: (answer) => client.setQueryData(queryKeys.deliverySettings, answer),
-	});
+	return useChangeSection<DeliverySettings, DeliverySettingsPatch>(
+		queryKeys.deliverySettings,
+		"/settings/delivery",
+		BACKUP_STATUS,
+	);
+}
+
+/** Settings → Privacy as stored (`GET /settings/privacy`, admin). */
+export function usePrivacySettings() {
+	return useSection<PrivacySettings>(queryKeys.privacySettings, "/settings/privacy");
+}
+
+/** Changes some retention values (`PATCH /settings/privacy`); the retention's preview follows. */
+export function useChangePrivacySettings() {
+	return useChangeSection<PrivacySettings, PrivacySettingsPatch>(queryKeys.privacySettings, "/settings/privacy", [
+		queryKeys.retentionPreview,
+	]);
+}
+
+/** Settings → Backups' values as stored (`GET /settings/backups`, admin). */
+export function useBackupSettings() {
+	return useSection<BackupSettings>(queryKeys.backupSettings, "/settings/backups");
+}
+
+/** Changes some backup values (`PATCH /settings/backups`); the status and its warning dot follow. */
+export function useChangeBackupSettings() {
+	return useChangeSection<BackupSettings, BackupSettingsPatch>(
+		queryKeys.backupSettings,
+		"/settings/backups",
+		BACKUP_STATUS,
+	);
 }
 
 /** E-mail delivery: on or off, where its mail server comes from, that server (`GET /settings/email`, admin). */

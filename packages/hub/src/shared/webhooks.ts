@@ -27,6 +27,9 @@ export const webhookSchema = z.object({
 	format: z.enum(webhookFormats),
 	events: z.array(z.enum(webhookEvents)),
 	enabled: z.boolean(),
+	urlLost: z
+		.boolean()
+		.describe("The URL was lost with the secret that sealed it: enter it again to enable the webhook"),
 	createdAt: z.iso.datetime(),
 	lastDelivery: z
 		.object({ state: z.enum(deliveryStates), at: z.iso.datetime() })
@@ -35,7 +38,7 @@ export const webhookSchema = z.object({
 });
 export type Webhook = z.infer<typeof webhookSchema>;
 
-/** One webhook in full: `url` only for someone with `notifications: write`, null otherwise. */
+/** One webhook in full: `url` only for someone with `notifications: write`, null otherwise or once lost. */
 export const webhookDetailSchema = webhookSchema.extend({ url: z.string().nullable() });
 export type WebhookDetail = z.infer<typeof webhookDetailSchema>;
 

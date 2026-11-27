@@ -8,6 +8,7 @@ import { assigneeSchema } from "../../shared/reports.js";
 import { projectMemberSchema } from "../../shared/team.js";
 import { type Actor, can, isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
 import { actorOf } from "../http/actor.js";
 import type { HubEnv, SignedIn } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
@@ -285,7 +286,12 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	app.openapi(createProjectRoute, (c) => {
 		const actor = actorOf(db, c.var.signedIn);
 		if (!isAdmin(actor)) return fail(c, hubErrors.forbidden, "Only an admin creates projects.");
-		return c.json(describe(createProject(db, c.req.valid("json")), actor), 201);
+		const created = db.transaction(() => {
+			const row = createProject(db, c.req.valid("json"));
+			recordAudit(db, { actor: actor.id, action: "project.created", projectId: row.id });
+			return row;
+		});
+		return c.json(describe(created, actor), 201);
 	});
 
 	app.openapi(getProjectRoute, (c) => {
@@ -299,14 +305,33 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const { id } = c.req.valid("param");
 		const opened = openProject(c.var.signedIn, id, settingsWrite);
 		if (opened.refusal) return refuse(c, opened.refusal);
-		return c.json(describe(updateProject(db, id, c.req.valid("json")), opened.actor), 200);
+		const actor = opened.actor.id;
+		const updated = db.transaction(() => {
+			const before = opened.row;
+			const after = updateProject(db, id, c.req.valid("json"));
+			if ((before.archivedAt === null) !== (after.archivedAt === null)) {
+				recordAudit(db, { actor, action: after.archivedAt ? "project.archived" : "project.unarchived", projectId: id });
+			}
+			if (
+				before.maskingEnabled !== after.maskingEnabled ||
+				JSON.stringify(before.maskedParams) !== JSON.stringify(after.maskedParams)
+			) {
+				const data = {
+					enabled: { from: before.maskingEnabled, to: after.maskingEnabled },
+					params: { from: before.maskedParams.length, to: after.maskedParams.length },
+				};
+				recordAudit(db, { actor, action: "project.masking_changed", projectId: id, data });
+			}
+			return after;
+		});
+		return c.json(describe(updated, opened.actor), 200);
 	});
 
 	app.openapi(deleteProjectRoute, (c) => {
 		const { id } = c.req.valid("param");
 		const opened = openProject(c.var.signedIn, id, isAdmin);
 		if (opened.refusal) return refuse(c, opened.refusal);
-		deleteProject(db, config.dataDir, id);
+		deleteProject(db, config.dataDir, id, opened.actor.id);
 		return c.body(null, 204);
 	});
 
@@ -323,7 +348,12 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const origin = normalizeOrigin(c.req.valid("json").origin);
 		if (!origin) return fail(c, hubErrors.originInvalid, "Give an origin such as https://www.example.com.");
-		if (!addOrigin(db, id, origin)) return fail(c, hubErrors.originExists, "The project already allows this origin.");
+		const added = db.transaction(() => {
+			if (!addOrigin(db, id, origin)) return false;
+			recordAudit(db, { actor: opened.actor.id, action: "project.origin_added", projectId: id, data: { origin } });
+			return true;
+		});
+		if (!added) return fail(c, hubErrors.originExists, "The project already allows this origin.");
 		return c.json({ origins: listOrigins(db, id) }, 201);
 	});
 
@@ -333,7 +363,12 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const origin = normalizeOrigin(c.req.valid("query").origin);
 		if (!origin) return fail(c, hubErrors.originInvalid, "Give an origin such as https://www.example.com.");
-		if (!removeOrigin(db, id, origin)) return fail(c, hubErrors.notFound, "The project does not allow this origin.");
+		const removed = db.transaction(() => {
+			if (!removeOrigin(db, id, origin)) return false;
+			recordAudit(db, { actor: opened.actor.id, action: "project.origin_removed", projectId: id, data: { origin } });
+			return true;
+		});
+		if (!removed) return fail(c, hubErrors.notFound, "The project does not allow this origin.");
 		return c.json({ origins: listOrigins(db, id) }, 200);
 	});
 
@@ -364,6 +399,11 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		if (opened.refusal) return refuse(c, opened.refusal);
 		// Without a body the validator does not run, so the schema's default is not applied.
 		const { grace = true } = c.req.valid("json");
-		return c.json(describe(replacePublicKey(db, id, { grace }), opened.actor), 200);
+		const replaced = db.transaction(() => {
+			const row = replacePublicKey(db, id, { grace });
+			recordAudit(db, { actor: opened.actor.id, action: "project.key_replaced", projectId: id, data: { grace } });
+			return row;
+		});
+		return c.json(describe(replaced, opened.actor), 200);
 	});
 }

@@ -92,6 +92,20 @@
       "when": 1795707883229,
       "tag": "0012_hub_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1795721221940,
+      "tag": "0013_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1795723911727,
+      "tag": "0014_report_privacy",
+      "breakpoints": true
     }
   ]
 }

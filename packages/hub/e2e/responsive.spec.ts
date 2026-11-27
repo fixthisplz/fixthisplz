@@ -6,6 +6,8 @@ let seed: HubSeed;
 
 // Each worker seeds its own project: the tests only read what it creates.
 test.beforeAll(async ({ browser }) => {
+	// The seed's reports may wait for the public endpoint's rate limit, shared by every worker.
+	test.setTimeout(150_000);
 	const admin = await browser.newContext({
 		baseURL: HUB_URL,
 		storageState: ADMIN_STATE,
@@ -23,7 +25,13 @@ test.beforeAll(async ({ browser }) => {
 
 // One test per page and width, so a failure names both. The seed exists once beforeAll ran, so the list is built
 // from placeholder ids and each test looks its page up by name.
-const names = dashboardPages({ projectId: 0, reportId: 0, webhookId: 0, invitationPath: "" }).map(({ name }) => name);
+const names = dashboardPages({
+	projectId: 0,
+	reportId: 0,
+	webhookId: 0,
+	anonymisedReportId: 0,
+	invitationPath: "",
+}).map(({ name }) => name);
 
 for (const name of names) {
 	for (const width of WIDTHS) {

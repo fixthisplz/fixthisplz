@@ -28,6 +28,7 @@ const PROJECT: Project = {
 		publicKey: "pk_abc",
 		endpoint: "https://hub/api/v1/projects/pk_abc/reports",
 		settingsUrl: "https://hub/api/v1/projects/pk_abc/widget-settings",
+		widgetUrl: "https://hub/widget.js",
 		previousKeyExpiresAt: null,
 	},
 	masking: { enabled: true, keys: ["token", "ticket"] },

@@ -17,6 +17,8 @@ The index of everything reusable in FixThisPlz: functions and helpers, services,
 
 | Name | Location | What it does | When to use (or not) |
 |---|---|---|---|
+| `docker-smoke.sh IMAGE` | [`scripts/docker-smoke.sh`](scripts/docker-smoke.sh) | Runs a hub image read-only on a new volume and a free local port and checks it: size under its budget, `/health/ready` 200, setup code logged, `HEALTHCHECK` command, not root, `/widget.js` served, `docker stop` within 30 s with exit code 0; removes its container and volume | CI's `docker` job after the build; locally after `docker build -f packages/hub/Dockerfile .` |
+| `.dockerignore` | [`.dockerignore`](.dockerignore) | Keeps `node_modules`, builds, data, `.git`, `adapters/` and secrets out of the context of [`packages/hub/Dockerfile`](packages/hub/Dockerfile) (the image and `compose.yaml` are in the hub's catalogue) | Edit when a new folder must not reach the image's build |
 | `check-catalogue` | [`scripts/check-catalogue.mjs`](scripts/check-catalogue.mjs) | Checks that each package has a `CATALOGUE.md`, linked from this file, listing every name exported from `src/index.ts` | Run with `pnpm check:catalogue`; runs in CI. Follows `export * from` one level only |
 
 ## Examples and end-to-end tests

@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
 import type { LinkKind } from "../../shared/email-links.js";
 import type { Sealer } from "../crypto.js";
 import type { HubDatabase } from "../db/database.js";
-import { user } from "../db/schema/index.js";
 import { WindowLimit } from "../ingest/rate-limit.js";
 import { enqueue } from "../jobs/queue.js";
 import type { Poke } from "../jobs/worker.js";
 import type { Mailers } from "../notify/mailer.js";
+import { userIdByEmail } from "./accounts.js";
 import type { HubAuth } from "./auth.js";
 
 const WINDOW_MS = 15 * 60_000;
@@ -51,11 +50,11 @@ export function queueLinkEmail(
 	now = new Date(),
 ): void {
 	if (!mailers.current()) return;
-	const person = db.select({ id: user.id }).from(user).where(eq(user.email, email.toLowerCase())).get();
-	if (!person) return;
+	const userId = userIdByEmail(db, email);
+	if (!userId) return;
 	const payload = {
 		template: kind,
-		userId: person.id,
+		userId,
 		sealedToken: jobSealer.seal(token),
 		issuedAt: now.toISOString(),
 	};

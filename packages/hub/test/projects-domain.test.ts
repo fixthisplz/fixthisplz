@@ -1,6 +1,7 @@
 import { DEFAULT_MASKING } from "@fixthisplz/schema";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { insertAccount } from "../src/server/auth/accounts.js";
 import { priorities, projects, statuses } from "../src/server/db/schema/index.js";
 import {
 	addOrigin,
@@ -219,7 +220,8 @@ describe("createProject() and deleteProject()", () => {
 		expect(projectPriorities(db, project.id).map((entry) => entry.key)).toEqual(
 			DEFAULT_PRIORITIES.map((entry) => entry.key),
 		);
-		deleteProject(db, dataDir, project.id);
+		const adminId = insertAccount(db, { name: "Ada", email: "ada@example.com", role: "admin", passwordHash: "x" });
+		deleteProject(db, dataDir, project.id, adminId);
 
 		expect(db.select().from(statuses).where(eq(statuses.projectId, project.id)).all()).toEqual([]);
 		expect(db.select().from(priorities).where(eq(priorities.projectId, project.id)).all()).toEqual([]);

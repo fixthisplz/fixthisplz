@@ -102,6 +102,7 @@ function ReportView({
 	};
 	// The hub checked the context against report.schema.json when it received the report.
 	const context = report.context as unknown as ReportContext;
+	const reporter = reporterLine(report);
 
 	return (
 		<article className="report-pane" aria-labelledby={headingId}>
@@ -113,14 +114,14 @@ function ReportView({
 				<h2 id={headingId}>{text.title(report.number)}</h2>
 				{close}
 			</header>
+			{report.anonymisedAt ? (
+				<p className="notice" role="note">
+					{text.anonymised(formatDateTime(report.anonymisedAt))}
+				</p>
+			) : null}
 			<p className="quote">{report.description}</p>
 			<p className="byline">
-				{report.reporterEmail
-					? text.from(report.reporterEmail)
-					: report.reporterEmailUnreadable
-						? text.emailUnreadable
-						: text.anonymous}{" "}
-				·{" "}
+				{reporter ? `${reporter} · ` : null}
 				<time dateTime={report.createdAt} title={formatDateTime(report.createdAt)}>
 					{formatAge(report.createdAt)}
 				</time>
@@ -136,15 +137,19 @@ function ReportView({
 				/>
 			) : null}
 
-			{report.hasScreenshot ? (
+			{report.screenshotMissing ? (
+				<p className="muted shot-gone">{text.screenshotMissing}</p>
+			) : report.hasScreenshot ? (
 				<ReportScreenshot reportId={report.id} number={report.number} capture={context.capture} />
+			) : report.screenshotRemovedAt && !report.anonymisedAt ? (
+				<p className="muted shot-gone">{text.screenshotRemoved}</p>
 			) : null}
 
-			<ReportFacts context={context} pageUrl={report.pageUrl} />
+			<ReportFacts context={context} pageUrl={report.pageUrl} anonymised={report.anonymisedAt !== null} />
 
 			<div className="report-cols">
 				<div>
-					<BrowserLog context={context} />
+					{report.anonymisedAt ? null : <BrowserLog context={context} />}
 					<ActivityFeed
 						reportId={report.id}
 						projectId={report.projectId}
@@ -204,6 +209,14 @@ function ReportView({
 			{deleting ? <DeleteDialog report={report} onClose={() => setDeleting(false)} onDeleted={onDeleted} /> : null}
 		</article>
 	);
+}
+
+// Who reported it: their e-mail, why it is gone (retention), or that none was left; nothing for an anonymised report,
+// whose banner says it.
+function reporterLine(report: ReportDetail): string | null {
+	if (report.reporterEmail) return text.from(report.reporterEmail);
+	if (report.anonymisedAt) return null;
+	return report.reporterEmailRemovedAt ? text.emailRemoved : text.anonymous;
 }
 
 function DeleteDialog({

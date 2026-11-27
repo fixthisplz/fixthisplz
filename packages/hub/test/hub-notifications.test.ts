@@ -305,7 +305,7 @@ describe("in-hub notifications", () => {
 		const bell = await bellHub();
 		await addReport(bell.hub, bell.shop.id);
 		await bell.run();
-		const prune = recurringHandlers(bell.hub.db)["jobs.prune"];
+		const prune = recurringHandlers({ db: bell.hub.db, dataDir: bell.hub.config.dataDir, log: () => {} })["jobs.prune"];
 		const run = (now: Date) =>
 			prune?.run(
 				{},

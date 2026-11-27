@@ -2,30 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { ADMIN, call, HUB_URL, signedIn, testApp } from "./helpers.js";
 
 describe("createApp", () => {
-	it("answers the liveness check", async () => {
-		const response = await testApp().app.request("/health/live");
-
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ status: "ok" });
-	});
-
-	it("is ready once the database is open and migrated", async () => {
-		const response = await testApp().app.request("/health/ready");
-
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ status: "ok" });
-	});
-
-	it("is not ready when the database is closed", async () => {
-		const { app, db } = testApp();
-		db.$client.close();
-
-		const response = await app.request("/health/ready");
-
-		expect(response.status).toBe(503);
-		expect(await response.json()).toEqual({ status: "unavailable" });
-	});
-
 	it("serves the OpenAPI document with every route", async () => {
 		const response = await testApp().app.request("/api/v1/openapi.json");
 
@@ -101,11 +77,22 @@ describe("createApp", () => {
 			"/api/v1/users/{id}": ["delete", "get", "patch"],
 			"/api/v1/settings/general": ["get", "patch"],
 			"/api/v1/settings/delivery": ["get", "patch"],
+			"/api/v1/settings/privacy": ["get", "patch"],
+			"/api/v1/settings/backups": ["get", "patch"],
 			"/api/v1/settings/email": ["delete", "get", "put"],
 			"/api/v1/settings/email/test": ["post"],
 			"/api/v1/jobs": ["get"],
 			"/api/v1/jobs/{id}/retry": ["post"],
 			"/api/v1/jobs/{id}/cancel": ["post"],
+			"/api/v1/audit": ["get"],
+			"/api/v1/backups": ["get", "post"],
+			"/api/v1/backups/{name}": ["delete", "get"],
+			"/api/v1/status": ["get"],
+			"/api/v1/privacy/retention/preview": ["get"],
+			"/api/v1/privacy/retention/run": ["post"],
+			"/api/v1/privacy/reporter/search": ["post"],
+			"/api/v1/privacy/reporter/export": ["post"],
+			"/api/v1/privacy/reporter/erase": ["post"],
 		});
 	});
 });

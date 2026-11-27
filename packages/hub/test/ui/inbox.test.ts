@@ -25,7 +25,13 @@ function project(id: number, rights: Rights = READ, withKey = false): Project {
 		archivedAt: null,
 		rights,
 		key: withKey
-			? { publicKey: "pk_abc", endpoint: "https://hub/x", settingsUrl: "https://hub/y", previousKeyExpiresAt: null }
+			? {
+					publicKey: "pk_abc",
+					endpoint: "https://hub/x",
+					settingsUrl: "https://hub/y",
+					widgetUrl: "https://hub/widget.js",
+					previousKeyExpiresAt: null,
+				}
 			: null,
 		masking: withKey ? { enabled: true, keys: ["token"] } : null,
 	};

@@ -1,14 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, or, type SQL } from "drizzle-orm";
 import type { MemberAccess } from "../../shared/access.js";
 import type { Invitation, NewInvitation } from "../../shared/team.js";
 import { replaceMemberAccess } from "../access.js";
+import { recordAudit } from "../audit.js";
 import type { Sealer } from "../crypto.js";
 import type { HubDatabase } from "../db/database.js";
 import { invitations, user } from "../db/schema/index.js";
 import { enqueue } from "../jobs/queue.js";
 import { missingProjects } from "../projects.js";
-import { hashPassword, insertAccount } from "./accounts.js";
+import { hashPassword, insertAccount, userIdByEmail } from "./accounts.js";
 import type { HubAuth } from "./auth.js";
 
 /** How long an invitation link works (spec §6.4); resending gives a new link for as long again. */
@@ -53,6 +54,18 @@ function queueInvitationEmail(tx: Writer, invitationId: number, token: string, j
 }
 const isOpen = () => and(isNull(invitations.acceptedAt), isNull(invitations.cancelledAt));
 
+/**
+ * The invitations closed at or before `before` (spec §11.2): accepted, cancelled, or expired while open. They hold
+ * an e-mail; the retention deletes them.
+ */
+export function closedInvitationsBefore(before: Date): SQL | undefined {
+	return or(
+		lte(invitations.acceptedAt, before),
+		lte(invitations.cancelledAt, before),
+		and(isOpen(), lte(invitations.expiresAt, before)),
+	);
+}
+
 function entries(db: HubDatabase, where: SQL | undefined) {
 	return db
 		.select({ invitation: invitations, inviter: user.name })
@@ -61,8 +74,7 @@ function entries(db: HubDatabase, where: SQL | undefined) {
 		.where(where);
 }
 
-const emailTaken = (db: HubDatabase, email: string) =>
-	db.select({ id: user.id }).from(user).where(eq(user.email, email)).get() !== undefined;
+const emailTaken = (db: HubDatabase, email: string) => userIdByEmail(db, email) !== undefined;
 
 /**
  * Creates an invitation valid `INVITATION_LIFETIME_MS` and answers its token, which is stored only as a hash.
@@ -152,7 +164,7 @@ export function cancelInvitationsBy(db: HubDatabase, invitedBy: string): void {
 /**
  * Accepts an invitation: creates the account with the invitation's role, the member's access on the chosen projects
  * that still exist (none left means no access, never every project), and marks the invitation used, in one
- * transaction. Answers the new user's e-mail, to sign them in, or why it was refused.
+ * transaction with its audit entry. Answers the new user's e-mail, to sign them in, or why it was refused.
  */
 export async function acceptInvitation(
 	db: HubDatabase,
@@ -173,6 +185,8 @@ export async function acceptInvitation(
 		const granted = access && withoutMissingProjects(db, access);
 		if (granted) replaceMemberAccess(db, userId, granted);
 		db.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, id)).run();
+		const data = { role, access: granted ?? null };
+		recordAudit(db, { actor: userId, action: "invitation.accepted", target: { kind: "invitation", id }, data });
 		return { email };
 	});
 }

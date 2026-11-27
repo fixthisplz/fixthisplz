@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { DeliverySettings } from "../../shared/settings-values.js";
 import { type Delivery, webhookEvents } from "../../shared/webhooks.js";
 import type { HubDatabase } from "../db/database.js";
@@ -16,6 +16,24 @@ export const DELIVERIES_PAGE_SIZE = 50;
 
 const FINISHED = ["succeeded", "failed", "skipped"] as const;
 const DAY_MS = 86_400_000;
+
+/**
+ * Forgets the queue's copies of these reports, in the caller's transaction (spec §11.2, §11.3): the webhook
+ * deliveries carrying one (log entries included) with their `webhook.deliver` jobs, and the fan-outs and team e-mails
+ * whose event names one, whatever their state. A bulk event naming one among others goes whole: the other reports
+ * lose that notification, a deleted or erased report never travels further.
+ */
+export function forgetReportsInQueue(tx: Pick<HubDatabase, "run">, reportIds: number[]): void {
+	// The ids as one JSON parameter: a list of bound values could pass SQLite's limit.
+	const named = sql`(SELECT value FROM json_each(${JSON.stringify(reportIds)}))`;
+	const deliveries = sql`(SELECT id FROM webhook_deliveries WHERE json_extract(data_json, '$.report.id') IN ${named})`;
+	tx.run(
+		sql`DELETE FROM jobs WHERE kind = 'webhook.deliver' AND json_extract(payload_json, '$.deliveryId') IN ${deliveries}`,
+	);
+	tx.run(sql`DELETE FROM webhook_deliveries WHERE id IN ${deliveries}`);
+	tx.run(sql`DELETE FROM jobs WHERE kind IN ('notify.fan_out', 'email.send') AND EXISTS (
+		SELECT 1 FROM json_each(payload_json, '$.event.reports') AS named WHERE json_extract(named.value, '$.id') IN ${named})`);
+}
 
 /** Adds a pending delivery of `data` to a webhook's log, without a job (the Test button sends it at once). */
 export function insertDelivery(db: HubDatabase, webhookId: number, data: WebhookData, now: Date): DeliveryRow {

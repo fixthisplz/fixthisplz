@@ -1,15 +1,16 @@
-import { rmSync } from "node:fs";
 import { and, asc, count, desc, eq, gte, inArray, isNull, lt, min, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { INBOX_STATUSES, type ReportSort } from "../shared/inbox.js";
 import type { Priority, ReportDetail, ReportSummary, Status } from "../shared/reports.js";
 import { type Actor, can, loadActor, visibleProjects } from "./access.js";
+import { recordAudit } from "./audit.js";
 import { toCsv } from "./csv.js";
 import type { HubDatabase } from "./db/database.js";
 import { priorities, projects, reportActivity, reports, statuses, user } from "./db/schema/index.js";
+import { forgetReportsInQueue } from "./notify/deliveries.js";
 import { queueReportChanges } from "./notify/events.js";
 import type { ReporterEmailCrypto } from "./reporter-email.js";
-import { screenshotPath } from "./screenshots.js";
+import { hasScreenshotFile, removeScreenshot } from "./screenshots.js";
 import { searchQuery } from "./search.js";
 
 /** A `reports` row. */
@@ -271,11 +272,11 @@ const EXPORT_COLUMNS = [
 ] as const;
 
 /**
- * Every report `listReports()` would show with these filters, without pages, as a CSV file (`toCsv()`): one line per
+ * Every report `listReports()` would show with these filters, without pages, as a CSV file (`toCsv()`) with their count: one line per
  * report under the `EXPORT_COLUMNS` header, with the project's and the assignee's names and the status and priority
  * keys.
  */
-export function exportReports(db: HubDatabase, actor: Actor, filters: ExportFilters): string {
+export function exportReports(db: HubDatabase, actor: Actor, filters: ExportFilters): { csv: string; count: number } {
 	const rows = db
 		.select({
 			project: projects.name,
@@ -294,7 +295,7 @@ export function exportReports(db: HubDatabase, actor: Actor, filters: ExportFilt
 		.where(and(...filterConditions(actor, filters)))
 		.orderBy(...orderOf(filters.sort))
 		.all();
-	return toCsv([
+	const csv = toCsv([
 		[...EXPORT_COLUMNS],
 		...rows.map((row) => [
 			row.project,
@@ -307,6 +308,7 @@ export function exportReports(db: HubDatabase, actor: Actor, filters: ExportFilt
 			row.pageUrl,
 		]),
 	]);
+	return { csv, count: rows.length };
 }
 
 /** How many `new` reports the actor can read: the rail's unread count (spec §9). */
@@ -320,11 +322,11 @@ export function countUnread(db: HubDatabase, actor: Actor): number {
 }
 
 /**
- * A report in full; the e-mail is decrypted, so answer it only to someone who reads the project's reports. An e-mail
- * that no longer decrypts (`FIXTHISPLZ_SECRET` changed) is answered as unreadable, so the report still opens.
+ * A report in full; the e-mail is decrypted, so answer it only to someone who reads the project's reports. The hub
+ * starts only with a secret that opens every sealed e-mail (`startSecurity()`). `dataDir` tells whether its
+ * screenshot file is still there.
  */
-export function describeReport(row: ReportRow, reporterEmail: ReporterEmailCrypto): ReportDetail {
-	const email = row.reporterEmailEnc === null ? null : decryptOrNull(reporterEmail, row.reporterEmailEnc);
+export function describeReport(row: ReportRow, reporterEmail: ReporterEmailCrypto, dataDir: string): ReportDetail {
 	return {
 		id: row.id,
 		projectId: row.projectId,
@@ -334,23 +336,18 @@ export function describeReport(row: ReportRow, reporterEmail: ReporterEmailCrypt
 		pageUrl: row.pageUrl,
 		context: { ...row.context },
 		hasScreenshot: row.hasScreenshot,
-		reporterEmail: email,
-		reporterEmailUnreadable: row.reporterEmailEnc !== null && email === null,
+		reporterEmail: row.reporterEmailEnc === null ? null : reporterEmail.decrypt(row.reporterEmailEnc),
 		status: row.status,
 		priority: row.priority,
 		assigneeId: row.assigneeId,
 		seenAt: iso(row.seenAt),
 		statusChangedAt: iso(row.statusChangedAt),
 		doneAt: iso(row.doneAt),
+		screenshotRemovedAt: iso(row.screenshotRemovedAt),
+		reporterEmailRemovedAt: iso(row.reporterEmailRemovedAt),
+		anonymisedAt: iso(row.anonymisedAt),
+		screenshotMissing: row.hasScreenshot && !hasScreenshotFile(dataDir, row.id),
 	};
-}
-
-function decryptOrNull(reporterEmail: ReporterEmailCrypto, stored: string): string | null {
-	try {
-		return reporterEmail.decrypt(stored);
-	} catch {
-		return null;
-	}
 }
 
 /** What `changeReport()` may change; `assigneeId` null unassigns. */
@@ -567,19 +564,37 @@ export function placeReport(
 }
 
 /**
- * Deletes reports with their history (by foreign key), then, once that is committed, their screenshot files. `rows`
- * must have been read by the same synchronous handler.
+ * Deletes these reports in the caller's transaction, with what goes by foreign key (history, notes, mentions, bell
+ * notifications), their search entry (trigger) and the queue's copies (`forgetReportsInQueue()`). Their screenshot
+ * files stay: remove them with `removeScreenshot()` once the transaction is committed.
  */
-export function deleteReports(db: HubDatabase, dataDir: string, rows: ReportRow[]): void {
-	db.delete(reports)
-		.where(
-			inArray(
-				reports.id,
-				rows.map((row) => row.id),
-			),
-		)
-		.run();
-	for (const row of rows) if (row.hasScreenshot) rmSync(screenshotPath(dataDir, row.id), { force: true });
+export function removeReportRows(tx: Pick<HubDatabase, "run" | "delete">, ids: number[]): void {
+	forgetReportsInQueue(tx, ids);
+	tx.delete(reports).where(inArray(reports.id, ids)).run();
+}
+
+/**
+ * Deletes reports (`removeReportRows()`), recorded in the audit by `byUserId` (one entry, with the count when there
+ * are several), then, once that is committed, their screenshot files. `rows` must have been read by the same
+ * synchronous handler.
+ */
+export function deleteReports(db: HubDatabase, dataDir: string, rows: ReportRow[], byUserId: string): void {
+	const [first] = rows;
+	if (!first) return;
+	const oneProject = rows.every((row) => row.projectId === first.projectId);
+	const ids = rows.map((row) => row.id);
+	db.transaction(() => {
+		recordAudit(db, {
+			actor: byUserId,
+			action: "report.deleted",
+			...(oneProject && { projectId: first.projectId }),
+			...(rows.length === 1
+				? { target: { kind: "report", id: first.id }, data: { number: first.number } }
+				: { data: { count: rows.length, numbers: rows.map((row) => `#${row.number}`) } }),
+		});
+		removeReportRows(db, ids);
+	});
+	for (const id of ids) removeScreenshot(dataDir, id);
 }
 
 /**

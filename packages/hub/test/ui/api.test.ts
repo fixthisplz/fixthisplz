@@ -28,6 +28,27 @@ describe("createApiClient", () => {
 		expect(headers.get("Accept")).toBe("application/json");
 	});
 
+	it("posts a JSON body with the CSRF token and answers a file as a Blob", async () => {
+		const fetchMock = vi.fn(async () => new Response(Uint8Array.from([0x50, 0x4b]), { status: 200 }));
+		const api = createApiClient(fetchMock);
+		api.setCsrfToken("token");
+
+		const blob = await api.postForBlob("/privacy/reporter/export", { email: "a@example.com" });
+
+		expect(new Uint8Array(await blob.arrayBuffer())).toEqual(Uint8Array.from([0x50, 0x4b]));
+		const { init, headers } = lastRequest(fetchMock);
+		expect(init.method).toBe("POST");
+		expect(init.body).toBe('{"email":"a@example.com"}');
+		expect(headers.get(CSRF_HEADER)).toBe("token");
+	});
+
+	it("throws the hub's error when a file is refused", async () => {
+		const api = createApiClient(
+			vi.fn(async () => json({ code: "hub_privacy_changed", message: "m" }, { status: 409 })),
+		);
+		await expect(api.postForBlob("/x", {})).rejects.toEqual(new ApiError(409, "hub_privacy_changed", "m"));
+	});
+
 	it("sends a JSON body on writes", async () => {
 		const fetchMock = vi.fn(async () => json({ ok: true }));
 		const api = createApiClient(fetchMock);

@@ -43,6 +43,18 @@ export function formatDateTime(iso: string): string {
 	return dateTime.format(new Date(iso));
 }
 
+const KB = 1024;
+const inUnit = (unit: "kilobyte" | "megabyte" | "gigabyte") =>
+	new Intl.NumberFormat(messages.locale, { style: "unit", unit, maximumFractionDigits: 1 });
+const [kilobytes, megabytes, gigabytes] = [inUnit("kilobyte"), inUnit("megabyte"), inUnit("gigabyte")];
+
+/** A file or disk size, in binary units: "20 kB", "5 MB", "1.5 GB" (gigabytes past that). */
+export function formatSize(bytes: number): string {
+	if (bytes < KB ** 2) return kilobytes.format(bytes / KB);
+	if (bytes < KB ** 3) return megabytes.format(bytes / KB ** 2);
+	return gigabytes.format(bytes / KB ** 3);
+}
+
 /** Up to two initials of a name, for an avatar. */
 export function initials(name: string): string {
 	return name

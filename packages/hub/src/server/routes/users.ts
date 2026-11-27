@@ -4,6 +4,7 @@ import { hubErrors } from "../../shared/errors.js";
 import { assignmentSchema, teamUserSchema } from "../../shared/team.js";
 import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
 import { actorOf } from "../http/actor.js";
 import type { HubEnv, SignedIn } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
@@ -110,18 +111,41 @@ export function userRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
 	app.openapi(patchRoute, (c) => {
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
 		const { id } = c.req.valid("param");
-		const result = assignUser(db, c.var.signedIn.user.id, id, c.req.valid("json"));
-		if (result === "unknown_user") return noSuchUser(c);
-		if (result === "unknown_project") return fail(c, hubErrors.invalidRequest, "A chosen project does not exist.");
-		if (result === "last_admin") return keepAnAdmin(c);
-		const changed = findTeamUser(db, id);
-		if (!changed) throw new Error("The person just changed does not exist");
-		return c.json(changed, 200);
+		const actor = c.var.signedIn.user.id;
+		const answer = db.transaction(() => {
+			const before = findTeamUser(db, id);
+			const result = assignUser(db, actor, id, c.req.valid("json"));
+			const after = findTeamUser(db, id);
+			if (result !== "assigned") return result;
+			if (!before || !after) throw new Error("The person just changed does not exist");
+			const target = { kind: "user", id };
+			if (before.role !== after.role) {
+				const data = { name: after.name, from: before.role, to: after.role };
+				recordAudit(db, { actor, action: "user.role_changed", target, data });
+			}
+			if (JSON.stringify(before.access) !== JSON.stringify(after.access)) {
+				const data = { name: after.name, from: before.access, to: after.access };
+				recordAudit(db, { actor, action: "user.access_changed", target, data });
+			}
+			return after;
+		});
+		if (answer === "unknown_user") return noSuchUser(c);
+		if (answer === "unknown_project") return fail(c, hubErrors.invalidRequest, "A chosen project does not exist.");
+		if (answer === "last_admin") return keepAnAdmin(c);
+		return c.json(answer, 200);
 	});
 
 	app.openapi(deleteRoute, (c) => {
 		if (!admin(c.var.signedIn)) return onlyAdmins(c);
-		const result = deleteUser(db, c.var.signedIn.user.id, c.req.valid("param").id);
+		const { id } = c.req.valid("param");
+		const actor = c.var.signedIn.user.id;
+		const result = db.transaction(() => {
+			const name = findTeamUser(db, id)?.name;
+			const deleted = deleteUser(db, actor, id);
+			if (deleted === "deleted")
+				recordAudit(db, { actor, action: "user.deleted", target: { kind: "user", id }, data: { name: name ?? null } });
+			return deleted;
+		});
 		if (result === "self") return fail(c, hubErrors.forbidden, "You cannot delete your own account.");
 		if (result === "unknown_user") return noSuchUser(c);
 		return c.body(null, 204);

@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { hubErrors } from "../../shared/errors.js";
@@ -7,6 +6,7 @@ import { MAX_BULK_REPORTS, MAX_SEARCH_LENGTH } from "../../shared/limits.js";
 import { prioritySchema, reportDetailSchema, reportSummarySchema, statusSchema } from "../../shared/reports.js";
 import { type Actor, can } from "../access.js";
 import type { RouteDeps } from "../app.js";
+import { recordAudit } from "../audit.js";
 import type { HubDatabase } from "../db/database.js";
 import { actorOf } from "../http/actor.js";
 import type { HubEnv, SignedIn } from "../http/env.js";
@@ -33,7 +33,7 @@ import {
 	type ReportChanges,
 	type ReportRow,
 } from "../reports.js";
-import { screenshotPath } from "../screenshots.js";
+import { readScreenshot } from "../screenshots.js";
 
 const tags = ["Reports"];
 export const params = z.object({ id: z.coerce.number().int().positive() });
@@ -427,7 +427,18 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	});
 
 	app.openapi(csvRoute, (c) => {
-		const csv = exportReports(db, actorOf(db, c.var.signedIn), filtersOf(c.req.valid("query")));
+		const actor = actorOf(db, c.var.signedIn);
+		const query = c.req.valid("query");
+		const { csv, count } = exportReports(db, actor, filtersOf(query));
+		// The filters as asked, but the search: its words may be a reporter's address.
+		const { q, ...filters } = query;
+		const data = { filters: { ...filters, search: q !== undefined && q.trim() !== "" }, count };
+		recordAudit(db, {
+			actor: actor.id,
+			action: "reports.exported_csv",
+			...(query.project && { projectId: query.project }),
+			data,
+		});
 		const date = new Date().toISOString().slice(0, 10);
 		return c.body(csv, 200, {
 			"content-type": "text/csv; charset=utf-8",
@@ -442,13 +453,13 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	app.openapi(getRoute, (c) => {
 		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
-		return c.json(describeReport(opened.row, reporterEmail), 200);
+		return c.json(describeReport(opened.row, reporterEmail, config.dataDir), 200);
 	});
 
 	app.openapi(seenRoute, (c) => {
 		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
-		return c.json(describeReport(markReportSeen(db, opened.row, opened.actor.id), reporterEmail), 200);
+		return c.json(describeReport(markReportSeen(db, opened.row, opened.actor.id), reporterEmail, config.dataDir), 200);
 	});
 
 	app.openapi(patchRoute, (c) => {
@@ -457,13 +468,13 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const result = changeReport(db, opened.row, opened.actor.id, c.req.valid("json"), NOTIFY);
 		if ("unknown" in result) return fail(c, hubErrors.invalidRequest, refusedChange[result.unknown]);
 		queue.poke();
-		return c.json(describeReport(result.row, reporterEmail), 200);
+		return c.json(describeReport(result.row, reporterEmail, config.dataDir), 200);
 	});
 
 	app.openapi(deleteRoute, (c) => {
 		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
-		deleteReports(db, config.dataDir, [opened.row]);
+		deleteReports(db, config.dataDir, [opened.row], opened.actor.id);
 		return c.body(null, 204);
 	});
 
@@ -488,7 +499,7 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		if (rows.length < body.ids.length || refusals.includes("hidden")) return hiddenReport(c);
 		if (refusals.includes("forbidden")) return refuseReport(c, "forbidden");
 		if (body.action === "delete") {
-			deleteReports(db, config.dataDir, rows);
+			deleteReports(db, config.dataDir, rows, actor.id);
 			return c.body(null, 204);
 		}
 		const changes: ReportChanges =
@@ -507,7 +518,8 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
 		if (!opened.row.hasScreenshot) return fail(c, hubErrors.notFound, "This report has no screenshot.");
-		const bytes = await readFile(screenshotPath(config.dataDir, opened.row.id));
+		const bytes = await readScreenshot(config.dataDir, deps.screenshotSealer, opened.row.id);
+		if (!bytes) return fail(c, hubErrors.notFound, "This report's screenshot is no longer available.");
 		return c.body(new Uint8Array(bytes), 200, {
 			"content-type": "image/jpeg",
 			"cache-control": "private, no-store",

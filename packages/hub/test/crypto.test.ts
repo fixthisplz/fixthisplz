@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { deriveKey, sameSecret, sealer } from "../src/server/crypto.js";
+import { deriveKey, keyring, sameSecret } from "../src/server/crypto.js";
 
 describe("deriveKey", () => {
 	const secret = randomBytes(32);
@@ -35,14 +35,14 @@ describe("sameSecret", () => {
 	});
 });
 
-describe("sealer", () => {
+describe("keyring", () => {
 	const secret = randomBytes(32);
-	const box = sealer(secret, "job payload");
+	const box = keyring({ secret }, "job payload");
 	const TEXT = "invitation token abc";
 
 	it("opens what it seals, under the same secret and purpose", () => {
 		expect(box.open(box.seal(TEXT))).toBe(TEXT);
-		expect(sealer(secret, "job payload").open(box.seal(TEXT))).toBe(TEXT);
+		expect(keyring({ secret }, "job payload").open(box.seal(TEXT))).toBe(TEXT);
 	});
 
 	it("seals into the v1 format, never in clear, with a new IV each time", () => {
@@ -56,8 +56,8 @@ describe("sealer", () => {
 	it("cannot open a value sealed for another purpose or under another secret", () => {
 		const sealed = box.seal(TEXT);
 
-		expect(() => sealer(secret, "webhook url").open(sealed)).toThrow();
-		expect(() => sealer(randomBytes(32), "job payload").open(sealed)).toThrow();
+		expect(() => keyring({ secret }, "webhook url").open(sealed)).toThrow();
+		expect(() => keyring({ secret: randomBytes(32) }, "job payload").open(sealed)).toThrow();
 	});
 
 	it("refuses a value that was changed", () => {
@@ -76,5 +76,60 @@ describe("sealer", () => {
 		["a truncated value", (sealed: string) => sealed.slice(0, 20)],
 	])("refuses %s", (_case, change) => {
 		expect(() => box.open(change(box.seal(TEXT)))).toThrow();
+	});
+
+	it("tells whether a value opens with the current secret", () => {
+		const oldSecret = randomBytes(32);
+		const old = keyring({ secret: oldSecret }, "job payload").seal(TEXT);
+		const rotating = keyring({ secret, previousSecret: oldSecret }, "job payload");
+		const current = rotating.seal(TEXT);
+
+		expect(rotating.open(old)).toBe(TEXT);
+		expect(rotating.isCurrent(old)).toBe(false);
+		expect(rotating.isCurrent(current)).toBe(true);
+		expect(rotating.isCurrent("v1.garbage")).toBe(false);
+		expect(() => keyring({ secret: oldSecret }, "job payload").open(current)).toThrow();
+		expect(() =>
+			keyring({ secret: randomBytes(32), previousSecret: randomBytes(32) }, "job payload").open(old),
+		).toThrow();
+	});
+});
+
+describe("keyring bytes", () => {
+	const secret = randomBytes(32);
+	const box = keyring({ secret }, "screenshot");
+	const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]);
+
+	it("opens the bytes it seals, behind an FTP1 header, never in clear", () => {
+		const sealed = box.sealBytes(JPEG);
+
+		expect(sealed.subarray(0, 4).toString("latin1")).toBe("FTP1");
+		expect(sealed.length).toBe(4 + 12 + JPEG.length + 16);
+		expect(sealed.includes(JPEG)).toBe(false);
+		expect(box.openBytes(sealed)).toEqual(JPEG);
+		expect(box.sealBytes(JPEG)).not.toEqual(sealed);
+	});
+
+	it("refuses changed bytes, another header, a truncated file and another secret", () => {
+		const sealed = box.sealBytes(JPEG);
+		for (const index of [4, 16, sealed.length - 1]) {
+			const tampered = Buffer.from(sealed);
+			tampered[index] = (tampered[index] as number) ^ 1;
+
+			expect(() => box.openBytes(tampered)).toThrow();
+		}
+		expect(() => box.openBytes(Buffer.concat([Buffer.from("FTP2"), sealed.subarray(4)]))).toThrow();
+		expect(() => box.openBytes(sealed.subarray(0, 20))).toThrow();
+		expect(() => keyring({ secret: randomBytes(32) }, "screenshot").openBytes(sealed)).toThrow();
+	});
+
+	it("opens bytes sealed under the previous secret and tells they are not current", () => {
+		const oldSecret = randomBytes(32);
+		const old = keyring({ secret: oldSecret }, "screenshot").sealBytes(JPEG);
+		const rotating = keyring({ secret, previousSecret: oldSecret }, "screenshot");
+
+		expect(rotating.openBytes(old)).toEqual(JPEG);
+		expect(rotating.isCurrent(old)).toBe(false);
+		expect(rotating.isCurrent(rotating.sealBytes(JPEG))).toBe(true);
 	});
 });

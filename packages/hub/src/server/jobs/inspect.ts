@@ -1,5 +1,13 @@
 import { eq } from "drizzle-orm";
-import type { JobEntry, JobFilters, JobKindGroup, JobState, JobSummary, RecurringJob } from "../../shared/jobs.js";
+import type {
+	JobEntry,
+	JobFilters,
+	JobKindGroup,
+	JobState,
+	JobSummary,
+	MaintenanceTask,
+	RecurringJob,
+} from "../../shared/jobs.js";
 import type { HubDatabase } from "../db/database.js";
 import { projects, user, webhookDeliveries, webhooks } from "../db/schema/index.js";
 import type { EmailPayload } from "../notify/email-job.js";
@@ -18,6 +26,17 @@ const GROUP_OF: Partial<Record<JobKind, JobKindGroup>> = {
 	"webhook.deliver": "webhook",
 	"notify.fan_out": "event",
 	"jobs.prune": "maintenance",
+	"security.reseal": "maintenance",
+	"security.seal_screenshots": "maintenance",
+	"privacy.retention": "maintenance",
+	"backup.run": "maintenance",
+};
+
+const TASK_OF: Partial<Record<JobKind, MaintenanceTask>> = {
+	"security.reseal": "reseal",
+	"security.seal_screenshots": "sealScreenshots",
+	"privacy.retention": "retention",
+	"backup.run": "backup",
 };
 const KINDS_OF = (group: JobKindGroup) =>
 	(Object.keys(GROUP_OF) as JobKind[]).filter((kind) => GROUP_OF[kind] === group);
@@ -90,7 +109,7 @@ function summaryOf(db: HubDatabase, kind: JobKind, payload: unknown): JobSummary
 		const { event } = payload as { event: Pick<HubEvent, "type"> & Partial<Pick<HubEvent, "project">> };
 		return { kind: "event", type: event.type, project: event.project ? projectName(db, event.project.id) : null };
 	}
-	return { kind: "maintenance" };
+	return { kind: "maintenance", task: TASK_OF[kind] ?? "maintenance" };
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -217,7 +236,7 @@ export function retryJob(
 }
 
 /**
- * Cancel (spec §10.5): a pending job, not a recurring one, becomes dead with "Cancelled", so it can still be retried;
+ * Cancel (spec §10.5): a pending job or one waiting for a retry, not a recurring one, becomes dead with "Cancelled", so it can still be retried;
  * the handler's `cancelled` follows (a webhook's delivery becomes skipped).
  */
 export function cancelJob(
@@ -228,7 +247,7 @@ export function cancelJob(
 ): JobEntry | "unknown" | "state" {
 	const recurring = new Set(listRecurring(db, now).map((job) => job.id));
 	return changeJob(db, handlers, id, now, (row) =>
-		row.state === "pending" && !recurring.has(row.id)
+		(row.state === "pending" || row.state === "retrying") && !recurring.has(row.id)
 			? { set: "failed_at = @now, last_error = 'Cancelled', locked_until = NULL", hook: "cancelled" }
 			: undefined,
 	);

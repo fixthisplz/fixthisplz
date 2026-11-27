@@ -1,6 +1,8 @@
 import { createBrowserRouter, Navigate } from "react-router";
 import { EMAILED_LINK_PATHS } from "../shared/email-links.js";
 import { Gate } from "./Gate.js";
+import { AuditSettingsPage } from "./pages/AuditSettingsPage.js";
+import { BackupSettingsPage } from "./pages/BackupSettingsPage.js";
 import { BoardPage } from "./pages/BoardPage.js";
 import { EmailSettingsPage } from "./pages/EmailSettingsPage.js";
 import { GeneralSettingsPage } from "./pages/GeneralSettingsPage.js";
@@ -11,6 +13,7 @@ import { LinkRequestPage } from "./pages/LinkRequestPage.js";
 import { NotFoundPage } from "./pages/NotFoundPage.js";
 import { NotificationsPage } from "./pages/NotificationsPage.js";
 import { PreferencesPage } from "./pages/PreferencesPage.js";
+import { PrivacySettingsPage } from "./pages/PrivacySettingsPage.js";
 import { ProfilePage } from "./pages/ProfilePage.js";
 import { ProjectPage } from "./pages/ProjectPage.js";
 import { ProjectsPage } from "./pages/ProjectsPage.js";
@@ -62,6 +65,9 @@ export const router = createBrowserRouter([
 					{ path: "settings/email", Component: EmailSettingsPage },
 					{ path: "settings/webhooks", Component: WebhookSettingsPage },
 					{ path: "settings/jobs", Component: JobsSettingsPage },
+					{ path: "settings/privacy", Component: PrivacySettingsPage },
+					{ path: "settings/audit", Component: AuditSettingsPage },
+					{ path: "settings/backups", Component: BackupSettingsPage },
 					{ path: "settings/preferences", Component: PreferencesPage },
 					// One route per topic; without one, or with an unknown one, the page opens the first (account).
 					{ path: "profile/:topic?", Component: ProfilePage },
