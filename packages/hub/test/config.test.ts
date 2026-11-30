@@ -33,6 +33,7 @@ describe("loadConfig", () => {
 			allowLocalWebhooks: false,
 			previousSecret: undefined,
 			forgetSealedData: false,
+			resetTwoFactor: undefined,
 		});
 	});
 
@@ -46,9 +47,11 @@ describe("loadConfig", () => {
 			SMTP_FROM: "Bugs <bugs@example.com>",
 			FIXTHISPLZ_TRUST_PROXY: "true",
 			FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS: "true",
+			FIXTHISPLZ_RESET_TWO_FACTOR: "Ada@Example.com",
 		});
 
 		expect(config).toMatchObject({
+			resetTwoFactor: "ada@example.com",
 			url: "https://example.com/bugs",
 			dataDir: "/srv/fixthisplz",
 			port: 8080,

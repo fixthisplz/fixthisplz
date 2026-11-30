@@ -1,6 +1,6 @@
 // Better Auth's tables for SQLite, generated with `npx auth@1.7.28 generate` from an instance with the drizzle
-// adapter, email and password, and the user fields below; regenerate it the same way when a Better Auth plugin
-// adds tables or fields, keeping `role` declared as `user.additionalFields` of the instance.
+// adapter, email and password, the two-factor plugin (step 7) and the user fields below; regenerate it the same way
+// when a Better Auth plugin adds tables or fields, keeping `role` declared as `user.additionalFields` of the instance.
 // The generated relations are left out: the hub does not use Drizzle's relational queries.
 import { sql } from "drizzle-orm";
 import { check, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
@@ -22,6 +22,7 @@ export const user = sqliteTable(
 			.notNull(),
 		// The hub's field (spec §5.1): what the account may do.
 		role: text("role", { enum: ["admin", "member"] }).notNull(),
+		twoFactorEnabled: integer("two_factor_enabled", { mode: "boolean" }).default(false).notNull(),
 	},
 	// Added by hand: Drizzle's enum only types the column, the check keeps the database to the two roles.
 	(table) => [check("user_role_check", sql`${table.role} in ('admin', 'member')`)],
@@ -90,4 +91,21 @@ export const verification = sqliteTable(
 			.notNull(),
 	},
 	(table) => [index("verification_identifier_idx").on(table.identifier)],
+);
+
+export const twoFactor = sqliteTable(
+	"two_factor",
+	{
+		id: text("id").primaryKey(),
+		// Encrypted by Better Auth with the key it derives from the secret; the recovery codes are sealed by the hub.
+		secret: text("secret").notNull(),
+		backupCodes: text("backup_codes").notNull(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		verified: integer("verified", { mode: "boolean" }).default(true).notNull(),
+		failedVerificationCount: integer("failed_verification_count").default(0).notNull(),
+		lockedUntil: integer("locked_until", { mode: "timestamp_ms" }),
+	},
+	(table) => [index("twoFactor_secret_idx").on(table.secret), index("twoFactor_userId_idx").on(table.userId)],
 );

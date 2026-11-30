@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	apiKeyCreatedEmail,
 	assignedEmail,
 	cutText,
 	escapeHtml,
@@ -10,10 +11,11 @@ import {
 	passwordResetEmail,
 	signInLinkEmail,
 	testEmail,
+	twoFactorDisabledEmail,
 } from "../src/server/notify/email-templates.js";
 import { HUB_URL } from "./helpers.js";
 
-const hub = { name: "Acme <bugs>", url: HUB_URL };
+const hub = { name: "Acme <bugs>", url: HUB_URL, language: "en" } as const;
 const project = { id: 3, name: "Shop & co" };
 const report = { id: 41, number: 12, pageUrl: "https://shop.example/cart?x=<b>", excerpt: "<script>alert(1)</script>" };
 
@@ -60,6 +62,38 @@ describe("account e-mails", () => {
 			expect(email.text).not.toContain("/profile/notifications");
 			expect(email.html).toContain(`href="${HUB_URL}`);
 		}
+	});
+});
+
+describe("API key created", () => {
+	it("names the key and its prefix, links to the profile's keys, in English and French, with no opt-out", () => {
+		const key = { name: "Ada", keyName: "Nightly <export>", prefix: "sk_abcd1234" };
+
+		const english = apiKeyCreatedEmail(hub, key);
+		const french = apiKeyCreatedEmail({ ...hub, language: "fr" }, key);
+
+		expect(english.subject).toBe("[Acme <bugs>] A new API key was created");
+		expect(english.text).toContain("“Nightly <export>” (sk_abcd1234…)");
+		expect(english.html).toContain("Nightly &lt;export&gt;");
+		expect(english.html).toContain(`href="${HUB_URL}/profile/keys"`);
+		expect(english.headers).toEqual({});
+		expect(french.subject).toBe("[Acme <bugs>] Une nouvelle clé d’API a été créée");
+		expect(french.text).toContain("«\u202fNightly <export>\u202f» (sk_abcd1234…)");
+	});
+});
+
+describe("twoFactorDisabledEmail()", () => {
+	it("says who turned two-factor off, in English and French, with no opt-out", () => {
+		const self = twoFactorDisabledEmail(hub, { name: "Ada", by: "self" });
+		const admin = twoFactorDisabledEmail(hub, { name: "Ada", by: "admin" });
+		const system = twoFactorDisabledEmail({ ...hub, language: "fr" }, { name: "Ada", by: "system" });
+
+		expect(self.subject).toBe("[Acme <bugs>] Two-factor was turned off on your account");
+		expect(self.text).not.toMatch(/by an admin|when the hub started/);
+		expect(admin.text).toContain("turned off on your account on Acme <bugs> by an admin");
+		expect(admin.headers).toEqual({});
+		expect(system.subject).toBe("[Acme <bugs>] La double authentification a été désactivée sur votre compte");
+		expect(system.text).toContain("au démarrage du hub");
 	});
 });
 

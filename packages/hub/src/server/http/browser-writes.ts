@@ -17,18 +17,20 @@ export function csrfTokenFor(csrfKey: Buffer, sessionToken: string): string {
 
 /**
  * Guards browser writes (spec §7.2, §9): every write needs an `Origin` equal to the hub's, and a write made with a
- * session also needs that session's CSRF token. Routes registered before it (the public report endpoint) are not guarded.
+ * session also needs that session's CSRF token. A request made with an API key is not a browser's (browsers never add a
+ * `Bearer sk_…` header on their own, and the API answers no CORS), so it skips both. Routes registered before it (the public
+ * report endpoint) are not guarded.
  */
 export function guardBrowserWrites(hubUrl: string, csrfKey: Buffer) {
 	const hubOrigin = new URL(hubUrl).origin;
 	return createMiddleware<HubEnv>(async (c, next) => {
-		if (SAFE_METHODS.has(c.req.method)) return next();
+		if (SAFE_METHODS.has(c.req.method) || c.get("caller")?.key) return next();
 		if (c.req.header("origin") !== hubOrigin) {
 			return fail(c, hubErrors.originRefused, "This request must come from the hub's own pages.");
 		}
-		const signedIn = c.get("signedIn");
+		const session = c.get("caller")?.session;
 		const token = c.req.header(CSRF_HEADER) ?? "";
-		if (signedIn && !sameSecret(csrfTokenFor(csrfKey, signedIn.session.token), token)) {
+		if (session && !sameSecret(csrfTokenFor(csrfKey, session.token), token)) {
 			return fail(
 				c,
 				hubErrors.csrfInvalid,

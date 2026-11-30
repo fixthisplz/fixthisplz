@@ -3,6 +3,7 @@ import type { Config } from "../config.js";
 import type { HubDatabase } from "../db/database.js";
 import { webhookDeliveries, webhooks } from "../db/schema/index.js";
 import type { JobHandler } from "../jobs/worker.js";
+import { readGeneralSettings } from "../settings.js";
 import type { DeliveryRow } from "./deliveries.js";
 import { signBody, webhookBody } from "./webhook-payload.js";
 import { type PostOutcome, postWebhook } from "./webhook-send.js";
@@ -46,7 +47,7 @@ export async function attemptDelivery(
 	if ("reason" in checked) {
 		outcome = { ok: false, status: null, ms: null, excerpt: null, ...REFUSED[checked.reason] };
 	} else {
-		const body = webhookBody(webhook.format, delivery.data, now.toISOString());
+		const body = webhookBody(webhook.format, delivery.data, now.toISOString(), readGeneralSettings(db).defaultLanguage);
 		const headers: Record<string, string> = { "content-type": "application/json", "user-agent": "FixThisPlz-Hub" };
 		if (webhook.format === "json") {
 			headers["x-fixthisplz-event"] = delivery.event;

@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { type ComponentProps, lazy, Suspense } from "react";
+import type { DateField } from "./DateField.js";
 import { messages } from "./messages.js";
 
 /** A day range: the from and until days, `YYYY-MM-DD` or null. */
@@ -34,6 +35,13 @@ const Fields = lazy(() =>
 				</>
 			),
 		}),
+		() => ({ default: Stale }),
+	),
+);
+
+const Single = lazy(() =>
+	import("./DateField.js").then(
+		({ DateField }) => ({ default: DateField }),
 		() => ({ default: Stale }),
 	),
 );
@@ -88,5 +96,14 @@ export function DateRange({
 				</Suspense>
 			</span>
 		</div>
+	);
+}
+
+/** One `DateField`, loaded lazily as the range's are, a placeholder of its size meanwhile. */
+export function LazyDateField(props: ComponentProps<typeof DateField>) {
+	return (
+		<Suspense fallback={<Placeholder />}>
+			<Single {...props} />
+		</Suspense>
 	);
 }

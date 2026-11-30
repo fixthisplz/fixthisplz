@@ -56,7 +56,7 @@ export function rightsSummary(rights: Rights, role: Role): string {
 	// The areas in the order of the messages, without importing `accessAreas`, whose module bundles Zod.
 	const held = (Object.keys(access.areas) as AccessArea[]).filter((area) => rights[area] !== "none");
 	if (held.length === 0) return access.noRights;
-	return held.map((area) => `${access.areas[area]}: ${access.levels[rights[area]]}`).join(" · ");
+	return held.map((area) => messages.labelled(access.areas[area], access.levels[rights[area]])).join(" · ");
 }
 
 /**

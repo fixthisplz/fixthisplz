@@ -6,7 +6,7 @@ import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
 import { actorOf } from "../http/actor.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
 import { cancelJob, countJobs, listJobs, listRecurring, retryJob } from "../jobs/inspect.js";
@@ -77,7 +77,7 @@ const cancelRoute = createRoute({
 
 /** Settings → Jobs (spec §10.5): the queue, Retry now and Cancel, for admins. */
 export function jobRoutes(app: OpenAPIHono<HubEnv>, { db, handlers, queue }: RouteDeps): void {
-	const admin = (signedIn: SignedIn) => isAdmin(actorOf(db, signedIn));
+	const admin = (caller: Caller) => isAdmin(actorOf(db, caller));
 	const onlyAdmins = (c: Context) => fail(c, hubErrors.forbidden, "Only an admin sees the hub's jobs.");
 	const answer = (c: Context, result: ReturnType<typeof retryJob>) => {
 		if (result === "unknown") return fail(c, hubErrors.notFound, "No such job waiting or dead.");
@@ -87,7 +87,7 @@ export function jobRoutes(app: OpenAPIHono<HubEnv>, { db, handlers, queue }: Rou
 	};
 
 	app.openapi(listRoute, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		const { state, kind, cursor } = c.req.valid("query");
 		const now = new Date();
 		const page = listJobs(db, { state, kind, cursor: cursor === undefined ? undefined : Number(cursor) }, now);
@@ -95,25 +95,25 @@ export function jobRoutes(app: OpenAPIHono<HubEnv>, { db, handlers, queue }: Rou
 	});
 
 	// Changes the job and records it, in one transaction.
-	const audited = (signedIn: SignedIn, action: "job.retried" | "job.cancelled", change: typeof retryJob, id: number) =>
+	const audited = (caller: Caller, action: "job.retried" | "job.cancelled", change: typeof retryJob, id: number) =>
 		db.transaction(() => {
 			const result = change(db, handlers, id, new Date());
 			if (typeof result === "object") {
 				const data = { kind: result.kind };
-				recordAudit(db, { actor: signedIn.user.id, action, target: { kind: "job", id }, data });
+				recordAudit(db, { actor: caller.user.id, action, target: { kind: "job", id }, data });
 			}
 			return result;
 		});
 
 	app.openapi(retryRoute, (c) =>
-		admin(c.var.signedIn)
-			? answer(c, audited(c.var.signedIn, "job.retried", retryJob, c.req.valid("param").id))
+		admin(c.var.caller)
+			? answer(c, audited(c.var.caller, "job.retried", retryJob, c.req.valid("param").id))
 			: onlyAdmins(c),
 	);
 
 	app.openapi(cancelRoute, (c) =>
-		admin(c.var.signedIn)
-			? answer(c, audited(c.var.signedIn, "job.cancelled", cancelJob, c.req.valid("param").id))
+		admin(c.var.caller)
+			? answer(c, audited(c.var.caller, "job.cancelled", cancelJob, c.req.valid("param").id))
 			: onlyAdmins(c),
 	);
 }

@@ -42,9 +42,11 @@ function renderShell(role: "admin" | "member", status: HubStatus) {
 		return new Promise(() => {});
 	});
 	const me: Me = {
-		user: { id: "u1", name: "Ada", email: "ada@example.com", role },
+		user: { id: "u1", name: "Ada", email: "ada@example.com", role, language: "en", languageChoice: null },
 		csrfToken: "t",
 		hub: { name: "Acme bugs", notificationRefreshSeconds: 30 },
+		twoFactor: { enabled: false, required: false },
+		tips: { enabled: false },
 	};
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	client.setQueryData(queryKeys.me, me);

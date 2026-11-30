@@ -2,7 +2,7 @@ import type { Config } from "../config.js";
 import type { HubDatabase } from "../db/database.js";
 import { enqueue } from "../jobs/queue.js";
 import type { JobHandler } from "../jobs/worker.js";
-import { hubName } from "../settings.js";
+import { emailHub } from "../settings.js";
 import { queueWebhookDeliveries } from "./deliveries.js";
 import type { EmailPayload } from "./email-job.js";
 import type { HubEvent } from "./events.js";
@@ -51,7 +51,7 @@ export function fanOutHandler({
 		async run({ event }, _job, { now, settings }) {
 			const recipients = recipientsOf(db, event);
 			const emails = mailers.current() ? forChannel(db, event.project.id, recipients, "email") : [];
-			const hub = { name: hubName(db), url: config.url };
+			const hub = emailHub(db, config.url);
 			db.transaction((tx) => {
 				insertHubNotifications(db, event, recipients, now);
 				for (const { userId } of emails) {

@@ -20,3 +20,16 @@ export function useFocusHandoff<T extends HTMLElement>(
 		};
 	}, [item]);
 }
+
+/**
+ * A ref whose element takes the focus when it comes on the page, while `when` holds: the next step of a flow that
+ * replaced the control holding the focus. A heading or text gets `tabIndex={-1}` to take it.
+ */
+export function useFocusOnMount<T extends HTMLElement>(when = true): RefObject<T | null> {
+	const element = useRef<T>(null);
+	const focus = useRef(when);
+	useLayoutEffect(() => {
+		if (focus.current) element.current?.focus();
+	}, []);
+	return element;
+}

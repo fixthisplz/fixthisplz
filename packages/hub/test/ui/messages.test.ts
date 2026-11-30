@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { hubErrors } from "../../src/shared/errors.js";
 import { ApiError } from "../../src/ui/api.js";
+import { fr } from "../../src/ui/messages.fr.js";
 import { errorMessage, messages } from "../../src/ui/messages.js";
+import { expectFrenchTranslation } from "../translations.js";
 
 describe("errorMessage", () => {
 	it.each([
@@ -27,5 +30,25 @@ describe("errorMessage", () => {
 
 	it("explains a network failure", () => {
 		expect(errorMessage(new TypeError("Failed to fetch"))).toBe(messages.errors.unexpected);
+	});
+});
+
+describe("the French dashboard", () => {
+	it("has every text in French, with French typography", () => {
+		// Texts whose French reads the same for the samples given: names, numbers, words French shares.
+		expectFrenchTranslation(messages, fr, [
+			".locale",
+			".profile.notifications.choiceLabel",
+			".reportList.scoped",
+			".audit.retention.closedInvitations",
+			".audit.sealed.webhooks",
+			".webhooks.editTitle",
+		]);
+	});
+
+	it("explains every error code the hub answers, in both languages", () => {
+		for (const { code } of Object.values(hubErrors)) {
+			expect(Object.keys(messages.errors), code).toContain(code);
+		}
 	});
 });

@@ -3,7 +3,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { APIError } from "better-auth";
 import { eq } from "drizzle-orm";
 import type { Context } from "hono";
-import { meSchema } from "../../shared/account.js";
+import { signInAnswerSchema } from "../../shared/account.js";
 import type { LinkKind } from "../../shared/email-links.js";
 import { hubErrors } from "../../shared/errors.js";
 import type { RouteDeps } from "../app.js";
@@ -15,6 +15,8 @@ import { user } from "../db/schema/index.js";
 import { clientAddress } from "../http/client-address.js";
 import type { HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
+import { SESSION_ONLY, sessionOnly } from "../http/key-rules.js";
+import { PUBLIC } from "../http/openapi.js";
 import { addressBucket } from "../ingest/rate-limit.js";
 import { enqueue } from "../jobs/queue.js";
 import { readDeliverySettings } from "../settings.js";
@@ -41,7 +43,10 @@ const linkInvalid = errorResponse("An expired, used or unknown link (`hub_link_i
 
 const getOptions = createRoute({
 	method: "get",
+	...PUBLIC,
+	...SESSION_ONLY,
 	path: "/api/v1/sign-in/options",
+	middleware: [sessionOnly] as const,
 	tags: ["Session"],
 	summary: "What the sign-in page offers: the e-mailed links while e-mail is on",
 	responses: {
@@ -54,7 +59,10 @@ const getOptions = createRoute({
 
 const askReset = createRoute({
 	method: "post",
+	...PUBLIC,
+	...SESSION_ONLY,
 	path: "/api/v1/password/forgot",
+	middleware: [sessionOnly] as const,
 	tags: ["Session"],
 	summary: "E-mail a link to choose a new password",
 	description: askDescription,
@@ -64,7 +72,10 @@ const askReset = createRoute({
 
 const askSignInLink = createRoute({
 	method: "post",
+	...PUBLIC,
+	...SESSION_ONLY,
 	path: "/api/v1/sign-in/link",
+	middleware: [sessionOnly] as const,
 	tags: ["Session"],
 	summary: "E-mail a link to sign in without the password",
 	description: askDescription,
@@ -74,7 +85,10 @@ const askSignInLink = createRoute({
 
 const resetPassword = createRoute({
 	method: "post",
+	...PUBLIC,
+	...SESSION_ONLY,
 	path: "/api/v1/password/reset",
+	middleware: [sessionOnly] as const,
 	tags: ["Session"],
 	summary: "Choose a new password with an e-mailed link",
 	description: "Every session of the account ends; with e-mail on, its owner is told.",
@@ -95,15 +109,22 @@ const resetPassword = createRoute({
 
 const verifySignInLink = createRoute({
 	method: "post",
+	...PUBLIC,
+	...SESSION_ONLY,
 	path: "/api/v1/sign-in/link/verify",
+	middleware: [sessionOnly] as const,
 	tags: ["Session"],
 	summary: "Sign in with an e-mailed link",
-	description: "Sets the session cookie and answers the user with their CSRF token, as a sign-in does.",
+	description:
+		"Sets the session cookie and answers the user with their CSRF token, as a sign-in does; for an account with two-factor, `{ twoFactor: true }` and the challenge cookie (`POST /sign-in/two-factor` next).",
 	request: {
 		body: { content: { "application/json": { schema: z.object({ token: tokenField }) } }, required: true },
 	},
 	responses: {
-		200: { description: "Signed in", content: { "application/json": { schema: meSchema } } },
+		200: {
+			description: "Signed in, or the code is next",
+			content: { "application/json": { schema: signInAnswerSchema } },
+		},
 		400: linkInvalid,
 		403: errorResponse("Not sent from the hub's pages (`hub_origin_refused`)"),
 	},
@@ -184,8 +205,10 @@ export function authLinkRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void 
 				returnHeaders: true,
 			});
 			for (const cookie of headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
+			// The hub's hook turned the session into a challenge (`createAuth()`); the code is next.
+			if ("twoFactorRedirect" in response) return c.json({ twoFactor: true as const }, 200);
 			recordAudit(db, { actor: response.user.id, action: "sign_in_link_used" });
-			return c.json(describeMe(deps, response.user.id, response.token), 200);
+			return c.json(describeMe(deps, response.user.id, response.token, c.req.header("accept-language")), 200);
 		} catch (error) {
 			// Better Auth answers a refused link with a redirect to its error page.
 			if (!(error instanceof APIError)) throw error;

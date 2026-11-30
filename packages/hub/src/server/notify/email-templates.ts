@@ -1,6 +1,5 @@
-import { emailMessages } from "./email-messages.js";
-
-const text = emailMessages;
+import type { Language } from "../../shared/languages.js";
+import { type EmailMessages, emailMessages, type TwoFactorDisabledBy } from "./email-messages.js";
 
 /** An e-mail ready to send, without its recipient. */
 export interface EmailContent {
@@ -11,10 +10,14 @@ export interface EmailContent {
 	headers: Record<string, string>;
 }
 
-/** What every e-mail names: the hub's name (Settings → General) and its public URL (`FIXTHISPLZ_URL`). */
+/**
+ * What every e-mail names: the hub's name (Settings → General) and its public URL (`FIXTHISPLZ_URL`), and the
+ * language it is written in (the recipient's, or the hub's default; spec §10.1).
+ */
 export interface EmailHub {
 	name: string;
 	url: string;
+	language: Language;
 }
 
 /** A report as a team e-mail shows it; the excerpt is already cut (`cutText()`), empty for none. */
@@ -56,7 +59,7 @@ const reportLink = (hub: EmailHub, id: number) => `${hub.url}/reports/${id}`;
 function compose(hub: EmailHub, subject: string, blocks: Block[], team: boolean): EmailContent {
 	const unsubscribe = `${hub.url}/profile/notifications`;
 	const all: Block[] = team
-		? [...blocks, { paragraph: text.teamFooter }, { link: unsubscribe, label: unsubscribe }]
+		? [...blocks, { paragraph: emailMessages(hub.language).teamFooter }, { link: unsubscribe, label: unsubscribe }]
 		: blocks;
 	const plain = all.map((block) => {
 		if ("paragraph" in block) return block.paragraph;
@@ -75,7 +78,7 @@ function compose(hub: EmailHub, subject: string, blocks: Block[], team: boolean)
 		);
 		return `<ul>${items.join("")}</ul>`;
 	});
-	const signature = text.signature(hub.name);
+	const signature = emailMessages(hub.language).signature(hub.name);
 	return {
 		subject: `[${hub.name}] ${subject}`,
 		text: `${plain.join("\n\n")}\n\n-- \n${signature}\n`,
@@ -86,12 +89,12 @@ function compose(hub: EmailHub, subject: string, blocks: Block[], team: boolean)
 
 const reportBlocks = (hub: EmailHub, report: EmailReport): Block[] => [
 	...(report.excerpt ? [{ quote: report.excerpt }] : []),
-	{ paragraph: text.page(report.pageUrl) },
-	{ link: reportLink(hub, report.id), label: text.openReport },
+	{ paragraph: emailMessages(hub.language).page(report.pageUrl) },
+	{ link: reportLink(hub, report.id), label: emailMessages(hub.language).openReport },
 ];
 
-const formatDay = (date: Date) =>
-	`${new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "short", timeZone: "UTC" }).format(date)} UTC`;
+const formatDay = (language: Language, date: Date) =>
+	`${new Intl.DateTimeFormat(language, { dateStyle: "long", timeStyle: "short", timeZone: "UTC" }).format(date)} UTC`;
 
 /** The invitation (spec §6.4): who invites, as what, the link and until when it works. */
 export function invitationEmail(
@@ -100,11 +103,11 @@ export function invitationEmail(
 ): EmailContent {
 	return compose(
 		hub,
-		text.invitation.subject(invite.inviter),
+		emailMessages(hub.language).invitation.subject(invite.inviter),
 		[
-			{ paragraph: text.invitation.body(invite.inviter, hub.name, invite.role) },
-			{ link: invite.link, label: text.invitation.action },
-			{ paragraph: text.invitation.expires(formatDay(invite.expiresAt)) },
+			{ paragraph: emailMessages(hub.language).invitation.body(invite.inviter, hub.name, invite.role) },
+			{ link: invite.link, label: emailMessages(hub.language).invitation.action },
+			{ paragraph: emailMessages(hub.language).invitation.expires(formatDay(hub.language, invite.expiresAt)) },
 		],
 		false,
 	);
@@ -114,11 +117,47 @@ export function invitationEmail(
 export function passwordChangedEmail(hub: EmailHub, person: { name: string }): EmailContent {
 	return compose(
 		hub,
-		text.passwordChanged.subject,
+		emailMessages(hub.language).passwordChanged.subject,
 		[
-			{ paragraph: text.passwordChanged.body(person.name, hub.name) },
-			{ paragraph: text.passwordChanged.warning },
-			{ link: `${hub.url}/sign-in`, label: text.passwordChanged.action },
+			{ paragraph: emailMessages(hub.language).passwordChanged.body(person.name, hub.name) },
+			{ paragraph: emailMessages(hub.language).passwordChanged.warning },
+			{ link: `${hub.url}/sign-in`, label: emailMessages(hub.language).passwordChanged.action },
+		],
+		false,
+	);
+}
+
+/** The warning after a new API key, to its owner (spec §10.1): its name and prefix, never the key. */
+export function apiKeyCreatedEmail(
+	hub: EmailHub,
+	{ name, keyName, prefix }: { name: string; keyName: string; prefix: string },
+): EmailContent {
+	const texts = emailMessages(hub.language).apiKeyCreated;
+	return compose(
+		hub,
+		texts.subject,
+		[
+			{ paragraph: texts.body(name, hub.name, keyName, `${prefix}…`) },
+			{ paragraph: texts.warning },
+			{ link: `${hub.url}/profile/keys`, label: texts.action },
+		],
+		false,
+	);
+}
+
+/** The warning after two-factor was turned off on an account (spec §10.1), saying who turned it off. */
+export function twoFactorDisabledEmail(
+	hub: EmailHub,
+	{ name, by }: { name: string; by: TwoFactorDisabledBy },
+): EmailContent {
+	const texts = emailMessages(hub.language).twoFactorDisabled;
+	return compose(
+		hub,
+		texts.subject,
+		[
+			{ paragraph: texts.body(name, hub.name, by) },
+			{ paragraph: texts.warning },
+			{ link: `${hub.url}/sign-in`, label: texts.action },
 		],
 		false,
 	);
@@ -131,14 +170,14 @@ export interface EmailedLink {
 	minutes: number;
 }
 
-function linkEmail(hub: EmailHub, texts: typeof text.passwordReset, { name, link, minutes }: EmailedLink) {
+function linkEmail(hub: EmailHub, texts: EmailMessages["passwordReset"], { name, link, minutes }: EmailedLink) {
 	return compose(
 		hub,
 		texts.subject,
 		[
 			{ paragraph: texts.body(name, hub.name) },
 			{ link, label: texts.action },
-			{ paragraph: texts.expires(text.duration(minutes)) },
+			{ paragraph: texts.expires(emailMessages(hub.language).duration(minutes)) },
 		],
 		false,
 	);
@@ -146,20 +185,23 @@ function linkEmail(hub: EmailHub, texts: typeof text.passwordReset, { name, link
 
 /** The link to choose a new password, from "Forgot your password?". */
 export function passwordResetEmail(hub: EmailHub, link: EmailedLink): EmailContent {
-	return linkEmail(hub, text.passwordReset, link);
+	return linkEmail(hub, emailMessages(hub.language).passwordReset, link);
 }
 
 /** The link to sign in without a password, from "E-mail me a sign-in link". */
 export function signInLinkEmail(hub: EmailHub, link: EmailedLink): EmailContent {
-	return linkEmail(hub, text.signInLink, link);
+	return linkEmail(hub, emailMessages(hub.language).signInLink, link);
 }
 
 /** Settings → E-mail's test e-mail. */
 export function testEmail(hub: EmailHub): EmailContent {
 	return compose(
 		hub,
-		text.test.subject,
-		[{ paragraph: text.test.body(hub.name) }, { link: hub.url, label: text.test.action }],
+		emailMessages(hub.language).test.subject,
+		[
+			{ paragraph: emailMessages(hub.language).test.body(hub.name) },
+			{ link: hub.url, label: emailMessages(hub.language).test.action },
+		],
 		false,
 	);
 }
@@ -168,8 +210,11 @@ export function testEmail(hub: EmailHub): EmailContent {
 export function newReportEmail(hub: EmailHub, { project, report }: { project: EmailProject; report: EmailReport }) {
 	return compose(
 		hub,
-		text.newReport.subject(report.number, project.name),
-		[{ paragraph: text.newReport.body(report.number, project.name) }, ...reportBlocks(hub, report)],
+		emailMessages(hub.language).newReport.subject(report.number, project.name),
+		[
+			{ paragraph: emailMessages(hub.language).newReport.body(report.number, project.name) },
+			...reportBlocks(hub, report),
+		],
 		true,
 	);
 }
@@ -182,7 +227,7 @@ function reportsBlocks(hub: EmailHub, reports: EmailReport[]): Block[] {
 		{
 			links: reports.map((report) => ({
 				href: reportLink(hub, report.id),
-				label: text.assigned.report(report.number),
+				label: emailMessages(hub.language).assigned.report(report.number),
 			})),
 		},
 	];
@@ -196,12 +241,12 @@ export function assignedEmail(
 	const blocks = reportsBlocks(hub, reports);
 	return compose(
 		hub,
-		text.assigned.subject(
+		emailMessages(hub.language).assigned.subject(
 			actor,
 			reports.map((report) => report.number),
 			project.name,
 		),
-		[{ paragraph: text.assigned.body(actor, reports.length, project.name) }, ...blocks],
+		[{ paragraph: emailMessages(hub.language).assigned.body(actor, reports.length, project.name) }, ...blocks],
 		true,
 	);
 }
@@ -217,8 +262,11 @@ export function statusChangedEmail(
 	const numbers = reports.map((report) => report.number);
 	return compose(
 		hub,
-		text.statusChanged.subject(actor, numbers, status, project.name),
-		[{ paragraph: text.statusChanged.body(actor, numbers, status, project.name) }, ...reportsBlocks(hub, reports)],
+		emailMessages(hub.language).statusChanged.subject(actor, numbers, status, project.name),
+		[
+			{ paragraph: emailMessages(hub.language).statusChanged.body(actor, numbers, status, project.name) },
+			...reportsBlocks(hub, reports),
+		],
 		true,
 	);
 }
@@ -230,11 +278,11 @@ export function mentionedEmail(
 ): EmailContent {
 	return compose(
 		hub,
-		text.mentioned.subject(actor, report.number, project.name),
+		emailMessages(hub.language).mentioned.subject(actor, report.number, project.name),
 		[
-			{ paragraph: text.mentioned.body(actor, report.number, project.name) },
+			{ paragraph: emailMessages(hub.language).mentioned.body(actor, report.number, project.name) },
 			...(note ? [{ quote: note }] : []),
-			{ link: reportLink(hub, report.id), label: text.openReport },
+			{ link: reportLink(hub, report.id), label: emailMessages(hub.language).openReport },
 		],
 		true,
 	);

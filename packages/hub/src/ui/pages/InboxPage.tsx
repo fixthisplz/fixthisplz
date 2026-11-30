@@ -6,6 +6,7 @@ import { ReportBrowser } from "../ReportBrowser.js";
 import { ProjectFilter } from "../ReportFilters.js";
 import { EmptyReports, ReportRows } from "../ReportRows.js";
 import { useInboxReports } from "../report-queries.js";
+import { Tip } from "../Tip.js";
 
 const text = messages.inbox;
 const NO_FILTERS: InboxFilters = { project: null, status: null };
@@ -27,6 +28,7 @@ export function InboxPage() {
 			invite={messages.reportList.chooseReport}
 			filters={<Filters filters={filters} onChange={setFilters} />}
 		>
+			{reports.data?.some((report) => report.status === "new") ? <Tip id="triage-first" /> : null}
 			<ReportRows
 				reports={reports}
 				basePath="/inbox"

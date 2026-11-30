@@ -1,6 +1,8 @@
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { listAudit, recordAudit } from "../src/server/audit.js";
 import { auditLog } from "../src/server/db/schema/index.js";
+import { setVia, withRequestContext } from "../src/server/http/request-context.js";
 import { createProject } from "../src/server/projects.js";
 import { type AuditPage, auditActions, auditGroupOf } from "../src/shared/audit.js";
 import { ADMIN, call, memberSignedIn, signedIn, testApp, testDatabase } from "./helpers.js";
@@ -9,6 +11,25 @@ const adminId = (db: ReturnType<typeof testDatabase>["db"]) =>
 	db.$client.prepare<[], { id: string }>("SELECT id FROM user WHERE role = 'admin'").get()?.id ?? "";
 
 describe("recordAudit", () => {
+	it("names the API key of the request that made the change, and nothing outside a request", async () => {
+		const { db } = testDatabase();
+		const app = new Hono().use(withRequestContext).get("/", async (c) => {
+			setVia({ key: "Deploy script", prefix: "sk_AbCd1234" });
+			// After an await, as a route's own work goes on.
+			await Promise.resolve();
+			recordAudit(db, { actor: null, action: "retention.ran" });
+			return c.body(null, 204);
+		});
+
+		await app.request("/");
+		recordAudit(db, { actor: null, action: "backup.created" });
+
+		expect(db.select({ action: auditLog.action, data: auditLog.data }).from(auditLog).all()).toEqual([
+			{ action: "retention.ran", data: { via: { key: "Deploy script", prefix: "sk_AbCd1234" } } },
+			{ action: "backup.created", data: {} },
+		]);
+	});
+
 	it("writes nothing when the change's transaction rolls back", () => {
 		const { db } = testDatabase();
 		expect(() =>

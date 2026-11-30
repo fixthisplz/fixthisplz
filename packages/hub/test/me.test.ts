@@ -12,9 +12,18 @@ describe("GET /api/v1/me", () => {
 
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({
-			user: { id: expect.any(String), name: ADMIN.name, email: ADMIN.email, role: "admin" },
+			user: {
+				id: expect.any(String),
+				name: ADMIN.name,
+				email: ADMIN.email,
+				role: "admin",
+				language: "en",
+				languageChoice: null,
+			},
 			csrfToken: session.csrfToken,
 			hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+			twoFactor: { enabled: false, required: false },
+			tips: { enabled: true },
 		});
 	});
 
@@ -70,6 +79,37 @@ describe("PATCH /api/v1/me", () => {
 		const response = await call(app, "PATCH", "/api/v1/me", { session, body: { name: " " } });
 
 		expect(response.status).toBe(400);
+	});
+
+	it("sets the language, which wins over the browser's, and goes back to automatic with null", async () => {
+		const { app } = testApp();
+		const session = await signedIn(app);
+		const french = { "accept-language": "fr-FR,fr;q=0.9" };
+		const user = async (response: Response) => (await response.json()).user;
+
+		expect(await user(await call(app, "GET", "/api/v1/me", { session, headers: french }))).toMatchObject({
+			language: "fr",
+			languageChoice: null,
+		});
+		expect(
+			await user(await call(app, "PATCH", "/api/v1/me", { session, headers: french, body: { language: "en" } })),
+		).toMatchObject({ name: ADMIN.name, language: "en", languageChoice: "en" });
+		expect(await user(await call(app, "GET", "/api/v1/me", { session, headers: french }))).toMatchObject({
+			language: "en",
+		});
+		expect(
+			await user(await call(app, "PATCH", "/api/v1/me", { session, headers: french, body: { language: null } })),
+		).toMatchObject({ language: "fr", languageChoice: null });
+	});
+
+	it.each([
+		["a language the hub does not speak", { language: "de" }],
+		["nothing", {}],
+	])("refuses %s", async (_case, body) => {
+		const { app } = testApp();
+		const session = await signedIn(app);
+
+		expect((await call(app, "PATCH", "/api/v1/me", { session, body })).status).toBe(400);
 	});
 
 	it("answers 401 when signed out", async () => {
@@ -229,7 +269,7 @@ describe("GET /api/v1/me/preferences", () => {
 		for (const session of [admin, member]) {
 			const response = await call(hub.app, "GET", "/api/v1/me/preferences", { session });
 			expect(response.status).toBe(200);
-			expect(await response.json()).toEqual({ closeReportOnClickOutside: false });
+			expect(await response.json()).toEqual({ closeReportOnClickOutside: false, showTips: true });
 		}
 	});
 
@@ -252,10 +292,10 @@ describe("PATCH /api/v1/me/preferences", () => {
 		const response = await patch(hub, { session: member, body: { closeReportOnClickOutside: true } });
 
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ closeReportOnClickOutside: true });
+		expect(await response.json()).toEqual({ closeReportOnClickOutside: true, showTips: true });
 		const read = (session: typeof admin) => call(hub.app, "GET", "/api/v1/me/preferences", { session });
-		expect(await (await read(member)).json()).toEqual({ closeReportOnClickOutside: true });
-		expect(await (await read(admin)).json()).toEqual({ closeReportOnClickOutside: false });
+		expect(await (await read(member)).json()).toEqual({ closeReportOnClickOutside: true, showTips: true });
+		expect(await (await read(admin)).json()).toEqual({ closeReportOnClickOutside: false, showTips: true });
 	});
 
 	it("refuses an empty change, a value that is not a boolean and an unknown option", async () => {

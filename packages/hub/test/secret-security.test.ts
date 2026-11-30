@@ -1,13 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { listAudit } from "../src/server/audit.js";
+import { insertAccount } from "../src/server/auth/accounts.js";
+import { authSecret } from "../src/server/auth/auth.js";
+import { twoFactorSealer } from "../src/server/auth/two-factor.js";
 import { type Config, loadConfig } from "../src/server/config.js";
 import { keyring } from "../src/server/crypto.js";
 import { type HubDatabase, openDatabase } from "../src/server/db/database.js";
-import { jobs, reports, settings, webhooks } from "../src/server/db/schema/index.js";
+import { jobs, reports, settings, twoFactor, user, webhooks } from "../src/server/db/schema/index.js";
 import { jobHandlers } from "../src/server/jobs/handlers.js";
 import { enqueue, jobSealer } from "../src/server/jobs/queue.js";
 import { createWorker } from "../src/server/jobs/worker.js";
@@ -32,6 +36,8 @@ const EMAIL = "claire@example.fr";
 const WEBHOOK_URL = "https://hooks.example.com/services/T0/B0/very-secret-path";
 const SMTP_PASSWORD = "smtp-password-123";
 const TOKEN = "invitation-token-abc";
+const TOTP_SECRET = "a-totp-secret-of-32-characters!!";
+const RECOVERY_CODES = JSON.stringify(["abcde-12345", "fghij-67890"]);
 
 const newSecret = () => randomBytes(32);
 
@@ -73,6 +79,17 @@ async function sealedHub(secret: Buffer) {
 			runAt: new Date(Date.now() + 86_400_000),
 		}),
 	);
+	// A person with two-factor: the TOTP secret encrypted as Better Auth does, the recovery codes sealed by the hub.
+	const userId = insertAccount(db, { name: "Ada", email: "ada@example.com", role: "admin", passwordHash: "unused" });
+	db.update(user).set({ twoFactorEnabled: true }).where(eq(user.id, userId)).run();
+	db.insert(twoFactor)
+		.values({
+			id: "tf1",
+			userId,
+			secret: await symmetricEncrypt({ key: authSecret(secret), data: TOTP_SECRET }),
+			backupCodes: twoFactorSealer(config).seal(RECOVERY_CODES),
+		})
+		.run();
 	return { db, dataDir, config, reportId, webhookId: webhook.row.id };
 }
 
@@ -104,7 +121,13 @@ const tokenJob = (db: HubDatabase) =>
 		.find((job) => job.kind === "email.send");
 
 /** Every sealed value of `sealedHub()` opens with `secret` alone. */
-function expectAllSealedUnder(db: HubDatabase, dataDir: string, secret: Buffer, reportId: number, webhookId: number) {
+async function expectAllSealedUnder(
+	db: HubDatabase,
+	dataDir: string,
+	secret: Buffer,
+	reportId: number,
+	webhookId: number,
+) {
 	const only = { secret };
 	const report = reportOf(db, reportId);
 	expect(reporterEmailCrypto(only).decrypt(report?.reporterEmailEnc ?? "")).toBe(EMAIL);
@@ -120,6 +143,9 @@ function expectAllSealedUnder(db: HubDatabase, dataDir: string, secret: Buffer, 
 		Buffer.from(jpeg(640, 480)),
 	);
 	expect(keyring(only, "key check").isCurrent(keyCheckOf(db) ?? "")).toBe(true);
+	const row = db.select().from(twoFactor).get();
+	expect(twoFactorSealer(only).open(row?.backupCodes ?? "")).toBe(RECOVERY_CODES);
+	expect(await symmetricDecrypt({ key: authSecret(secret), data: row?.secret ?? "" })).toBe(TOTP_SECRET);
 }
 
 describe("startSecurity()", () => {
@@ -211,11 +237,18 @@ describe("startSecurity()", () => {
 
 			await runAllJobs(db, rotating);
 
-			expectAllSealedUnder(db, dataDir, secret, reportId, webhookId);
+			await expectAllSealedUnder(db, dataDir, secret, reportId, webhookId);
 			expect(readdirSync(join(dataDir, "screenshots"))).toEqual(legacyFree);
 			const [entry] = listAudit(db, {}).entries;
 			expect(entry).toMatchObject({ action: "secret.rotated", actor: null });
-			expect(entry?.data).toEqual({ reporterEmails: 1, webhooks: 1, mailServer: 1, jobs: 1, screenshots: 1 });
+			expect(entry?.data).toEqual({
+				reporterEmails: 1,
+				webhooks: 1,
+				mailServer: 1,
+				jobs: 1,
+				screenshots: 1,
+				twoFactor: 1,
+			});
 			expect(checkSecret(db, configOf(dataDir, secret))).toBe("ok");
 			expect(JSON.stringify(started(db, rotating))).toContain("FIXTHISPLZ_SECRET_PREVIOUS");
 		});
@@ -283,9 +316,18 @@ describe("startSecurity()", () => {
 			expect(job).toMatchObject({ lastError: "Secret changed" });
 			expect(job?.failedAt).toBeInstanceOf(Date);
 			expect(job?.payload).not.toHaveProperty("sealedToken");
+			expect(db.select().from(twoFactor).all()).toEqual([]);
+			expect(db.select({ on: user.twoFactorEnabled }).from(user).all()).toEqual([{ on: false }]);
 			const [entry] = listAudit(db, {}).entries;
 			expect(entry).toMatchObject({ action: "secret.forgotten", actor: null });
-			expect(entry?.data).toEqual({ reporterEmails: 1, webhooks: 1, mailServer: 1, jobs: 1, screenshots: 1 });
+			expect(entry?.data).toEqual({
+				reporterEmails: 1,
+				webhooks: 1,
+				mailServer: 1,
+				jobs: 1,
+				screenshots: 1,
+				twoFactor: 1,
+			});
 			expect(checkSecret(db, configOf(dataDir, secret))).toBe("ok");
 		});
 

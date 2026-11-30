@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { ADMIN, ADMIN_STATE, SETUP_CODE_VARIABLE } from "./hub.js";
-import { sidewaysOverflow, WIDTHS } from "./pages.js";
+import { ADMIN, ADMIN_STATE, HUB_URL, SETUP_CODE_VARIABLE } from "./hub.js";
+import { seedPages, sidewaysOverflow, WIDTHS } from "./pages.js";
 
 test("the first visit sets up the admin with the logged setup code", async ({ page }) => {
 	await page.goto("/");
@@ -17,4 +17,15 @@ test("the first visit sets up the admin with the logged setup code", async ({ pa
 	await page.getByRole("button", { name: "Create the admin account" }).click();
 	await expect(page).toHaveURL(/\/inbox$/);
 	await page.context().storageState({ path: ADMIN_STATE });
+});
+
+test("the admin seeds what every page shows, for the layout checks", async ({ browser }) => {
+	// The seed's two reports may wait for the public endpoint's rate limit.
+	test.setTimeout(150_000);
+	const context = await browser.newContext({ baseURL: HUB_URL, storageState: ADMIN_STATE });
+	try {
+		await seedPages(context);
+	} finally {
+		await context.close();
+	}
 });

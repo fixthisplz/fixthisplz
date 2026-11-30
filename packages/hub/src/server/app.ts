@@ -1,5 +1,6 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { hubErrors } from "../shared/errors.js";
+import { createKeyLimits, type KeyLimits } from "./api-keys.js";
 import { createAuth, type HubAuth } from "./auth/auth.js";
 import type { Fetch } from "./auth/breached-passwords.js";
 import { createLinkLimits, type LinkLimits, queueLinkEmail } from "./auth/email-links.js";
@@ -11,9 +12,13 @@ import { guardBrowserWrites } from "./http/browser-writes.js";
 import { dashboardRoutes } from "./http/dashboard.js";
 import type { HubEnv } from "./http/env.js";
 import { answerThrown, fail } from "./http/errors.js";
+import { keyRules } from "./http/key-rules.js";
 import type { Later } from "./http/later.js";
+import { apiDocument } from "./http/openapi.js";
+import { withRequestContext } from "./http/request-context.js";
 import { securityHeaders } from "./http/security-headers.js";
-import { readSession } from "./http/session.js";
+import { readCaller } from "./http/session.js";
+import { twoFactorGate } from "./http/two-factor-gate.js";
 import { widgetRoutes } from "./http/widget.js";
 import { createReportLimits, type ReportLimits } from "./ingest/rate-limit.js";
 import { jobSealer } from "./jobs/queue.js";
@@ -23,6 +28,7 @@ import type { Mailers } from "./notify/mailer.js";
 import type { Resolve } from "./notify/webhook-url.js";
 import { type WebhookCrypto, webhookCrypto } from "./notify/webhooks.js";
 import { type ReporterEmailCrypto, reporterEmailCrypto } from "./reporter-email.js";
+import { apiKeyRoutes } from "./routes/api-keys.js";
 import { auditRoutes } from "./routes/audit.js";
 import { authLinkRoutes } from "./routes/auth-links.js";
 import { backupRoutes } from "./routes/backups.js";
@@ -41,6 +47,7 @@ import { setupRoutes } from "./routes/setup.js";
 import { signInRoutes } from "./routes/sign-in.js";
 import { statusRoutes } from "./routes/status.js";
 import { trackerRoutes } from "./routes/tracker.js";
+import { twoFactorRoutes } from "./routes/two-factor.js";
 import { userRoutes } from "./routes/users.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 import { screenshotSealer } from "./screenshots.js";
@@ -81,7 +88,7 @@ export interface Lifecycle {
 
 /**
  * `AppDeps` plus what `createApp()` builds from them once: the Better Auth instance, the lockout, the CSRF key, the
- * reporter e-mail crypto, the public endpoint's rate limits, the e-mailed links' limits, the sealer of job payloads,
+ * reporter e-mail crypto, the public endpoint's rate limits, the e-mailed links' limits, the API key limits, the sealer of job payloads,
  * the webhooks' sealers and the screenshots' sealer.
  */
 export interface RouteDeps extends AppDeps {
@@ -91,6 +98,7 @@ export interface RouteDeps extends AppDeps {
 	reporterEmail: ReporterEmailCrypto;
 	reportLimits: ReportLimits;
 	linkLimits: LinkLimits;
+	keyLimits: KeyLimits;
 	jobSealer: Sealer;
 	webhookCrypto: WebhookCrypto;
 	screenshotSealer: Sealer;
@@ -109,6 +117,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<HubEnv> {
 		reporterEmail: reporterEmailCrypto(deps.config),
 		reportLimits: createReportLimits(),
 		linkLimits: createLinkLimits(),
+		keyLimits: createKeyLimits(deps.db),
 		jobSealer: sealer,
 		webhookCrypto: webhookCrypto(deps.config),
 		screenshotSealer: screenshotSealer(deps.config),
@@ -126,11 +135,20 @@ export function createApp(deps: AppDeps): OpenAPIHono<HubEnv> {
 	healthRoutes(app, deps);
 	// Before the session and the write guard, which are for the dashboard: other sites post to it (spec §7.1).
 	publicReportRoutes(app, routeDeps);
-	app.use("/api/v1/*", readSession(routeDeps.auth), guardBrowserWrites(deps.config.url, routeDeps.csrfKey));
+	app.use(
+		"/api/v1/*",
+		withRequestContext,
+		readCaller({ ...routeDeps, trustProxy: deps.config.trustProxy }),
+		twoFactorGate(deps.db),
+		keyRules,
+		guardBrowserWrites(deps.config.url, routeDeps.csrfKey),
+	);
 	setupRoutes(app, routeDeps);
 	signInRoutes(app, routeDeps);
 	authLinkRoutes(app, routeDeps);
 	meRoutes(app, routeDeps);
+	twoFactorRoutes(app, routeDeps);
+	apiKeyRoutes(app, routeDeps);
 	notificationRoutes(app, routeDeps);
 	projectRoutes(app, routeDeps);
 	reportRoutes(app, routeDeps);
@@ -145,9 +163,13 @@ export function createApp(deps: AppDeps): OpenAPIHono<HubEnv> {
 	privacyRoutes(app, routeDeps);
 	backupRoutes(app, routeDeps);
 	statusRoutes(app, routeDeps);
-	app.doc31("/api/v1/openapi.json", { openapi: "3.1.0", info: { title: "FixThisPlz hub API", version: "1" } });
+	let document: ReturnType<typeof apiDocument> | undefined;
+	app.get("/api/v1/openapi.json", (c) => {
+		document ??= apiDocument(app);
+		return c.json(document);
+	});
 	if (deps.widgetFolder) widgetRoutes(app, deps.widgetFolder);
-	if (deps.uiFolder) dashboardRoutes(app, deps.uiFolder);
+	if (deps.uiFolder) dashboardRoutes(app, deps.uiFolder, routeDeps);
 	app.notFound((c) => fail(c, hubErrors.notFound, "No such route."));
 	app.onError(answerThrown(deps.log));
 	return app;

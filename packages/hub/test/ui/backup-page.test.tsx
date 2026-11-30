@@ -62,9 +62,11 @@ afterEach(() => {
 function renderPage() {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	client.setQueryData(queryKeys.me, {
-		user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" },
+		user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin", language: "en", languageChoice: null },
 		csrfToken: "t",
 		hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+		twoFactor: { enabled: false, required: false },
+		tips: { enabled: false },
 	});
 	const router = createMemoryRouter([{ path: "/settings/backups", Component: BackupSettingsPage }], {
 		initialEntries: ["/settings/backups"],

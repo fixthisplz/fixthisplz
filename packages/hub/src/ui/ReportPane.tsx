@@ -23,6 +23,7 @@ import {
 import { SearchSelect } from "./SearchSelect.js";
 import { Select } from "./Select.js";
 import { StatusTrack } from "./StatusTrack.js";
+import { Tip } from "./Tip.js";
 import { trackerOptions } from "./TrackerLabel.js";
 import { valuesOf } from "./tracker-values.js";
 
@@ -103,6 +104,11 @@ function ReportView({
 	// The hub checked the context against report.schema.json when it received the report.
 	const context = report.context as unknown as ReportContext;
 	const reporter = reporterLine(report);
+	// Neither new (still to triage) nor done, and nobody on it (spec §9's `one-owner` tip).
+	const needsOwner =
+		report.assigneeId === null &&
+		report.status !== "new" &&
+		statuses.find(({ key }) => key === report.status)?.isDone === false;
 
 	return (
 		<article className="report-pane" aria-labelledby={headingId}>
@@ -136,6 +142,7 @@ function ReportView({
 					onChange={canWrite ? (status) => change.mutate({ status }) : undefined}
 				/>
 			) : null}
+			{canWrite && report.status === "duplicate" ? <Tip id="duplicate-note" /> : null}
 
 			{report.screenshotMissing ? (
 				<p className="muted shot-gone">{text.screenshotMissing}</p>
@@ -160,6 +167,8 @@ function ReportView({
 					/>
 				</div>
 				<aside className="report-side" aria-label={text.properties}>
+					{canWrite && needsOwner ? <Tip id="one-owner" /> : null}
+					{canWrite ? <Tip id="priority-impact" /> : null}
 					<dl>
 						<div className="field">
 							<dt>{text.priority}</dt>

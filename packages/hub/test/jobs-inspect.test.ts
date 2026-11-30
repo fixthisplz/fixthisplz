@@ -97,7 +97,12 @@ describe("the jobs view's reads", () => {
 			enabled: true,
 		});
 		if (created === "limit") throw new Error("limit");
-		queueDelivery(hub.db, created.row.id, testData(eventId(), { name: "Hub", url: HUB_URL }, shop), now);
+		queueDelivery(
+			hub.db,
+			created.row.id,
+			testData(eventId(), { name: "Hub", url: HUB_URL, language: "en" }, shop),
+			now,
+		);
 		const event = {
 			type: "report.created",
 			project: { id: shop.id, name: "Shop" },
@@ -245,7 +250,12 @@ describe("retryJob() and cancelJob()", () => {
 		});
 		const wid = ((await created.json()) as { webhook: { id: number } }).webhook.id;
 		const deliver = () =>
-			queueDelivery(hub.db, wid, testData(eventId(), { name: "Hub", url: HUB_URL }, shop), hub.clock.now());
+			queueDelivery(
+				hub.db,
+				wid,
+				testData(eventId(), { name: "Hub", url: HUB_URL, language: "en" }, shop),
+				hub.clock.now(),
+			);
 		const jobOf = (deliveryId: number) =>
 			hub.db
 				.select()

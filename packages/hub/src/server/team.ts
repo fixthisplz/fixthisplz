@@ -14,6 +14,7 @@ const columns = {
 	name: user.name,
 	email: user.email,
 	role: user.role,
+	twoFactorEnabled: user.twoFactorEnabled,
 	createdAt: user.createdAt,
 };
 type UserRow = { [K in keyof typeof columns]: (typeof user.$inferSelect)[K] };
@@ -40,7 +41,13 @@ function accessOf(row: UserRow, grants: AccessGrant[]): MemberAccess | null {
 }
 
 function describe(row: UserRow, grants: AccessGrant[]): TeamUser {
-	return { ...row, access: accessOf(row, grants), createdAt: row.createdAt.toISOString() };
+	const { twoFactorEnabled, ...person } = row;
+	return {
+		...person,
+		access: accessOf(row, grants),
+		twoFactor: twoFactorEnabled,
+		createdAt: row.createdAt.toISOString(),
+	};
 }
 
 /** Everyone with an account, by name, with their role and access. */

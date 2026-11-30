@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { count } from "drizzle-orm";
+import type { Language } from "../../shared/languages.js";
 import type { HubDatabase } from "../db/database.js";
 import { user } from "../db/schema/index.js";
 import type { Log } from "../log.js";
+import { changeGeneralSettings } from "../settings.js";
 import { hashPassword, insertAccount } from "./accounts.js";
 import type { HubAuth } from "./auth.js";
 
@@ -40,11 +42,17 @@ export interface FirstAdmin {
  * Creates the first admin with a password account, as Better Auth's sign-up would. The check that no user exists and
  * the inserts run in one transaction, so two concurrent setups cannot both succeed. Answers false when a user exists.
  */
-export async function createFirstAdmin(db: HubDatabase, auth: HubAuth, admin: FirstAdmin): Promise<boolean> {
+export async function createFirstAdmin(
+	db: HubDatabase,
+	auth: HubAuth,
+	admin: FirstAdmin,
+	language: Language | undefined,
+): Promise<boolean> {
 	const passwordHash = await hashPassword(auth, admin.password);
 	return db.transaction(() => {
 		if (!needsSetup(db)) return false;
 		insertAccount(db, { name: admin.name, email: admin.email, role: "admin", passwordHash });
+		if (language) changeGeneralSettings(db, { defaultLanguage: language });
 		return true;
 	});
 }

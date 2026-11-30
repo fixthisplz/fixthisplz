@@ -15,6 +15,7 @@ import type { ReporterEmailCrypto } from "./reporter-email.js";
 import { type ReportRow, removeReportRows } from "./reports.js";
 import { readScreenshot, removeScreenshot } from "./screenshots.js";
 import { descriptionPhraseQuery } from "./search.js";
+import { readGeneralSettings } from "./settings.js";
 import { zipFiles } from "./zip.js";
 
 /** The erasure ledger, in the data folder, outside the database (spec §11.3): one JSON line per erasure. */
@@ -113,7 +114,7 @@ export function chosenReports(
 const rowsOf = (db: HubDatabase, ids: number[]) =>
 	db.select().from(reports).where(inArray(reports.id, ids)).orderBy(asc(reports.id)).all();
 
-// A status's name as the dashboard shows it, in English: its label, or the dashboard's own name of its key.
+// A status's name as the dashboard shows it, in the hub's default language: its label, or the dashboard's own name of its key.
 function statusNames(db: HubDatabase, projectId: number): (key: string | null) => string | null {
 	const labels = new Map(
 		db
@@ -123,7 +124,10 @@ function statusNames(db: HubDatabase, projectId: number): (key: string | null) =
 			.all()
 			.map(({ key, label }) => [key, label]),
 	);
-	return (key) => (key === null ? null : (labels.get(key) ?? emailMessages.statuses[key] ?? key));
+	return (key) =>
+		key === null
+			? null
+			: (labels.get(key) ?? emailMessages(readGeneralSettings(db).defaultLanguage).statuses[key] ?? key);
 }
 
 // The team's notes of a report: authors and mentions as Team member, never their names.

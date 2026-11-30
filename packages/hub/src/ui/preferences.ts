@@ -32,6 +32,10 @@ export function useChangePreferences() {
 		},
 		onError: (_error, _patch, saved) =>
 			client.setQueryData(queryKeys.preferences, saved?.before ?? DEFAULT_PREFERENCES),
-		onSuccess: (answer) => client.setQueryData(queryKeys.preferences, answer),
+		onSuccess: (answer, patch) => {
+			client.setQueryData(queryKeys.preferences, answer);
+			// The tips follow the person's switch at once.
+			if ("showTips" in patch) void client.invalidateQueries({ queryKey: queryKeys.tips });
+		},
 	});
 }

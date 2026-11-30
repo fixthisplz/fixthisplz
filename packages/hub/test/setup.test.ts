@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createSetupCode, needsSetup, startSetup } from "../src/server/auth/setup.js";
 import { user } from "../src/server/db/schema/index.js";
 import type { LogEntry } from "../src/server/log.js";
+import { readGeneralSettings } from "../src/server/settings.js";
 import { ADMIN, call, SETUP_CODE, signedIn, testApp, testDatabase } from "./helpers.js";
 
 const setupBody = { code: SETUP_CODE, ...ADMIN };
@@ -59,13 +60,38 @@ describe("POST /api/v1/setup", () => {
 		expect(response.status).toBe(201);
 		const body = await response.json();
 		expect(body).toEqual({
-			user: { id: expect.any(String), name: ADMIN.name, email: ADMIN.email, role: "admin" },
+			user: {
+				id: expect.any(String),
+				name: ADMIN.name,
+				email: ADMIN.email,
+				role: "admin",
+				language: "en",
+				languageChoice: null,
+			},
 			csrfToken: expect.any(String),
 			hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+			twoFactor: { enabled: false, required: false },
+			tips: { enabled: true },
 		});
 		expect(response.headers.getSetCookie().join("\n")).toMatch(/session_token=/);
 		expect(db.select().from(user).all()).toEqual([expect.objectContaining({ email: ADMIN.email, role: "admin" })]);
 		expect(needsSetup(db)).toBe(false);
+	});
+
+	it("makes the language of the setup page the hub's default", async () => {
+		const { app, db } = testApp();
+
+		await call(app, "POST", "/api/v1/setup", { body: { ...setupBody, language: "fr" } });
+
+		expect(readGeneralSettings(db).defaultLanguage).toBe("fr");
+	});
+
+	it("refuses a language the hub does not speak", async () => {
+		const { app } = testApp();
+
+		const response = await call(app, "POST", "/api/v1/setup", { body: { ...setupBody, language: "de" } });
+
+		expect(response.status).toBe(400);
 	});
 
 	it("keeps the password hashed, never in clear", async () => {

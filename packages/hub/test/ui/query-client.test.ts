@@ -6,6 +6,8 @@ const ME = {
 	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" },
 	csrfToken: "token-1",
 	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+	twoFactor: { enabled: false, required: false },
+	tips: { enabled: false },
 };
 const expired = () => Promise.reject(new ApiError(401, "hub_unauthenticated", "Sign in first."));
 

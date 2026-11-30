@@ -35,9 +35,11 @@ const PROJECT: Project = {
 	masking: null,
 };
 const ME: Me = {
-	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "member" },
+	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "member", language: "en", languageChoice: null },
 	csrfToken: "t",
 	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+	twoFactor: { enabled: false, required: false },
+	tips: { enabled: false },
 };
 const detail = (id: number): ReportDetail => ({
 	id,

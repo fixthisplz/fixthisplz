@@ -265,9 +265,18 @@ describe("POST /api/v1/invitations/accept/{token}", () => {
 		expect(response.status).toBe(201);
 		const me = (await response.json()) as { user: { id: string }; csrfToken: string };
 		expect(me).toEqual({
-			user: { id: expect.any(String), name: NEWCOMER.name, email: "nora@example.com", role: "member" },
+			user: {
+				id: expect.any(String),
+				name: NEWCOMER.name,
+				email: "nora@example.com",
+				role: "member",
+				language: "en",
+				languageChoice: null,
+			},
 			csrfToken: expect.any(String),
 			hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+			twoFactor: { enabled: false, required: false },
+			tips: { enabled: true },
 		});
 		expect(hub.db.select().from(memberAccess).where(eq(memberAccess.userId, me.user.id)).all()).toEqual([
 			{ userId: me.user.id, projectId, ...READ },

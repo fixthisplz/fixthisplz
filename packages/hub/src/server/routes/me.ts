@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { APIError } from "better-auth";
 import { and, asc, eq, gt } from "drizzle-orm";
 import {
+	languageSchema,
 	type Me,
 	meSchema,
 	preferencesPatchSchema,
@@ -11,33 +12,52 @@ import {
 import { hubErrors } from "../../shared/errors.js";
 import { notificationPrefsSchema, notificationPrefsUpdateSchema } from "../../shared/notifications.js";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "../../shared/passwords.js";
+import { TIP_IDS } from "../../shared/tips.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
 import { BREACHED_PASSWORD_MESSAGE, passwordBreached } from "../auth/breached-passwords.js";
+import { requiresTwoFactor } from "../auth/two-factor.js";
 import { session, user } from "../db/schema/index.js";
 import { actorOf } from "../http/actor.js";
 import { csrfTokenFor } from "../http/browser-writes.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
-import { requireSignedIn } from "../http/session.js";
+import { SESSION_ONLY, sessionOnly } from "../http/key-rules.js";
+import { requireSignedIn, sessionOf } from "../http/session.js";
 import { enqueue } from "../jobs/queue.js";
 import { readNotificationPrefs, replaceNotificationPrefs } from "../notification-prefs.js";
-import { changePreferences, readPreferences } from "../preferences.js";
+import { changeLanguage, changePreferences, languageFor, readLanguageChoice, readPreferences } from "../preferences.js";
 import { readGeneralSettings } from "../settings.js";
+import { dismissTip, readTips, showTipsAgain } from "../tips.js";
 
-/** The `Me` answer for a user and the session they use now, with the hub's name and the bell's refresh interval. */
-export function describeMe({ db, csrfKey }: RouteDeps, userId: string, sessionToken: string): Me {
+/**
+ * The `Me` answer for a user and the session they use now (none with an API key: no CSRF token), with their language
+ * (for the browser's `Accept-Language`), the hub's name and the bell's refresh interval.
+ */
+export function describeMe(
+	{ db, csrfKey }: RouteDeps,
+	userId: string,
+	sessionToken: string | null,
+	acceptLanguage: string | undefined,
+): Me {
 	const row = db
-		.select({ id: user.id, name: user.name, email: user.email, role: user.role })
+		.select({ id: user.id, name: user.name, email: user.email, role: user.role, twoFactor: user.twoFactorEnabled })
 		.from(user)
 		.where(eq(user.id, userId))
 		.get();
 	if (!row) throw new Error("The session's user does not exist");
 	const { hubName, notificationRefreshSeconds } = readGeneralSettings(db);
+	const { twoFactor, ...person } = row;
 	return {
-		user: row,
-		csrfToken: csrfTokenFor(csrfKey, sessionToken),
+		user: {
+			...person,
+			language: languageFor(db, userId, acceptLanguage),
+			languageChoice: readLanguageChoice(db, userId),
+		},
+		csrfToken: sessionToken === null ? null : csrfTokenFor(csrfKey, sessionToken),
 		hub: { name: hubName, notificationRefreshSeconds },
+		twoFactor: { enabled: twoFactor, required: requiresTwoFactor(db, userId) },
+		tips: { enabled: readTips(db, userId).enabled },
 	};
 }
 
@@ -46,6 +66,11 @@ export const passwordSchema = z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWO
 
 /** A person's display name. */
 export const nameSchema = z.string().trim().min(1).max(100);
+
+const mePatchSchema = z
+	.object({ name: nameSchema, language: languageSchema.nullable() })
+	.partial()
+	.refine((patch) => Object.keys(patch).length > 0, { message: "Change the name or the language" });
 
 const meResponse = { description: "The signed-in user", content: { "application/json": { schema: meSchema } } };
 const signedOut = errorResponse("Not signed in (`hub_unauthenticated`)");
@@ -67,9 +92,10 @@ const patchMe = createRoute({
 	method: "patch",
 	path: "/api/v1/me",
 	tags: ["Me"],
-	summary: "Change one's own name",
+	summary: "Change one's own name or language",
+	description: "`language`: `en`, `fr`, or `null` for automatic (the browser's language, then the hub's default).",
 	middleware: [requireSignedIn] as const,
-	request: { body: { content: { "application/json": { schema: z.object({ name: nameSchema }) } }, required: true } },
+	request: { body: { content: { "application/json": { schema: mePatchSchema } }, required: true } },
 	responses: { 200: meResponse, 400: invalid, 401: signedOut, 403: refusedWrite },
 });
 
@@ -162,12 +188,13 @@ const putNotifications = createRoute({
 
 const changePassword = createRoute({
 	method: "post",
+	...SESSION_ONLY,
 	path: "/api/v1/me/password",
 	tags: ["Me"],
 	summary: "Change one's password; every other session ends",
 	description:
 		"Answers the new session of this browser, with its new CSRF token. With SMTP, the account's owner is told by e-mail.",
-	middleware: [requireSignedIn] as const,
+	middleware: [requireSignedIn, sessionOnly] as const,
 	request: {
 		body: {
 			content: {
@@ -193,10 +220,11 @@ const changePassword = createRoute({
 
 const listSessions = createRoute({
 	method: "get",
+	...SESSION_ONLY,
 	path: "/api/v1/me/sessions",
 	tags: ["Me"],
 	summary: "One's sign-in sessions that have not expired",
-	middleware: [requireSignedIn] as const,
+	middleware: [requireSignedIn, sessionOnly] as const,
 	responses: {
 		200: {
 			description: "The sessions, oldest first",
@@ -208,10 +236,11 @@ const listSessions = createRoute({
 
 const revokeSession = createRoute({
 	method: "delete",
+	...SESSION_ONLY,
 	path: "/api/v1/me/sessions/{id}",
 	tags: ["Me"],
 	summary: "End one of one's sessions",
-	middleware: [requireSignedIn] as const,
+	middleware: [requireSignedIn, sessionOnly] as const,
 	request: { params: z.object({ id: z.string() }) },
 	responses: {
 		204: { description: "The session ended" },
@@ -221,43 +250,99 @@ const revokeSession = createRoute({
 	},
 });
 
+const tipsSchema = z.object({
+	enabled: z.boolean().describe("The hub shows tips and one did not turn them off"),
+	dismissed: z.array(z.enum(TIP_IDS)).describe("The tips one hid"),
+});
+
+const getTips = createRoute({
+	method: "get",
+	path: "/api/v1/me/tips",
+	tags: ["Me"],
+	summary: "Whether one sees the good-practice tips, and the ones one hid",
+	middleware: [requireSignedIn] as const,
+	responses: {
+		200: { description: "One's tips", content: { "application/json": { schema: tipsSchema } } },
+		401: signedOut,
+	},
+});
+
+const dismissTipRoute = createRoute({
+	method: "post",
+	path: "/api/v1/me/tips/{id}/dismiss",
+	tags: ["Me"],
+	summary: "Hide one tip for oneself",
+	middleware: [requireSignedIn] as const,
+	request: { params: z.object({ id: z.string().meta({ example: "triage-first" }) }) },
+	responses: {
+		204: { description: "Hidden" },
+		400: errorResponse("Not a tip (`hub_invalid_request`)"),
+		401: signedOut,
+		403: refusedWrite,
+	},
+});
+
+const showTipsRoute = createRoute({
+	method: "delete",
+	path: "/api/v1/me/tips",
+	tags: ["Me"],
+	summary: "Show again every tip one hid",
+	middleware: [requireSignedIn] as const,
+	responses: { 204: { description: "Every tip shown again" }, 401: signedOut, 403: refusedWrite },
+});
+
 /**
- * The profile API (spec §6.3, §7.2): every user manages their own name, password, sessions, notification choices and
- * dashboard options.
+ * The profile API (spec §6.3, §7.2): every user manages their own name, password, sessions, notification choices,
+ * dashboard options and tips.
  */
 export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const { db, auth, mailers, queue } = deps;
 
 	app.openapi(getMe, (c) => {
-		const { user: me, session: current } = c.var.signedIn;
-		return c.json(describeMe(deps, me.id, current.token), 200);
+		const { user: me, session: current } = c.var.caller;
+		return c.json(describeMe(deps, me.id, current?.token ?? null, c.req.header("accept-language")), 200);
 	});
 
 	app.openapi(patchMe, (c) => {
-		const { user: me, session: current } = c.var.signedIn;
-		db.update(user)
-			.set({ name: c.req.valid("json").name })
-			.where(eq(user.id, me.id))
-			.run();
-		return c.json(describeMe(deps, me.id, current.token), 200);
+		const { user: me, session: current } = c.var.caller;
+		const { name, language } = c.req.valid("json");
+		db.transaction((tx) => {
+			if (name !== undefined) tx.update(user).set({ name }).where(eq(user.id, me.id)).run();
+			if (language !== undefined) changeLanguage(tx, me.id, language);
+		});
+		return c.json(describeMe(deps, me.id, current?.token ?? null, c.req.header("accept-language")), 200);
 	});
 
-	app.openapi(getPreferences, (c) => c.json(readPreferences(db, c.var.signedIn.user.id), 200));
+	app.openapi(getTips, (c) => c.json(readTips(db, c.var.caller.user.id), 200));
 
-	app.openapi(patchPreferences, (c) => c.json(changePreferences(db, c.var.signedIn.user.id, c.req.valid("json")), 200));
+	app.openapi(dismissTipRoute, (c) => {
+		const tip = TIP_IDS.find((id) => id === c.req.valid("param").id);
+		if (!tip) return fail(c, hubErrors.invalidRequest, "No such tip.");
+		dismissTip(db, c.var.caller.user.id, tip);
+		return c.body(null, 204);
+	});
 
-	const notificationsOf = (signedIn: SignedIn) => ({
+	app.openapi(showTipsRoute, (c) => {
+		showTipsAgain(db, c.var.caller.user.id);
+		return c.body(null, 204);
+	});
+
+	app.openapi(getPreferences, (c) => c.json(readPreferences(db, c.var.caller.user.id), 200));
+
+	app.openapi(patchPreferences, (c) => c.json(changePreferences(db, c.var.caller.user.id, c.req.valid("json")), 200));
+
+	const notificationsOf = (caller: Caller) => ({
 		emailEnabled: mailers.current() !== undefined,
-		...readNotificationPrefs(db, actorOf(db, signedIn)),
+		...readNotificationPrefs(db, actorOf(db, caller)),
 	});
 
-	app.openapi(getNotifications, (c) => c.json(notificationsOf(c.var.signedIn), 200));
+	app.openapi(getNotifications, (c) => c.json(notificationsOf(c.var.caller), 200));
 
 	app.openapi(putNotifications, (c) => {
-		const refused = replaceNotificationPrefs(db, actorOf(db, c.var.signedIn), c.req.valid("json"));
+		const refused = replaceNotificationPrefs(db, actorOf(db, c.var.caller), c.req.valid("json"));
 		if (refused)
 			return fail(c, hubErrors.invalidRequest, "projects: one does not exist, or its reports are not yours to read.");
-		return c.json(notificationsOf(c.var.signedIn), 200);
+		return c.json(notificationsOf(c.var.caller), 200);
 	});
 
 	app.openapi(changePassword, async (c) => {
@@ -282,7 +367,7 @@ export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 			});
 			if (emailOn) queue.poke();
 			// With revokeOtherSessions, Better Auth always answers the new session's token.
-			return c.json(describeMe(deps, response.user.id, response.token as string), 200);
+			return c.json(describeMe(deps, response.user.id, response.token as string, c.req.header("accept-language")), 200);
 		} catch (error) {
 			if (!(error instanceof APIError) || error.statusCode !== 400) throw error;
 			return fail(c, hubErrors.passwordInvalid, "The current password is wrong.");
@@ -290,7 +375,8 @@ export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	});
 
 	app.openapi(listSessions, (c) => {
-		const { user: me, session: current } = c.var.signedIn;
+		const { user: me } = c.var.caller;
+		const current = sessionOf(c.var.caller);
 		const rows = db
 			.select({
 				id: session.id,
@@ -313,7 +399,7 @@ export function meRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	});
 
 	app.openapi(revokeSession, (c) => {
-		const { user: me } = c.var.signedIn;
+		const { user: me } = c.var.caller;
 		const revoked = db.transaction(() => {
 			const { changes } = db
 				.delete(session)

@@ -4,7 +4,7 @@ import { type Actor, projectRefusal } from "../access.js";
 import type { HubDatabase } from "../db/database.js";
 import { findProject, type ProjectRow } from "../projects.js";
 import { actorOf } from "./actor.js";
-import type { SignedIn } from "./env.js";
+import type { Caller } from "./env.js";
 import { fail } from "./errors.js";
 
 /** Whether the actor may do what a route does on a project (`can()` or `isAdmin()`). */
@@ -19,13 +19,8 @@ export type OpenedProject =
  * Opens a project for a route (spec §7.2): `"hidden"` when it does not exist or the caller holds no right on it,
  * `"forbidden"` when they see it but `allowed` is false (`projectRefusal()`).
  */
-export function openProjectFor(
-	db: HubDatabase,
-	signedIn: SignedIn,
-	id: number,
-	allowed: ProjectAllowed,
-): OpenedProject {
-	const actor = actorOf(db, signedIn);
+export function openProjectFor(db: HubDatabase, caller: Caller, id: number, allowed: ProjectAllowed): OpenedProject {
+	const actor = actorOf(db, caller);
 	const row = findProject(db, id);
 	if (!row) return { refusal: "hidden" };
 	const refusal = projectRefusal(actor, id, allowed(actor, id));

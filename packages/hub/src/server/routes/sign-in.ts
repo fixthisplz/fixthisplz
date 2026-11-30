@@ -1,7 +1,7 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { APIError } from "better-auth";
-import { meSchema } from "../../shared/account.js";
+import { signInAnswerSchema } from "../../shared/account.js";
 import { hubErrors } from "../../shared/errors.js";
 import { MAX_PASSWORD_LENGTH } from "../../shared/passwords.js";
 import type { RouteDeps } from "../app.js";
@@ -10,16 +10,21 @@ import { userIdByEmail } from "../auth/accounts.js";
 import { clientAddress } from "../http/client-address.js";
 import type { HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
+import { SESSION_ONLY, sessionOnly } from "../http/key-rules.js";
+import { PUBLIC } from "../http/openapi.js";
 import { requireSignedIn } from "../http/session.js";
 import { describeMe } from "./me.js";
 
 const signIn = createRoute({
 	method: "post",
+	...PUBLIC,
+	...SESSION_ONLY,
 	path: "/api/v1/sign-in",
+	middleware: [sessionOnly] as const,
 	tags: ["Session"],
 	summary: "Sign in with e-mail and password",
 	description:
-		"Sets the session cookie and answers the user with their CSRF token. Five failures within 15 minutes, per client address or per account, lock sign-ins for 15 minutes.",
+		"Sets the session cookie and answers the user with their CSRF token; for an account with two-factor, answers `{ twoFactor: true }` with the challenge cookie instead, and no session (`POST /sign-in/two-factor` next). Five failures within 15 minutes, per client address or per account, lock sign-ins for 15 minutes.",
 	request: {
 		body: {
 			content: {
@@ -31,7 +36,10 @@ const signIn = createRoute({
 		},
 	},
 	responses: {
-		200: { description: "Signed in", content: { "application/json": { schema: meSchema } } },
+		200: {
+			description: "Signed in, or the code is next",
+			content: { "application/json": { schema: signInAnswerSchema } },
+		},
 		400: errorResponse("Invalid body (`hub_invalid_request`)"),
 		401: errorResponse("Wrong e-mail or password (`hub_sign_in_failed`)"),
 		403: errorResponse("Not sent from the hub's pages (`hub_origin_refused`)"),
@@ -41,10 +49,11 @@ const signIn = createRoute({
 
 const signOut = createRoute({
 	method: "post",
+	...SESSION_ONLY,
 	path: "/api/v1/sign-out",
 	tags: ["Session"],
 	summary: "End this browser's session",
-	middleware: [requireSignedIn] as const,
+	middleware: [requireSignedIn, sessionOnly] as const,
 	responses: {
 		204: { description: "Signed out; the cookie is cleared" },
 		401: errorResponse("Not signed in (`hub_unauthenticated`)"),
@@ -82,9 +91,9 @@ export function signInRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 			logFailure("locked");
 			return fail(c, hubErrors.signInLocked, "Too many failed sign-ins. Try again in 15 minutes.");
 		}
-		let signedIn: Awaited<ReturnType<typeof checkPassword>>;
+		let signIn: Awaited<ReturnType<typeof checkPassword>>;
 		try {
-			signedIn = await checkPassword(email, password, c.req.raw.headers);
+			signIn = await checkPassword(email, password, c.req.raw.headers);
 		} catch (error) {
 			if (!(error instanceof APIError) || error.statusCode !== 401) {
 				lockout.release(attempt);
@@ -94,9 +103,14 @@ export function signInRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 			return fail(c, hubErrors.signInFailed, "Wrong e-mail or password.");
 		}
 		lockout.recordSuccess(attempt);
-		recordAudit(db, { actor: signedIn.response.user.id, action: "sign_in" });
-		for (const cookie of signedIn.headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
-		return c.json(describeMe(deps, signedIn.response.user.id, signedIn.response.token), 200);
+		for (const cookie of signIn.headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
+		// The sign-in is audited once the code is right (`POST /sign-in/two-factor`).
+		if ("twoFactorRedirect" in signIn.response) return c.json({ twoFactor: true as const }, 200);
+		recordAudit(db, { actor: signIn.response.user.id, action: "sign_in" });
+		return c.json(
+			describeMe(deps, signIn.response.user.id, signIn.response.token, c.req.header("accept-language")),
+			200,
+		);
 	});
 
 	app.openapi(signOut, async (c) => {

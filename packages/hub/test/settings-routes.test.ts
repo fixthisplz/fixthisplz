@@ -9,6 +9,7 @@ import {
 	DEFAULT_GENERAL_SETTINGS,
 	DEFAULT_PASSWORD_SETTINGS,
 	DEFAULT_PRIVACY_SETTINGS,
+	DEFAULT_SECURITY_SETTINGS,
 } from "../src/shared/settings-values.js";
 import { ADMIN, call, memberSignedIn, signedIn, TEST_SMTP_URL, testApp } from "./helpers.js";
 
@@ -30,6 +31,8 @@ describe("hub settings routes", () => {
 		["PATCH", "/api/v1/settings/privacy", { auditKeptDays: 60 }],
 		["GET", "/api/v1/settings/passwords", undefined],
 		["PATCH", "/api/v1/settings/passwords", { breachedCheck: true }],
+		["GET", "/api/v1/settings/security", undefined],
+		["PATCH", "/api/v1/settings/security", { apiKeysPerPerson: 3 }],
 		["GET", "/api/v1/settings/backups", undefined],
 		["PATCH", "/api/v1/settings/backups", { enabled: false }],
 		["GET", "/api/v1/settings/email", undefined],
@@ -70,7 +73,13 @@ describe("/api/v1/settings/general", () => {
 
 		expect(await json(await call(hub.app, "GET", "/api/v1/settings/general", { session: admin }))).toEqual({
 			status: 200,
-			body: { hubName: "FixThisPlz", notificationRefreshSeconds: 30, notificationRetentionDays: 90 },
+			body: {
+				hubName: "FixThisPlz",
+				notificationRefreshSeconds: 30,
+				notificationRetentionDays: 90,
+				defaultLanguage: "en",
+				tipsEnabled: true,
+			},
 		});
 		expect(
 			await json(
@@ -79,6 +88,26 @@ describe("/api/v1/settings/general", () => {
 		).toEqual({ status: 200, body: { ...DEFAULT_GENERAL_SETTINGS, hubName: "Acme bugs" } });
 		const me = await json(await call(hub.app, "GET", "/api/v1/me", { session: admin }));
 		expect(me.body.hub).toEqual({ name: "Acme bugs", notificationRefreshSeconds: 30 });
+	});
+
+	it("hides the tips for everyone", async () => {
+		const { hub, admin } = await hubWithAdmin();
+		const body = { tipsEnabled: false };
+
+		expect(await json(await call(hub.app, "PATCH", "/api/v1/settings/general", { session: admin, body }))).toEqual({
+			status: 200,
+			body: { ...DEFAULT_GENERAL_SETTINGS, tipsEnabled: false },
+		});
+	});
+
+	it("changes the default language", async () => {
+		const { hub, admin } = await hubWithAdmin();
+		const body = { defaultLanguage: "fr" };
+
+		expect(await json(await call(hub.app, "PATCH", "/api/v1/settings/general", { session: admin, body }))).toEqual({
+			status: 200,
+			body: { ...DEFAULT_GENERAL_SETTINGS, defaultLanguage: "fr" },
+		});
 	});
 
 	it("changes the bell's refresh interval, which GET /me carries, and keeps notifications forever with null", async () => {
@@ -102,6 +131,8 @@ describe("/api/v1/settings/general", () => {
 		["a refresh interval kept forever", { notificationRefreshSeconds: null }],
 		["a retention too long", { notificationRetentionDays: 366 }],
 		["a retention of no day", { notificationRetentionDays: 0 }],
+		["a language the hub does not speak", { defaultLanguage: "de" }],
+		["no default language", { defaultLanguage: null }],
 		["nothing", {}],
 	])("refuses %s", async (_case, body) => {
 		const { hub, admin } = await hubWithAdmin();
@@ -325,6 +356,20 @@ describe.each([
 		DEFAULT_PASSWORD_SETTINGS,
 		{ breachedCheck: true, breachedTimeoutSeconds: 5 },
 	],
+	[
+		"/api/v1/settings/security",
+		"security",
+		DEFAULT_SECURITY_SETTINGS,
+		{
+			apiKeysPerPerson: 3,
+			apiKeyMaxLifetimeDays: null,
+			invalidKeysWindowMinutes: 60,
+			twoFactorMaxFailedCodes: 8,
+			twoFactorLockoutMinutes: 60,
+			twoFactorChallengeMinutes: 5,
+			recoveryCodeCount: 12,
+		},
+	],
 ])("%s", (path, section, defaults, body) => {
 	it("answers the defaults, then the change, audited with each value's from and to", async () => {
 		const { hub, admin } = await hubWithAdmin();
@@ -352,6 +397,12 @@ describe.each([
 			{ auditKeptDays: 29 },
 			{ dailyKept: 91 },
 			{ breachedTimeoutSeconds: 11 },
+			{ apiKeyRequestsPerMinute: 9 },
+			{ twoFactorMaxFailedCodes: 2 },
+			{ twoFactorLockoutMinutes: 1441 },
+			{ twoFactorChallengeMinutes: 31 },
+			{ recoveryCodeCount: 4 },
+			{ keyCheck: "x" },
 			{ colour: "red" },
 			{},
 		]) {
@@ -359,6 +410,24 @@ describe.each([
 			expect(answer.status).toBe(400);
 		}
 		expect(listAudit(hub.db, { group: "settings" }).entries).toEqual([]);
+	});
+});
+
+describe("/api/v1/settings/security", () => {
+	it("never answers nor overwrites the key check stored beside its values", async () => {
+		const { hub, admin } = await hubWithAdmin();
+		const keyCheck = () =>
+			hub.db.$client.prepare("SELECT value_json AS value FROM settings WHERE key = 'security.keyCheck'").get() as {
+				value: string;
+			};
+		hub.db.$client.exec(`INSERT INTO settings (key, value_json) VALUES ('security.keyCheck', '"sealed"')`);
+		const before = keyCheck();
+
+		const answer = await json(await call(hub.app, "GET", "/api/v1/settings/security", { session: admin }));
+		await call(hub.app, "PATCH", "/api/v1/settings/security", { session: admin, body: { apiKeysPerPerson: 2 } });
+
+		expect(Object.keys(answer.body)).not.toContain("keyCheck");
+		expect(keyCheck()).toEqual(before);
 	});
 });
 

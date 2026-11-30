@@ -24,6 +24,7 @@ type Opened =
 	| { kind: "invite" }
 	| { kind: "edit"; person: TeamUser }
 	| { kind: "remove"; person: TeamUser }
+	| { kind: "twoFactor"; person: TeamUser }
 	| { kind: "link"; answer: InvitationLink };
 
 /** Spec §6.3, §6.4, §9: the people of the hub, their role and access, and the pending invitations (admin). */
@@ -69,6 +70,7 @@ function Team() {
 			{opened?.kind === "edit" ? (
 				<EditDialog
 					person={opened.person}
+					onTwoFactor={() => setOpened({ kind: "twoFactor", person: opened.person })}
 					onClose={close}
 					onSaved={() => {
 						close();
@@ -83,6 +85,16 @@ function Team() {
 					onRemoved={() => {
 						close();
 						finished(text.removedDone(opened.person.name));
+					}}
+				/>
+			) : null}
+			{opened?.kind === "twoFactor" ? (
+				<TwoFactorResetDialog
+					person={opened.person}
+					onClose={close}
+					onReset={() => {
+						close();
+						setDone(text.twoFactorTurnedOff(opened.person.name));
 					}}
 				/>
 			) : null}
@@ -127,7 +139,12 @@ function People({ projectNames, onOpen }: { projectNames: Map<number, string>; o
 										<Person
 											name={person.name}
 											email={person.email}
-											tags={person.id === me.user.id ? <span className="tag">{text.you}</span> : null}
+											tags={
+												<>
+													{person.id === me.user.id ? <span className="tag">{text.you}</span> : null}
+													{person.twoFactor ? <span className="tag">{text.twoFactorTag}</span> : null}
+												</>
+											}
 										/>
 									</td>
 									<td>
@@ -225,7 +242,7 @@ function Invitations({
 									<td>
 										{invitation.email}
 										<span className="hint">
-											{text.invitedBy}: {invitation.invitedBy ?? text.noAuthor}
+											{messages.labelled(text.invitedBy, invitation.invitedBy ?? text.noAuthor)}
 										</span>
 									</td>
 									<td>
@@ -343,7 +360,17 @@ function InviteDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
 	);
 }
 
-function EditDialog({ person, onClose, onSaved }: { person: TeamUser; onClose: () => void; onSaved: () => void }) {
+function EditDialog({
+	person,
+	onTwoFactor,
+	onClose,
+	onSaved,
+}: {
+	person: TeamUser;
+	onTwoFactor: () => void;
+	onClose: () => void;
+	onSaved: () => void;
+}) {
 	const client = useQueryClient();
 	const save = useMutation({
 		mutationFn: (assignment: Assignment) => api.patch<TeamUser>(`/users/${encodeURIComponent(person.id)}`, assignment),
@@ -363,7 +390,51 @@ function EditDialog({ person, onClose, onSaved }: { person: TeamUser; onClose: (
 				submitLabel={text.editSubmit}
 				pendingLabel={text.saving}
 				onClose={onClose}
-			/>
+			>
+				{person.twoFactor ? (
+					<Section title={text.twoFactorTitle}>
+						<p className="hint">{text.twoFactorOn(person.name)}</p>
+						<div className="actions">
+							<button type="button" className="btn danger" onClick={onTwoFactor}>
+								{text.turnOffTwoFactor}
+							</button>
+						</div>
+					</Section>
+				) : null}
+			</AssignmentFields>
+		</Dialog>
+	);
+}
+
+/** Turns off the two-factor of someone who lost both their phone and their recovery codes (spec §6.2), once confirmed. */
+function TwoFactorResetDialog({
+	person,
+	onClose,
+	onReset,
+}: {
+	person: TeamUser;
+	onClose: () => void;
+	onReset: () => void;
+}) {
+	const client = useQueryClient();
+	const reset = useMutation({
+		mutationFn: () => api.delete(`/users/${encodeURIComponent(person.id)}/two-factor`),
+		onSuccess: async () => {
+			await client.invalidateQueries({ queryKey: queryKeys.team });
+			onReset();
+		},
+	});
+
+	return (
+		<Dialog title={text.turnOffTwoFactorTitle(person.name)} onClose={onClose}>
+			<p className="warning">{text.turnOffTwoFactorBody(person.name)}</p>
+			<FormAlert error={reset.error} />
+			<div className="actions">
+				<button type="button" className="btn danger" disabled={reset.isPending} onClick={() => reset.mutate()}>
+					{reset.isPending ? text.turningOffTwoFactor : text.turnOffTwoFactor}
+				</button>
+				<CancelButton onClick={onClose} />
+			</div>
 		</Dialog>
 	);
 }

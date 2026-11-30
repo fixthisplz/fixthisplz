@@ -62,10 +62,10 @@ export function accessLines(role: Role, access: MemberAccess | null, projectName
 	const { team } = messages;
 	if (role === "admin") return [messages.projects.adminRights];
 	if (!access) return [team.noAccess];
-	if (access.scope === "all") return [`${team.allProjects}: ${rightsSummary(access.rights, role)}`];
+	if (access.scope === "all") return [messages.labelled(team.allProjects, rightsSummary(access.rights, role))];
 	return access.projects.map(({ projectId, rights }) => {
 		const name = projectNames.get(projectId) ?? team.unknownProject(projectId);
-		return `${name}: ${rightsSummary(rights, role)}`;
+		return messages.labelled(name, rightsSummary(rights, role));
 	});
 }
 

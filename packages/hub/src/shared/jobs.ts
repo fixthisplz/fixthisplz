@@ -22,6 +22,8 @@ export const maintenanceTasks = ["maintenance", "reseal", "sealScreenshots", "re
 export const emailTemplates = [
 	"invitation",
 	"passwordChanged",
+	"apiKeyCreated",
+	"twoFactorDisabled",
 	"passwordReset",
 	"signInLink",
 	"newReport",

@@ -1,19 +1,28 @@
 import { isIPv4, isIPv6 } from "node:net";
 
+/** A limit's number: fixed, or read on every take (a setting an admin may change while the hub runs). */
+type LimitValue = number | (() => number);
+
 /**
  * At most `max` takes per key within a sliding window of `windowMs`, kept in memory only, so client addresses never
  * reach the disk (spec §11). A refused take is not counted. Keys whose takes all left the window are forgotten by a
- * sweep run at most once a window, so a take costs the same however many keys there are.
+ * sweep run at most once a window, so a take costs the same however many keys there are. Given as functions, `max` and
+ * `windowMs` are read again on every take.
  */
 export class WindowLimit {
 	readonly #takes = new Map<string, number[]>();
 	#nextSweep = Number.NEGATIVE_INFINITY;
+	readonly #max: () => number;
+	readonly #windowMs: () => number;
 
 	constructor(
-		readonly max: number,
-		readonly windowMs: number,
+		max: LimitValue,
+		windowMs: LimitValue,
 		private readonly now: () => number = Date.now,
-	) {}
+	) {
+		this.#max = typeof max === "number" ? () => max : max;
+		this.#windowMs = typeof windowMs === "number" ? () => windowMs : windowMs;
+	}
 
 	/** How many keys are remembered. */
 	get size(): number {
@@ -22,7 +31,7 @@ export class WindowLimit {
 
 	/** Whether the next take for this key would be refused. */
 	isFull(key: string): boolean {
-		return this.#recent(key, this.now()).length >= this.max;
+		return this.#recent(key, this.now()).length >= this.#max();
 	}
 
 	/** Counts a take for this key, or answers false when the key already has `max` takes in the window. */
@@ -30,21 +39,23 @@ export class WindowLimit {
 		const now = this.now();
 		if (now >= this.#nextSweep) {
 			this.#forgetStale(now);
-			this.#nextSweep = now + this.windowMs;
+			this.#nextSweep = now + this.#windowMs();
 		}
 		const recent = this.#recent(key, now);
-		if (recent.length >= this.max) return false;
+		if (recent.length >= this.#max()) return false;
 		this.#takes.set(key, [...recent, now]);
 		return true;
 	}
 
 	#recent(key: string, now: number): number[] {
-		return (this.#takes.get(key) ?? []).filter((at) => at > now - this.windowMs);
+		const windowMs = this.#windowMs();
+		return (this.#takes.get(key) ?? []).filter((at) => at > now - windowMs);
 	}
 
 	#forgetStale(now: number): void {
+		const windowMs = this.#windowMs();
 		for (const [key, takes] of this.#takes) {
-			if (takes.every((at) => at <= now - this.windowMs)) this.#takes.delete(key);
+			if (takes.every((at) => at <= now - windowMs)) this.#takes.delete(key);
 		}
 	}
 }

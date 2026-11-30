@@ -10,6 +10,8 @@ import {
 	type PrivacySettingsPatch,
 	passwordSettingsSchema,
 	privacySettingsSchema,
+	type SecuritySettingsPatch,
+	securitySettingsSchema,
 } from "../shared/settings.js";
 import {
 	type BackupSettings,
@@ -18,13 +20,16 @@ import {
 	DEFAULT_GENERAL_SETTINGS,
 	DEFAULT_PASSWORD_SETTINGS,
 	DEFAULT_PRIVACY_SETTINGS,
+	DEFAULT_SECURITY_SETTINGS,
 	type DeliverySettings,
 	type GeneralSettings,
 	type PasswordSettings,
 	type PrivacySettings,
+	type SecuritySettings,
 } from "../shared/settings-values.js";
 import type { HubDatabase } from "./db/database.js";
 import { settings } from "./db/schema/index.js";
+import type { EmailHub } from "./notify/email-templates.js";
 
 // One `settings` row per value an admin changed, keyed `<section>.<name>`; without a row, the default (spec §5.1).
 function readSection<T extends object>(db: HubDatabase, section: string, defaults: T): T {
@@ -63,6 +68,11 @@ export function changeGeneralSettings(db: HubDatabase, patch: GeneralSettingsPat
 /** The hub's name, for the rail, e-mail subjects and webhook payloads. */
 export function hubName(db: HubDatabase): string {
 	return readGeneralSettings(db).hubName;
+}
+
+/** What e-mails and chat webhooks name (the hub's name and URL), in a language: the hub's default unless given. */
+export function emailHub(db: HubDatabase, url: string, language = readGeneralSettings(db).defaultLanguage): EmailHub {
+	return { name: hubName(db), url, language };
 }
 
 /** The values of spec §10.4, each stored or default; the worker reads them before each run. */
@@ -134,4 +144,20 @@ export function changePasswordSettings(
 	patch: PasswordSettingsPatch,
 ): PasswordSettings | { invalid: string } {
 	return changeSection(db, "passwords", passwordSettingsSchema, readPasswordSettings(db), patch);
+}
+
+/**
+ * Settings → Security (keys `security.*`), each value stored or default; read on every keyed request. Only the names
+ * of `DEFAULT_SECURITY_SETTINGS` are read, so the key check stored in the same group is never answered.
+ */
+export function readSecuritySettings(db: HubDatabase): SecuritySettings {
+	return readSection(db, "security", DEFAULT_SECURITY_SETTINGS);
+}
+
+/** Stores a change of the security values, each within its bounds; the strict patch never names the key check. */
+export function changeSecuritySettings(
+	db: HubDatabase,
+	patch: SecuritySettingsPatch,
+): SecuritySettings | { invalid: string } {
+	return changeSection(db, "security", securitySettingsSchema, readSecuritySettings(db), patch);
 }

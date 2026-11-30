@@ -1,8 +1,8 @@
 name: Release
 
 # On main: while changesets are pending, open or update the version pull request.
-# Once it is merged, run the CI checks, then publish to npm and create the GitHub releases.
-# See RELEASING.md.
+# Once it is merged, run the CI checks, then publish to npm and create the GitHub releases; when that run tagged a new
+# version of the hub, build its image, check it and push it to ghcr.io (spec §12). See RELEASING.md.
 
 on:
   push:
@@ -100,6 +100,8 @@ jobs:
     permissions:
       contents: write # push the tags and create the GitHub releases
       id-token: write # npm trusted publishing (OIDC): no npm token
+    outputs:
+      hub-version: ${{ steps.hub.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -116,8 +118,145 @@ jobs:
           npm --version
           node -e 'const [major, minor, patch] = process.argv[1].split(".").map(Number); process.exit(major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))) ? 0 : 1)' "$(npm --version)" \
             || { echo "::error::npm trusted publishing needs npm 11.5.1 or later"; exit 1; }
-      - uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+      - id: publish
+        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           pack-dir-artifact-id: ${{ needs.pack.outputs.pack-dir-artifact-id }}
         env:
           NPM_CONFIG_PROVENANCE: "true"
+      # The hub is private (never on npm): Changesets only tags it (privatePackages.tag), and its tag is in
+      # published-packages like the published packages'. Empty when this run tagged no new hub version.
+      - id: hub
+        name: Find a new hub version
+        env:
+          PUBLISHED: ${{ steps.publish.outputs.published-packages }}
+        run: |
+          version=$(node -e 'const hub = JSON.parse(process.env.PUBLISHED || "[]").find((p) => p.name === "@fixthisplz/hub"); process.stdout.write(hub ? hub.version : "")')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "hub version tagged by this run: ${version:-none}"
+
+  # The image of a new hub version. Tags pushed with the workflow's token start no other workflow, so it is built here.
+  image-go:
+    needs: publish
+    if: github.repository == 'fixthisplz/fixthisplz' && needs.publish.outputs.hub-version != ''
+    runs-on: ubuntu-latest
+    # Required reviewers on this environment are the maintainer's go for pushing the image.
+    environment: ghcr
+    permissions: {}
+    steps:
+      - env:
+          VERSION: ${{ needs.publish.outputs.hub-version }}
+        run: echo "Pushing ghcr.io/fixthisplz/hub:$VERSION was approved"
+
+  image-build:
+    needs: [publish, image-go]
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          # GitHub's native arm64 runner: no emulation.
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write # push the platform's image by digest, without a tag
+    env:
+      IMAGE: ghcr.io/fixthisplz/hub
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: type=semver,pattern={{version}},value=${{ needs.publish.outputs.hub-version }}
+      # Checked before anything is pushed: the same smoke test as CI's docker job, on this platform's image.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packages/hub/Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          tags: fixthisplz-hub:smoke
+          load: true
+          push: false
+      - run: scripts/docker-smoke.sh fixthisplz-hub:smoke
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The same build again, from the builder's cache, pushed by digest; the image job tags the index.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packages/hub/Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: mkdir -p "$RUNNER_TEMP/digests" && touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-digest-${{ matrix.runner }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  image:
+    needs: [publish, image-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push the tags
+      id-token: write # sign the provenance attestation
+      attestations: write
+    env:
+      IMAGE: ghcr.io/fixthisplz/hub
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          # GHCR reads org.opencontainers.image.source from the index of a multi-platform image.
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.publish.outputs.hub-version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.publish.outputs.hub-version }}
+            type=raw,value=latest
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: push
+        name: Push the tags
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          args=()
+          while IFS= read -r tag; do args+=(--tag "$tag"); done < <(jq -r '.tags[]' <<<"$DOCKER_METADATA_OUTPUT_JSON")
+          while IFS= read -r note; do args+=(--annotation "$note"); done < <(jq -r '.annotations[]' <<<"$DOCKER_METADATA_OUTPUT_JSON")
+          for digest in *; do args+=("$IMAGE@sha256:$digest"); done
+          docker buildx imagetools create "${args[@]}"
+          docker buildx imagetools inspect "$IMAGE:$DOCKER_METADATA_OUTPUT_VERSION"
+          echo "digest=$(docker buildx imagetools inspect "$IMAGE:$DOCKER_METADATA_OUTPUT_VERSION" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

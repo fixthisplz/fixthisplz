@@ -40,14 +40,17 @@ function contrast(first: string, second: string): number {
 	return ((lighter ?? 0) + 0.05) / ((darker ?? 0) + 0.05);
 }
 
-describe("the rail's unread count", () => {
-	it.each(Object.entries(themes))("reaches 4.5:1 in the %s theme, with token colours", (_theme, tokens) => {
-		const badge = declarations(".count");
-		const background = badge.get("background") ?? "";
-		const color = badge.get("color") ?? "";
+describe("the unread counts", () => {
+	// The rail's count of new reports and the bell's count of unread notifications.
+	describe.each([".count", ".bell-count"])("%s", (selector) => {
+		it.each(Object.entries(themes))("reaches 4.5:1 in the %s theme, with token colours", (_theme, tokens) => {
+			const badge = declarations(selector);
+			const background = badge.get("background") ?? "";
+			const color = badge.get("color") ?? "";
 
-		expect([background, color].every((value) => value.startsWith("var(--"))).toBe(true);
-		expect(contrast(resolve(background, tokens), resolve(color, tokens))).toBeGreaterThanOrEqual(4.5);
+			expect([background, color].every((value) => value.startsWith("var(--"))).toBe(true);
+			expect(contrast(resolve(background, tokens), resolve(color, tokens))).toBeGreaterThanOrEqual(4.5);
+		});
 	});
 });
 
@@ -89,6 +92,75 @@ describe("the board's columns", () => {
 			for (const text of ["--ink", "--muted"])
 				expect(contrast(resolve(`var(${text})`, tokens), background)).toBeGreaterThanOrEqual(4.5);
 			expect(contrast(resolve("var(--purple)", tokens), background)).toBeGreaterThanOrEqual(3);
+		},
+	);
+});
+
+describe("the theme blocks", () => {
+	it("the system's dark theme is the switch's dark theme", () => {
+		const start = css.indexOf("@media (prefers-color-scheme: dark)");
+		const media = css.slice(css.indexOf("{", css.indexOf(":root:not", start)) + 1, css.indexOf("}", start));
+		const tokens = new Map(
+			media
+				.split(";")
+				.map((line) => line.split(":").map((part) => part.trim()))
+				.filter((pair): pair is [string, string] => pair.length === 2 && pair[0] !== "")
+				.map(([name, value]) => [name, value]),
+		);
+		expect(tokens).toEqual(themes.dark);
+	});
+});
+
+/** The surfaces text and marks sit on. */
+const SURFACES = ["--paper", "--surface", "--lav"];
+
+/**
+ * Every token pair the dashboard uses (spec §13): text, muted text, the accent and the state colours used as text
+ * (a danger button, a field's error, a log level, the ✓ of a saved change) at 4.5:1 on every surface; the rail's
+ * text, the text on the accent and on the unread count; the focus ring, the state dots and priority edges, and the
+ * edge of a form field at 3:1 (WCAG 1.4.11).
+ */
+const PAIRS: { foreground: string; backgrounds: string[]; ratio: number }[] = [
+	...["--ink", "--muted", "--purple", "--red", "--orange", "--green"].map((foreground) => ({
+		foreground,
+		backgrounds: SURFACES,
+		ratio: 4.5,
+	})),
+	{ foreground: "--rail-ink", backgrounds: ["--rail"], ratio: 4.5 },
+	{ foreground: "--on-purple", backgrounds: ["--purple", "--red"], ratio: 4.5 },
+	...["--focus", "--muted"].map((foreground) => ({ foreground, backgrounds: SURFACES, ratio: 3 })),
+];
+
+describe("every token pair", () => {
+	for (const [theme, tokens] of Object.entries(themes)) {
+		for (const { foreground, backgrounds, ratio } of PAIRS) {
+			for (const background of backgrounds) {
+				it(`${foreground} on ${background} reaches ${ratio}:1 in the ${theme} theme`, () => {
+					expect(
+						contrast(resolve(`var(${foreground})`, tokens), resolve(`var(${background})`, tokens)),
+					).toBeGreaterThanOrEqual(ratio);
+				});
+			}
+		}
+	}
+});
+
+describe("the rail's group headings", () => {
+	// Drawn in --rail-ink at full strength: an opacity would take them under 4.5:1 on the rail.
+	it("keep the rail's text colour", () => {
+		const heading = declarations(".rail h2");
+
+		expect(heading.get("color")).toBe("var(--rail-ink)");
+		expect(heading.has("opacity")).toBe(false);
+	});
+});
+
+describe("form fields", () => {
+	// Their edge is what shows where to type (WCAG 1.4.11): a token the table above holds at 3:1.
+	it.each(['input:not([type="hidden"])', ".composer textarea", ".select-button", ".date-group", ".search"])(
+		"%s is drawn with --muted",
+		(selector) => {
+			expect(declarations(selector).get("border")).toBe("1px solid var(--muted)");
 		},
 	);
 });

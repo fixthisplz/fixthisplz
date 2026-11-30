@@ -11,7 +11,7 @@ import {
 	webhookData,
 } from "../src/server/notify/webhook-payload.js";
 
-const HUB = { name: "Acme bugs", url: "https://bugs.example.com" };
+const HUB = { name: "Acme bugs", url: "https://bugs.example.com", language: "en" } as const;
 const AT = "2026-11-26T10:00:00.000Z";
 const CONFIRMED: EventStatus = { key: "confirmed", label: null, isDone: false, isResolved: false };
 const FIXED: EventStatus = { key: "fixed", label: "Shipped", isDone: true, isResolved: true };
@@ -42,7 +42,7 @@ const GENERIC: WebhookData = {
 	version: 1,
 	id: "evt_abc",
 	event: "report.status_changed",
-	hub: HUB,
+	hub: { name: HUB.name, url: HUB.url },
 	project: { id: 3, name: "Shop" },
 	report: {
 		id: 4512,
@@ -109,9 +109,28 @@ describe("webhookData()", () => {
 });
 
 describe("webhookBody()", () => {
+	it("writes the chat messages in the given language, the generic payload without any", () => {
+		const french = JSON.parse(webhookBody("slack", GENERIC, AT, "fr"));
+
+		expect(french.text).toBe("Statut modifié\u202f: Signalement #128");
+		expect(french.blocks[0].text.text).toContain("*Priorité:* Haute");
+		expect(french.blocks[0].text.text).toContain("Confirmé → Shipped");
+		expect(webhookBody("json", GENERIC, AT, "fr")).toBe(webhookBody("json", GENERIC, AT, "en"));
+	});
+
+	it("keeps the payload's labels and hub without a language, and writes a summary in the hub's", () => {
+		const event = statusEvent([report(), report({ id: 4513, number: 129 })]);
+
+		expect(webhookData(event, event.reports[0] as EventReport, { ...HUB, language: "fr" }, 160)).toMatchObject({
+			hub: { name: HUB.name, url: HUB.url },
+			report: { priority: { key: "high", label: "High" } },
+		});
+		expect(summaryData(event, { ...HUB, language: "fr" }).summary?.text).toBe("2 signalements\u202f: statut → Shipped");
+	});
+
 	it("adds the timestamp after the event in the generic format", () => {
-		expect(JSON.parse(webhookBody("json", GENERIC, AT))).toEqual({ ...GENERIC, timestamp: AT });
-		expect(Object.keys(JSON.parse(webhookBody("json", GENERIC, AT))).slice(0, 4)).toEqual([
+		expect(JSON.parse(webhookBody("json", GENERIC, AT, "en"))).toEqual({ ...GENERIC, timestamp: AT });
+		expect(Object.keys(JSON.parse(webhookBody("json", GENERIC, AT, "en"))).slice(0, 4)).toEqual([
 			"version",
 			"id",
 			"event",
@@ -125,7 +144,7 @@ describe("webhookBody()", () => {
 			report: { ...(GENERIC.report as NonNullable<WebhookData["report"]>), excerpt: "a < b & c > d" },
 		};
 
-		expect(JSON.parse(webhookBody("slack", data, AT))).toEqual({
+		expect(JSON.parse(webhookBody("slack", data, AT, "en"))).toEqual({
 			text: "Status changed: Report #128",
 			blocks: [
 				{
@@ -155,7 +174,7 @@ describe("webhookBody()", () => {
 			...GENERIC,
 			report: { ...(GENERIC.report as NonNullable<WebhookData["report"]>), excerpt: "@everyone *bold* [x](y)" },
 		};
-		const body = JSON.parse(webhookBody("discord", data, AT));
+		const body = JSON.parse(webhookBody("discord", data, AT, "en"));
 
 		expect(body).toMatchObject({
 			content: "Status changed: Report #128",
@@ -171,13 +190,13 @@ describe("webhookBody()", () => {
 			...GENERIC,
 			report: { ...(GENERIC.report as NonNullable<WebhookData["report"]>), excerpt: "y".repeat(2000) },
 		};
-		const fields = JSON.parse(webhookBody("discord", data, AT)).embeds[0].fields as { value: string }[];
+		const fields = JSON.parse(webhookBody("discord", data, AT, "en")).embeds[0].fields as { value: string }[];
 
 		expect(fields.every((field) => field.value.length <= 1024)).toBe(true);
 	});
 
 	it("writes a Teams Adaptive Card wrapped in a message", () => {
-		const body = JSON.parse(webhookBody("teams", GENERIC, AT));
+		const body = JSON.parse(webhookBody("teams", GENERIC, AT, "en"));
 
 		expect(body).toMatchObject({
 			type: "message",
@@ -195,7 +214,7 @@ describe("webhookBody()", () => {
 	it("leaves the description out of chat messages when the excerpt is empty", () => {
 		const data = { ...GENERIC, report: { ...(GENERIC.report as NonNullable<WebhookData["report"]>), excerpt: "" } };
 
-		expect(webhookBody("slack", data, AT)).not.toContain("Description");
+		expect(webhookBody("slack", data, AT, "en")).not.toContain("Description");
 	});
 });
 
@@ -209,8 +228,8 @@ describe("summaryData() and testData()", () => {
 			report: null,
 			summary: { count: 3, text: "3 reports: status → Shipped", url: "https://bugs.example.com/reports" },
 		});
-		expect(JSON.parse(webhookBody("slack", data, AT)).text).toBe("3 reports: status → Shipped");
-		expect(webhookBody("slack", data, AT)).toContain("<https://bugs.example.com/reports|Open the list>");
+		expect(JSON.parse(webhookBody("slack", data, AT, "en")).text).toBe("3 reports: status → Shipped");
+		expect(webhookBody("slack", data, AT, "en")).toContain("<https://bugs.example.com/reports|Open the list>");
 	});
 
 	it("sums a bulk assignment up with the assignee's name", () => {
@@ -238,7 +257,7 @@ describe("summaryData() and testData()", () => {
 			change: { to: { ...ADA, name: "<!channel>" } },
 		};
 
-		const body = JSON.parse(webhookBody("slack", summaryData(event, HUB), AT));
+		const body = JSON.parse(webhookBody("slack", summaryData(event, HUB), AT, "en"));
 
 		expect(body.text).toBe("2 reports assigned to &lt;!channel&gt;");
 	});
@@ -247,7 +266,7 @@ describe("summaryData() and testData()", () => {
 		const data = testData("evt_test", HUB, { id: 3, name: "Shop" });
 
 		expect(data).toMatchObject({ event: "test", report: null, change: null, actor: null });
-		expect(JSON.parse(webhookBody("discord", data, AT))).toEqual({
+		expect(JSON.parse(webhookBody("discord", data, AT, "en"))).toEqual({
 			content: "Test message from Acme bugs. The webhook works.",
 			allowed_mentions: { parse: [] },
 			embeds: [],

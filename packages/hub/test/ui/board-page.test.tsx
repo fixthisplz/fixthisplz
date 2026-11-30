@@ -71,9 +71,11 @@ const report = (id: number, projectId: number, status: string, extra: Partial<Re
 	...extra,
 });
 const ME: Me = {
-	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "member" },
+	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "member", language: "en", languageChoice: null },
 	csrfToken: "t",
 	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+	twoFactor: { enabled: false, required: false },
+	tips: { enabled: false },
 };
 
 /** The hub's reports, which PATCH changes, so that reading a column again gives what the hub holds. */

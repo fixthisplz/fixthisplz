@@ -10,7 +10,7 @@ import { type Actor, can, isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
 import { actorOf } from "../http/actor.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { openProjectFor, type ProjectAllowed, refuseProject } from "../http/project-access.js";
 import { requireSignedIn } from "../http/session.js";
@@ -167,7 +167,11 @@ const addOriginRoute = createRoute({
 	request: {
 		params,
 		body: {
-			content: { "application/json": { schema: z.object({ origin: z.string().max(4096) }) } },
+			content: {
+				"application/json": {
+					schema: z.object({ origin: z.string().max(4096) }).meta({ example: { origin: "https://www.example.com" } }),
+				},
+			},
 			required: true,
 		},
 	},
@@ -272,19 +276,18 @@ const reportsWrite: ProjectAllowed = (actor, id) => can(actor, id, "reports", "w
 export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const { db, config } = deps;
 
-	const openProject = (signedIn: SignedIn, id: number, allowed: ProjectAllowed) =>
-		openProjectFor(db, signedIn, id, allowed);
+	const openProject = (caller: Caller, id: number, allowed: ProjectAllowed) => openProjectFor(db, caller, id, allowed);
 	const refuse = (c: Context, refusal: "hidden" | "forbidden") =>
 		refuseProject(c, refusal, "Your rights on this project do not allow this.");
 	const describe = (row: ProjectRow, actor: Actor) => describeProject(row, actor, config.url);
 
 	app.openapi(listProjectsRoute, (c) => {
-		const actor = actorOf(db, c.var.signedIn);
+		const actor = actorOf(db, c.var.caller);
 		return c.json({ projects: listVisibleProjects(db, actor).map((row) => describe(row, actor)) }, 200);
 	});
 
 	app.openapi(createProjectRoute, (c) => {
-		const actor = actorOf(db, c.var.signedIn);
+		const actor = actorOf(db, c.var.caller);
 		if (!isAdmin(actor)) return fail(c, hubErrors.forbidden, "Only an admin creates projects.");
 		const created = db.transaction(() => {
 			const row = createProject(db, c.req.valid("json"));
@@ -296,14 +299,14 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(getProjectRoute, (c) => {
 		// Any right on the project is enough to read it, so the only refusal is "hidden".
-		const opened = openProject(c.var.signedIn, c.req.valid("param").id, () => true);
+		const opened = openProject(c.var.caller, c.req.valid("param").id, () => true);
 		if (opened.refusal) return fail(c, hubErrors.notFound, "No such project.");
 		return c.json(describe(opened.row, opened.actor), 200);
 	});
 
 	app.openapi(patchProjectRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id, settingsWrite);
+		const opened = openProject(c.var.caller, id, settingsWrite);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const actor = opened.actor.id;
 		const updated = db.transaction(() => {
@@ -329,7 +332,7 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(deleteProjectRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id, isAdmin);
+		const opened = openProject(c.var.caller, id, isAdmin);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		deleteProject(db, config.dataDir, id, opened.actor.id);
 		return c.body(null, 204);
@@ -337,14 +340,14 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(listOriginsRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id, settingsRead);
+		const opened = openProject(c.var.caller, id, settingsRead);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		return c.json({ origins: listOrigins(db, id) }, 200);
 	});
 
 	app.openapi(addOriginRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id, settingsWrite);
+		const opened = openProject(c.var.caller, id, settingsWrite);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const origin = normalizeOrigin(c.req.valid("json").origin);
 		if (!origin) return fail(c, hubErrors.originInvalid, "Give an origin such as https://www.example.com.");
@@ -359,7 +362,7 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(removeOriginRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id, settingsWrite);
+		const opened = openProject(c.var.caller, id, settingsWrite);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const origin = normalizeOrigin(c.req.valid("query").origin);
 		if (!origin) return fail(c, hubErrors.originInvalid, "Give an origin such as https://www.example.com.");
@@ -374,28 +377,28 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(listMembersRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id, settingsRead);
+		const opened = openProject(c.var.caller, id, settingsRead);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		return c.json({ members: listProjectMembers(db, id) }, 200);
 	});
 
 	app.openapi(listAssigneesRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id, reportsRead);
+		const opened = openProject(c.var.caller, id, reportsRead);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		return c.json({ assignees: listAssignees(db, id) }, 200);
 	});
 
 	app.openapi(listMentionableRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id, reportsWrite);
+		const opened = openProject(c.var.caller, id, reportsWrite);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		return c.json({ people: listMentionable(db, id) }, 200);
 	});
 
 	app.openapi(replaceKeyRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id, settingsWrite);
+		const opened = openProject(c.var.caller, id, settingsWrite);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		// Without a body the validator does not run, so the schema's default is not applied.
 		const { grace = true } = c.req.valid("json");

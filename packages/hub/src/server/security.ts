@@ -1,11 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { eq, isNotNull, sql } from "drizzle-orm";
 import { recordAudit } from "./audit.js";
+import { authSecret } from "./auth/auth.js";
+import { twoFactorSealer } from "./auth/two-factor.js";
 import type { Config } from "./config.js";
 import { keyring, type Sealer, type Secrets } from "./crypto.js";
 import type { HubDatabase } from "./db/database.js";
-import { jobs, reports, settings, webhooks } from "./db/schema/index.js";
+import { jobs, reports, settings, twoFactor, user, webhooks } from "./db/schema/index.js";
 import { enqueue, jobSealer } from "./jobs/queue.js";
 import type { JobHandlers } from "./jobs/worker.js";
 import type { Log } from "./log.js";
@@ -33,9 +36,11 @@ export interface SealedCounts {
 	mailServer: number;
 	jobs: number;
 	screenshots: number;
+	/** Two-factor rows: their recovery codes (the hub's) and TOTP secret (Better Auth's). */
+	twoFactor: number;
 }
 
-const NONE: SealedCounts = { reporterEmails: 0, webhooks: 0, mailServer: 0, jobs: 0, screenshots: 0 };
+const NONE: SealedCounts = { reporterEmails: 0, webhooks: 0, mailServer: 0, jobs: 0, screenshots: 0, twoFactor: 0 };
 
 /** The message the hub refuses to start with (spec §11.1); fixed, so it never holds a secret or a path. */
 export class SecretMismatchError extends Error {
@@ -59,6 +64,7 @@ interface Sealers {
 	mailServer: Sealer;
 	job: Sealer;
 	screenshot: Sealer;
+	twoFactor: Sealer;
 	keyCheck: Sealer;
 }
 
@@ -69,6 +75,7 @@ function sealersOf(secrets: Secrets): Sealers {
 		mailServer: mailServerSealer(secrets),
 		job: jobSealer(secrets),
 		screenshot: screenshotSealer(secrets),
+		twoFactor: twoFactorSealer(secrets),
 		keyCheck: keyring(secrets, "key check"),
 	};
 }
@@ -116,6 +123,22 @@ const sealedJobs = (db: HubDatabase) =>
 		)
 		.all();
 
+const twoFactorRows = (db: HubDatabase) =>
+	db
+		.select({ id: twoFactor.id, userId: twoFactor.userId, secret: twoFactor.secret, codes: twoFactor.backupCodes })
+		.from(twoFactor)
+		.all();
+
+// Whether Better Auth's key of `secret` opens a TOTP secret it encrypted.
+async function totpOpens(secret: Buffer, data: string): Promise<boolean> {
+	try {
+		await symmetricDecrypt({ key: authSecret(secret), data });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 function screenshotFiles(dataDir: string, extension: "sealed" | "jpg"): number[] {
 	const pattern = new RegExp(`^(\\d+)\\.${extension}$`);
 	return listScreenshotFolder(dataDir).flatMap((name) => {
@@ -155,7 +178,8 @@ export function checkSecret(db: HubDatabase, secrets: Secrets): SecretCheck {
  * Forgets every sealed value the secrets do not open (spec §11.1): reporter e-mails and their hashes go
  * (`reporter_email_removed_at` set), webhooks are disabled with their URL lost and a new signing secret, the mail
  * server loses its password, jobs with a sealed token are dead ("Secret changed") without it, sealed screenshots are
- * deleted (`screenshot_removed_at` set). Audited `secret.forgotten` with the counts, when anything went.
+ * deleted (`screenshot_removed_at` set), two-factor rows are deleted with their accounts' two-factor turned off.
+ * Audited `secret.forgotten` with the counts, when anything went.
  */
 export function forgetSealedData(db: HubDatabase, config: Config, now: Date): SealedCounts {
 	const sealers = sealersOf(config);
@@ -171,12 +195,15 @@ export function forgetSealedData(db: HubDatabase, config: Config, now: Date): Se
 	const screenshots = screenshotFiles(config.dataDir, "sealed").filter(
 		(id) => !opens(sealers.screenshot.openBytes, readFileSync(sealedScreenshotPath(config.dataDir, id))),
 	);
+	// The recovery codes and the TOTP secret come from the same secret: when the codes do not open, neither does it.
+	const lostTwoFactor = twoFactorRows(db).filter((row) => !opens(sealers.twoFactor.open, row.codes));
 	const counts: SealedCounts = {
 		reporterEmails: emails.length,
 		webhooks: hooks.length,
 		mailServer: password ? 1 : 0,
 		jobs: tokens.length,
 		screenshots: screenshots.length,
+		twoFactor: lostTwoFactor.length,
 	};
 	if (Object.values(counts).every((count) => count === 0)) return counts;
 
@@ -209,6 +236,10 @@ export function forgetSealedData(db: HubDatabase, config: Config, now: Date): Se
 				.run();
 		for (const id of screenshots)
 			tx.update(reports).set({ hasScreenshot: false, screenshotRemovedAt: now }).where(eq(reports.id, id)).run();
+		for (const row of lostTwoFactor) {
+			tx.delete(twoFactor).where(eq(twoFactor.id, row.id)).run();
+			tx.update(user).set({ twoFactorEnabled: false }).where(eq(user.id, row.userId)).run();
+		}
 		recordAudit(tx, { actor: null, action: "secret.forgotten", data: { ...counts } }, now);
 	});
 	for (const id of screenshots) rmSync(sealedScreenshotPath(config.dataDir, id), { force: true });
@@ -254,7 +285,8 @@ export function startSecurity(
 
 /**
  * The handlers of `security.reseal` and `security.seal_screenshots` (spec §11.1). The reseal moves at most `BATCH`
- * values of each kind a run onto the current secret (re-hashing the reporter e-mails), runs again at once while any
+ * values of each kind a run onto the current secret (re-hashing the reporter e-mails; a two-factor row's TOTP secret
+ * opened with Better Auth's key of the previous secret, encrypted with that of the current one), runs again at once while any
  * is left, then rewrites the key check, audits `secret.rotated` and logs that `FIXTHISPLZ_SECRET_PREVIOUS` can go.
  * The sealing seals `BATCH` screenshots from before step 6 a run and removes their clear file.
  */
@@ -281,7 +313,30 @@ export function securityHandlers({ db, config, log }: { db: HubDatabase; config:
 				const tokens = stale(sealedJobs(db), (row) => !sealers.job.isCurrent(row.sealed));
 				const server = readMailServer(db);
 				const password = server?.passwordSealed && !sealers.mailServer.isCurrent(server.passwordSealed);
+				const twoFactors: { id: string; secret: string; codes: string }[] = [];
+				for (const row of twoFactorRows(db)) {
+					const totpStale = !(await totpOpens(config.secret, row.secret));
+					if (!totpStale && sealers.twoFactor.isCurrent(row.codes)) continue;
+					if (twoFactors.length === BATCH) {
+						left = true;
+						break;
+					}
+					const previous = config.previousSecret;
+					const secret =
+						totpStale && previous
+							? await symmetricEncrypt({
+									key: authSecret(config.secret),
+									data: await symmetricDecrypt({ key: authSecret(previous), data: row.secret }),
+								})
+							: row.secret;
+					twoFactors.push({ id: row.id, secret, codes: reseal(sealers.twoFactor, row.codes) });
+				}
 				db.transaction((tx) => {
+					for (const row of twoFactors)
+						tx.update(twoFactor)
+							.set({ secret: row.secret, backupCodes: row.codes })
+							.where(eq(twoFactor.id, row.id))
+							.run();
 					for (const row of emails) {
 						const email = sealers.reporterEmail.decrypt(row.sealed);
 						tx.update(reports)
@@ -331,6 +386,7 @@ export function securityHandlers({ db, config, log }: { db: HubDatabase; config:
 					mailServer: counts.mailServer + (password ? 1 : 0),
 					jobs: counts.jobs + tokens.length,
 					screenshots: counts.screenshots + files.length,
+					twoFactor: counts.twoFactor + twoFactors.length,
 				};
 				if (left) return { status: "reschedule", at: now, payload: { resealed } };
 				db.transaction((tx) => {

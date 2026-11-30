@@ -6,6 +6,8 @@ const ME = {
 	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" },
 	csrfToken: "token-1",
 	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+	twoFactor: { enabled: false, required: false },
+	tips: { enabled: false },
 };
 
 describe("guardTarget", () => {
@@ -53,6 +55,14 @@ describe("guardTarget", () => {
 		expect(guardTarget(path, { setupNeeded: false, signedIn: false })).toBeNull();
 		expect(guardTarget(path, { setupNeeded: false, signedIn: true })).toBeNull();
 		expect(guardTarget(path, { setupNeeded: true, signedIn: false })).toBe("/setup");
+	});
+
+	it.each([
+		[true, false],
+		[false, false],
+		[false, true],
+	])("leaves the API reference open, setup needed %s, signed in %s", (setupNeeded, signedIn) => {
+		expect(guardTarget("/api/docs", { setupNeeded, signedIn })).toBeNull();
 	});
 
 	it("sends an invitation link to setup while the hub needs its first admin", () => {

@@ -5,9 +5,11 @@ import { assignmentSchema, teamUserSchema } from "../../shared/team.js";
 import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
+import { resetTwoFactor } from "../auth/two-factor.js";
 import { actorOf } from "../http/actor.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
+import { SESSION_ONLY, sessionOnly } from "../http/key-rules.js";
 import { requireSignedIn } from "../http/session.js";
 import { assignUser, deleteUser, findTeamUser, listTeam } from "../team.js";
 
@@ -89,29 +91,49 @@ const deleteRoute = createRoute({
 	},
 });
 
+const resetRoute = createRoute({
+	method: "delete",
+	...SESSION_ONLY,
+	path: "/api/v1/users/{id}/two-factor",
+	tags,
+	summary: "Turn a person's two-factor off, for one who lost their phone and recovery codes (admin)",
+	description:
+		"Ends their sessions; with e-mail on, they are told by e-mail. Never one's own: turn it off in one's profile.",
+	middleware: [requireSignedIn, sessionOnly] as const,
+	request: { params },
+	responses: {
+		204: { description: "Two-factor is off" },
+		401: signedOut,
+		403: errorResponse(
+			"Not an admin, or one's own account (`hub_forbidden`), an API key (`hub_key_not_allowed`), or the write is not from the hub's pages (`hub_origin_refused`, `hub_csrf_invalid`)",
+		),
+		404: errorResponse("No such person, or one without two-factor (`hub_not_found`)"),
+	},
+});
+
 /** The team (spec §6.3, §6.4, §7.2): admins see everyone, change roles and access, and delete accounts. */
-export function userRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
-	const admin = (signedIn: SignedIn) => isAdmin(actorOf(db, signedIn));
+export function userRoutes(app: OpenAPIHono<HubEnv>, { db, mailers, queue }: RouteDeps): void {
+	const admin = (caller: Caller) => isAdmin(actorOf(db, caller));
 	const onlyAdmins = (c: Context) => fail(c, hubErrors.forbidden, "Only an admin manages the team.");
 	const noSuchUser = (c: Context) => fail(c, hubErrors.notFound, "No such person.");
 	const keepAnAdmin = (c: Context) =>
 		fail(c, hubErrors.lastAdmin, "The hub needs an admin. Make someone else admin first.");
 
 	app.openapi(listRoute, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		return c.json({ users: listTeam(db) }, 200);
 	});
 
 	app.openapi(getRoute, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		const found = findTeamUser(db, c.req.valid("param").id);
 		return found ? c.json(found, 200) : noSuchUser(c);
 	});
 
 	app.openapi(patchRoute, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		const { id } = c.req.valid("param");
-		const actor = c.var.signedIn.user.id;
+		const actor = c.var.caller.user.id;
 		const answer = db.transaction(() => {
 			const before = findTeamUser(db, id);
 			const result = assignUser(db, actor, id, c.req.valid("json"));
@@ -136,9 +158,9 @@ export function userRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
 	});
 
 	app.openapi(deleteRoute, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		const { id } = c.req.valid("param");
-		const actor = c.var.signedIn.user.id;
+		const actor = c.var.caller.user.id;
 		const result = db.transaction(() => {
 			const name = findTeamUser(db, id)?.name;
 			const deleted = deleteUser(db, actor, id);
@@ -148,6 +170,18 @@ export function userRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
 		});
 		if (result === "self") return fail(c, hubErrors.forbidden, "You cannot delete your own account.");
 		if (result === "unknown_user") return noSuchUser(c);
+		return c.body(null, 204);
+	});
+
+	app.openapi(resetRoute, (c) => {
+		if (!admin(c.var.caller)) return onlyAdmins(c);
+		const { id } = c.req.valid("param");
+		if (id === c.var.caller.user.id) {
+			return fail(c, hubErrors.forbidden, "Turn your own two-factor off in your profile.");
+		}
+		const emailOn = mailers.current() !== undefined;
+		if (!resetTwoFactor(db, id, { actor: c.var.caller.user.id, emailOn })) return noSuchUser(c);
+		if (emailOn) queue.poke();
 		return c.body(null, 204);
 	});
 }

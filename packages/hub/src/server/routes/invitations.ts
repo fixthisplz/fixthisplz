@@ -25,8 +25,9 @@ import {
 	resendInvitation,
 } from "../auth/invitations.js";
 import { actorOf } from "../http/actor.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
+import { PUBLIC } from "../http/openapi.js";
 import { requireSignedIn } from "../http/session.js";
 import { describeMe, nameSchema, passwordSchema } from "./me.js";
 
@@ -76,7 +77,22 @@ const createInvitationRoute = createRoute({
 	description:
 		"A member gets every project or chosen projects; an empty selection is refused, never read as every project.",
 	middleware: [requireSignedIn] as const,
-	request: { body: { content: { "application/json": { schema: newInvitationSchema } }, required: true } },
+	request: {
+		body: {
+			content: {
+				"application/json": {
+					schema: newInvitationSchema.meta({
+						example: {
+							email: "lin@example.com",
+							role: "member",
+							access: { scope: "all", rights: { reports: "write", settings: "none", notifications: "read" } },
+						},
+					}),
+				},
+			},
+			required: true,
+		},
+	},
 	responses: {
 		201: linkResponse,
 		400: errorResponse("Invalid body, or a chosen project does not exist (`hub_invalid_request`)"),
@@ -110,6 +126,7 @@ const cancelRoute = createRoute({
 
 const previewRoute = createRoute({
 	method: "get",
+	...PUBLIC,
 	path: "/api/v1/invitations/accept/{token}",
 	tags,
 	summary: "What an invitation link offers: the e-mail, the role and who invited (public)",
@@ -119,6 +136,7 @@ const previewRoute = createRoute({
 
 const acceptRoute = createRoute({
 	method: "post",
+	...PUBLIC,
 	path: "/api/v1/invitations/accept/{token}",
 	tags,
 	summary: "Accept an invitation with one's name and password, and sign in (public)",
@@ -159,7 +177,7 @@ export function invitationRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): voi
 	const { db, auth, config, queue } = deps;
 	// The sealer of the invitation e-mails' jobs, only while e-mail is on: without a mail server none is queued.
 	const emailWith = () => (deps.mailers.current() ? deps.jobSealer : undefined);
-	const admin = (signedIn: SignedIn) => isAdmin(actorOf(db, signedIn));
+	const admin = (caller: Caller) => isAdmin(actorOf(db, caller));
 	const onlyAdmins = (c: Context) => fail(c, hubErrors.forbidden, "Only an admin manages the team.");
 	const answerLink = (id: number, token: string, emailed: boolean) => {
 		const entry = findOpenInvitation(db, id);
@@ -194,19 +212,19 @@ export function invitationRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): voi
 			returnHeaders: true,
 		});
 		for (const cookie of headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
-		return c.json(describeMe(deps, response.user.id, response.token), 201);
+		return c.json(describeMe(deps, response.user.id, response.token, c.req.header("accept-language")), 201);
 	});
 
 	app.openapi(listRoute, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		return c.json({ invitations: listOpenInvitations(db).map(describeInvitation) }, 200);
 	});
 
 	app.openapi(createInvitationRoute, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		const sealer = emailWith();
 		const invite = c.req.valid("json");
-		const actor = c.var.signedIn.user.id;
+		const actor = c.var.caller.user.id;
 		const created = db.transaction(() => {
 			const answer = createInvitation(db, actor, invite, sealer);
 			if (typeof answer === "object") {
@@ -224,14 +242,14 @@ export function invitationRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): voi
 	});
 
 	app.openapi(resendRoute, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		const { id } = c.req.valid("param");
 		const sealer = emailWith();
 		const token = db.transaction(() => {
 			const issued = resendInvitation(db, id, sealer);
 			if (issued) {
 				const target = { kind: "invitation", id };
-				recordAudit(db, { actor: c.var.signedIn.user.id, action: "invitation.resent", target });
+				recordAudit(db, { actor: c.var.caller.user.id, action: "invitation.resent", target });
 			}
 			return issued;
 		});
@@ -240,12 +258,12 @@ export function invitationRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): voi
 	});
 
 	app.openapi(cancelRoute, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		const { id } = c.req.valid("param");
 		const cancelled = db.transaction(() => {
 			if (!cancelInvitation(db, id)) return false;
 			recordAudit(db, {
-				actor: c.var.signedIn.user.id,
+				actor: c.var.caller.user.id,
 				action: "invitation.cancelled",
 				target: { kind: "invitation", id },
 			});

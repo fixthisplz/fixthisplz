@@ -1,18 +1,27 @@
 // Without Zod, so the dashboard bundles them alone.
 
+import type { Language } from "./languages.js";
+
 /** The hub's name until an admin changes it (Settings → General). */
 export const DEFAULT_HUB_NAME = "FixThisPlz";
 
 /** The longest hub name, in characters (after trimming). */
 export const MAX_HUB_NAME_LENGTH = 60;
 
-/** Settings → General (spec §10.6): the hub's name and the bell's values; `null` keeps forever. */
+/**
+ * Settings → General (spec §10.6): the hub's name, the bell's values, the default language and whether the tips are
+ * shown to anyone; `null` keeps forever.
+ */
 export interface GeneralSettings {
 	hubName: string;
 	/** Seconds between two asks of the bell's unread count. */
 	notificationRefreshSeconds: number;
 	/** Days a notification of the bell is kept, read or not. */
 	notificationRetentionDays: number | null;
+	/** The language of whoever chose none and whose browser asks for none the hub speaks, and of invitations. */
+	defaultLanguage: Language;
+	/** Whether the good-practice tips are shown at all (spec §9); each person can also hide them for themselves. */
+	tipsEnabled: boolean;
 }
 
 /** The general settings of a hub where no admin changed any. */
@@ -20,6 +29,8 @@ export const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
 	hubName: DEFAULT_HUB_NAME,
 	notificationRefreshSeconds: 30,
 	notificationRetentionDays: 90,
+	defaultLanguage: "en",
+	tipsEnabled: true,
 };
 
 /** The adjustable values of the queue, e-mail and webhooks (spec §10.4); `null` keeps forever. */
@@ -75,7 +86,10 @@ export interface SettingBounds {
 }
 
 /** The bounds of the general numbers (spec §10.6). */
-export const GENERAL_BOUNDS: Record<Exclude<keyof GeneralSettings, "hubName">, SettingBounds> = {
+export const GENERAL_BOUNDS: Record<
+	Exclude<keyof GeneralSettings, "hubName" | "defaultLanguage" | "tipsEnabled">,
+	SettingBounds
+> = {
 	notificationRefreshSeconds: { min: 10, max: 600 },
 	notificationRetentionDays: { min: 1, max: 365, orForever: true },
 };
@@ -175,4 +189,58 @@ export const BACKUP_BOUNDS: Record<Exclude<keyof BackupSettings, "enabled">, Set
 	dailyKept: { min: 1, max: 90, orForever: true },
 	beforeMigrationKept: { min: 1, max: 20, orForever: true },
 	lowDiskWarningMb: { min: 100, max: 102_400 },
+};
+
+/**
+ * Settings → Security (spec §6.2, §6.5, §10.6): the two-factor values and the API key limits. Stored under
+ * `security.*`, beside the key check the section never reads or writes.
+ */
+export interface SecuritySettings {
+	/** Whether every admin must use two-factor; only an admin who uses it turns it on. */
+	requireTwoFactorForAdmins: boolean;
+	/** Consecutive wrong codes, per account, before the second step of signing in locks. */
+	twoFactorMaxFailedCodes: number;
+	/** Minutes the second step stays locked. */
+	twoFactorLockoutMinutes: number;
+	/** Minutes to type the code once the password (or the sign-in link) was right. */
+	twoFactorChallengeMinutes: number;
+	/** Recovery codes in each set made from now on. */
+	recoveryCodeCount: number;
+	/** Keys one person may hold; lowering it keeps the existing ones but refuses new ones. */
+	apiKeysPerPerson: number;
+	/** Days a new key may live at most; `null`: no limit, so a key may never expire. */
+	apiKeyMaxLifetimeDays: number | null;
+	/** Requests a minute one key may send. */
+	apiKeyRequestsPerMinute: number;
+	/** Invalid keys one client address may send within the window before every key from it is refused. */
+	invalidKeysPerAddress: number;
+	/** The window of the invalid keys, in minutes. */
+	invalidKeysWindowMinutes: number;
+}
+
+/** The security values of a hub where no admin changed any. */
+export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
+	requireTwoFactorForAdmins: false,
+	twoFactorMaxFailedCodes: 5,
+	twoFactorLockoutMinutes: 15,
+	twoFactorChallengeMinutes: 10,
+	recoveryCodeCount: 10,
+	apiKeysPerPerson: 10,
+	apiKeyMaxLifetimeDays: 365,
+	apiKeyRequestsPerMinute: 120,
+	invalidKeysPerAddress: 20,
+	invalidKeysWindowMinutes: 15,
+};
+
+/** The bounds of each security number (spec §10.6); `orForever` on the lifetime is "no limit". */
+export const SECURITY_BOUNDS: Record<Exclude<keyof SecuritySettings, "requireTwoFactorForAdmins">, SettingBounds> = {
+	twoFactorMaxFailedCodes: { min: 3, max: 20 },
+	twoFactorLockoutMinutes: { min: 1, max: 1440 },
+	twoFactorChallengeMinutes: { min: 2, max: 30 },
+	recoveryCodeCount: { min: 5, max: 20 },
+	apiKeysPerPerson: { min: 1, max: 100 },
+	apiKeyMaxLifetimeDays: { min: 1, max: 3650, orForever: true },
+	apiKeyRequestsPerMinute: { min: 10, max: 6000 },
+	invalidKeysPerAddress: { min: 5, max: 1000 },
+	invalidKeysWindowMinutes: { min: 1, max: 1440 },
 };

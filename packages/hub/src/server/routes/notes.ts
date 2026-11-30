@@ -102,7 +102,7 @@ export function noteRoutes(app: OpenAPIHono<HubEnv>, { db, queue }: RouteDeps): 
 	const notYours = (c: Context) => fail(c, hubErrors.forbidden, "Only the note's author may do this.");
 
 	app.openapi(addRoute, (c) => {
-		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
+		const opened = openReportFor(db, c.var.caller, c.req.valid("param").id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
 		const entry = addReportNote(db, opened.row, opened.actor.id, c.req.valid("json"));
 		if (entry === "mentions") return fail(c, hubErrors.invalidRequest, badMention);
@@ -112,7 +112,7 @@ export function noteRoutes(app: OpenAPIHono<HubEnv>, { db, queue }: RouteDeps): 
 
 	app.openapi(editRoute, (c) => {
 		const { id, noteId } = c.req.valid("param");
-		const opened = openReportFor(db, c.var.signedIn, id, "write");
+		const opened = openReportFor(db, c.var.caller, id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
 		const note = findNote(db, opened.row, noteId);
 		if (!note) return noSuchNote(c);
@@ -125,7 +125,7 @@ export function noteRoutes(app: OpenAPIHono<HubEnv>, { db, queue }: RouteDeps): 
 
 	app.openapi(deleteRoute, (c) => {
 		const { id, noteId } = c.req.valid("param");
-		const opened = openReportFor(db, c.var.signedIn, id, "write");
+		const opened = openReportFor(db, c.var.caller, id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
 		const note = findNote(db, opened.row, noteId);
 		if (!note) return noSuchNote(c);
@@ -135,7 +135,7 @@ export function noteRoutes(app: OpenAPIHono<HubEnv>, { db, queue }: RouteDeps): 
 	});
 
 	app.openapi(activityRoute, (c) => {
-		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
+		const opened = openReportFor(db, c.var.caller, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
 		return c.json({ activity: listReportActivity(db, opened.row.id) }, 200);
 	});

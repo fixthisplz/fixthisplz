@@ -70,9 +70,11 @@ function project(notifications: AccessLevel): Project {
 	};
 }
 const MEMBER: Me = {
-	user: { id: "u2", name: "Nora", email: "nora@example.com", role: "member" },
+	user: { id: "u2", name: "Nora", email: "nora@example.com", role: "member", language: "en", languageChoice: null },
 	csrfToken: "t",
 	hub: { name: "Acme bugs", notificationRefreshSeconds: 30 },
+	twoFactor: { enabled: false, required: false },
+	tips: { enabled: false },
 };
 
 let webhooks: Webhook[];

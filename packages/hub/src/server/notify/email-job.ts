@@ -9,10 +9,12 @@ import type { HubDatabase } from "../db/database.js";
 import { noteMentions, reportActivity, user } from "../db/schema/index.js";
 import type { JobHandler, JobOutcome } from "../jobs/worker.js";
 import { gets } from "../notification-prefs.js";
+import { languageFor } from "../preferences.js";
 import { findReport } from "../reports.js";
-import { hubName } from "../settings.js";
-import { emailMessages } from "./email-messages.js";
+import { emailHub } from "../settings.js";
+import { emailMessages, type TwoFactorDisabledBy } from "./email-messages.js";
 import {
+	apiKeyCreatedEmail,
 	assignedEmail,
 	cutText,
 	type EmailContent,
@@ -25,6 +27,7 @@ import {
 	passwordResetEmail,
 	signInLinkEmail,
 	statusChangedEmail,
+	twoFactorDisabledEmail,
 } from "./email-templates.js";
 import type { EventReport, HubEvent } from "./events.js";
 import { MailError, type Mailers } from "./mailer.js";
@@ -40,6 +43,8 @@ export type EmailPayload =
 	| { template: "invitation"; invitationId: number; sealedToken: string }
 	| { template: LinkKind; userId: string; sealedToken: string; issuedAt: string }
 	| { template: "passwordChanged"; userId: string }
+	| { template: "apiKeyCreated"; userId: string; keyName: string; prefix: string }
+	| { template: "twoFactorDisabled"; userId: string; by: TwoFactorDisabledBy }
 	| { template: "newReport"; userId: string; event: EventOf<"report.created"> }
 	| { template: "assigned"; userId: string; event: EventOf<"report.assigned"> }
 	| { template: "mentioned"; userId: string; event: EventOf<"note.mentioned"> }
@@ -54,6 +59,12 @@ export interface EmailJobDeps {
 	mailers: Mailers;
 	jobSealer: Sealer;
 }
+
+// A person's e-mail is in their language (their choice, else the hub's default), an invitation in the hub's default.
+const inLanguageOf = (db: HubDatabase, hub: EmailHub, userId: string): EmailHub => ({
+	...hub,
+	language: languageFor(db, userId, undefined),
+});
 
 // The e-mail to send, with its address, or why none is sent any more.
 type Prepared = { to: string; content: EmailContent } | { skip: string };
@@ -78,7 +89,33 @@ function prepareInvitation(
 function preparePasswordChanged(db: HubDatabase, hub: EmailHub, userId: string): Prepared {
 	const person = db.select({ name: user.name, email: user.email }).from(user).where(eq(user.id, userId)).get();
 	if (!person) return { skip: "Recipient gone" };
-	return { to: person.email, content: passwordChangedEmail(hub, person) };
+	return { to: person.email, content: passwordChangedEmail(inLanguageOf(db, hub, userId), person) };
+}
+
+function prepareApiKeyCreated(
+	db: HubDatabase,
+	hub: EmailHub,
+	{ userId, keyName, prefix }: Extract<EmailPayload, { template: "apiKeyCreated" }>,
+): Prepared {
+	const person = db.select({ name: user.name, email: user.email }).from(user).where(eq(user.id, userId)).get();
+	if (!person) return { skip: "Recipient gone" };
+	return {
+		to: person.email,
+		content: apiKeyCreatedEmail(inLanguageOf(db, hub, userId), { name: person.name, keyName, prefix }),
+	};
+}
+
+function prepareTwoFactorDisabled(
+	db: HubDatabase,
+	hub: EmailHub,
+	{ userId, by }: Extract<EmailPayload, { template: "twoFactorDisabled" }>,
+): Prepared {
+	const person = db.select({ name: user.name, email: user.email }).from(user).where(eq(user.id, userId)).get();
+	if (!person) return { skip: "Recipient gone" };
+	return {
+		to: person.email,
+		content: twoFactorDisabledEmail(inLanguageOf(db, hub, userId), { name: person.name, by }),
+	};
 }
 
 // An e-mailed link, unless it expired while it waited (the lifetime as set now) or its account is gone.
@@ -95,7 +132,12 @@ function prepareLink(
 	const token = jobSealer.open(payload.sealedToken);
 	const link = `${config.url}${EMAILED_LINK_PATHS[payload.template]}${encodeURIComponent(token)}`;
 	const template = payload.template === "passwordReset" ? passwordResetEmail : signInLinkEmail;
-	return { to: person.email, content: template(hub, { name: person.name, link, minutes: authLinkMinutes }) };
+	const content = template(inLanguageOf(db, hub, payload.userId), {
+		name: person.name,
+		link,
+		minutes: authLinkMinutes,
+	});
+	return { to: person.email, content };
 }
 
 const EVENT_OF: Record<TeamPayload["template"], NotificationEvent> = {
@@ -108,7 +150,13 @@ const EVENT_OF: Record<TeamPayload["template"], NotificationEvent> = {
 // A team e-mail as things stand now (spec §10.1): none for someone who lost the right or the wish to get it, for a
 // deleted report, for a report no longer theirs (assigned, or whose status changed), or for a mention since removed.
 // The excerpts follow the setting.
-function prepareTeam(db: HubDatabase, hub: EmailHub, payload: TeamPayload, settings: DeliverySettings): Prepared {
+function prepareTeam(
+	db: HubDatabase,
+	hubDefault: EmailHub,
+	payload: TeamPayload,
+	settings: DeliverySettings,
+): Prepared {
+	const hub = inLanguageOf(db, hubDefault, payload.userId);
 	const recipient = db.select({ email: user.email }).from(user).where(eq(user.id, payload.userId)).get();
 	if (!recipient) return { skip: "Recipient gone" };
 	const { event, userId } = payload;
@@ -122,7 +170,7 @@ function prepareTeam(db: HubDatabase, hub: EmailHub, payload: TeamPayload, setti
 		pageUrl,
 		excerpt: excerpt(description),
 	});
-	const actor = event.actor?.name ?? emailMessages.formerMember;
+	const actor = event.actor?.name ?? emailMessages(hub.language).formerMember;
 	const { project } = event;
 	const reports = event.reports.filter((report) => findReport(db, report.id) !== undefined);
 	const [first] = reports;
@@ -138,7 +186,7 @@ function prepareTeam(db: HubDatabase, hub: EmailHub, payload: TeamPayload, setti
 			return { to, content: assignedEmail(hub, { actor, project, reports: still.map(asEmail) }) };
 		}
 		const { key, label } = payload.event.change.to;
-		const status = label ?? emailMessages.statuses[key] ?? key;
+		const status = label ?? emailMessages(hub.language).statuses[key] ?? key;
 		return { to, content: statusChangedEmail(hub, { actor, project, status, reports: still.map(asEmail) }) };
 	}
 	const noteId = payload.event.change.noteId;
@@ -164,21 +212,31 @@ export function emailHandler(deps: EmailJobDeps): JobHandler<"email.send"> {
 		async run(payload, _job, { now, settings }): Promise<JobOutcome> {
 			// Dead e-mails lost their secret fields before they kept their payload: retried, they cannot be built.
 			const trimmed =
-				payload.template === "passwordChanged" ? false : "event" in payload ? !payload.event : !payload.sealedToken;
+				payload.template === "passwordChanged" ||
+				payload.template === "apiKeyCreated" ||
+				payload.template === "twoFactorDisabled"
+					? false
+					: "event" in payload
+						? !payload.event
+						: !payload.sealedToken;
 			if (trimmed) {
 				return { status: "fail", error: "Cannot be sent again" };
 			}
 			const mailer = deps.mailers.current();
 			if (!mailer) return { status: "fail", error: "E-mail is off" };
-			const hub = { name: hubName(deps.db), url: deps.config.url };
+			const hub = emailHub(deps.db, deps.config.url);
 			const prepared =
 				payload.template === "invitation"
 					? prepareInvitation(deps, hub, payload, now)
 					: payload.template === "passwordChanged"
 						? preparePasswordChanged(deps.db, hub, payload.userId)
-						: "sealedToken" in payload
-							? prepareLink(deps, hub, payload, now, settings)
-							: prepareTeam(deps.db, hub, payload, settings);
+						: payload.template === "apiKeyCreated"
+							? prepareApiKeyCreated(deps.db, hub, payload)
+							: payload.template === "twoFactorDisabled"
+								? prepareTwoFactorDisabled(deps.db, hub, payload)
+								: "sealedToken" in payload
+									? prepareLink(deps, hub, payload, now, settings)
+									: prepareTeam(deps.db, hub, payload, settings);
 			if ("skip" in prepared) return { status: "skip", reason: prepared.skip };
 			try {
 				await mailer.send({ to: prepared.to, ...prepared.content });

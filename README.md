@@ -3,8 +3,7 @@
 **Let your users tell you what's broken.**
 An open-source, self-hosted tool for human bug reporting: a drop-in widget for any website or app, an annotated screenshot, the technical context attached automatically, and a **lightweight built-in tracker** to triage and fix, with optional sync to the tools your team already uses.
 
-> 🧭 **This is a vision document.** Nothing below exists yet beyond the original WordPress plugin.
-> It describes where the project is headed so we can discuss it *before* writing code.
+> **Status: V1 is built, not released yet.** The widget, the shared schema and the self-hosted hub with its tracker work and are tested end to end; the first release (`0.1.0` on npm, the hub's image on `ghcr.io`) is being prepared. Closing the loop with the reporter (V2) and syncing with other trackers (V3) come next: see the [roadmap](#roadmap).
 > Feedback is very welcome: open an issue or start a discussion.
 
 ---
@@ -68,76 +67,92 @@ And because many freelancers and small agencies have **no tracker at all** (bugs
   webhook
 ```
 
-## Quick start *(target experience)*
+## Quick start
 
-> Today (V0) the widget runs on its own: clone this repository, then `pnpm install`, `pnpm build` and `pnpm --filter examples-basic dev` to try it on [`examples/basic`](examples/basic). The hub below comes in V1; it is in progress in [`packages/hub`](packages/hub).
+You need a server (or your machine) with Docker, or Node 24 and pnpm. The hub's image is not on `ghcr.io` yet: until the first release, build it from this repository.
 
 **1. Run the hub**
 
+With Docker:
+
 ```bash
-docker run -d --stop-timeout 30 -p 3000:3000 -v fixthisplz:/data \
+git clone https://github.com/fixthisplz/fixthisplz.git && cd fixthisplz
+docker build -f packages/hub/Dockerfile -t fixthisplz-hub .
+docker run -d --name fixthisplz --stop-timeout 30 -p 3000:3000 -v fixthisplz:/data \
   -e FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" -e FIXTHISPLZ_URL=http://localhost:3000 \
-  ghcr.io/fixthisplz/hub
+  fixthisplz-hub
+docker logs fixthisplz     # prints the setup code
 ```
 
-Keep the secret: the hub refuses to start with another one. The image is not published yet: build it from this repository with `docker build -f packages/hub/Dockerfile -t fixthisplz-hub .` (see the [hub's README](packages/hub/README.md#run-it-with-docker)).
+Keep the secret somewhere safe: the hub seals data with it and refuses to start with another one. On a server with a domain, [`packages/hub/compose.yaml`](packages/hub/compose.yaml) runs the hub behind [Caddy](https://caddyserver.com), which gets the HTTPS certificate: see [Compose and Caddy](packages/hub/README.md#compose-and-caddy).
 
-Open `http://localhost:3000`, create a project, copy its public key.
+Or from source, with Node 24 and pnpm (`corepack enable`):
 
-**2. Add the widget to your site**
+```bash
+git clone https://github.com/fixthisplz/fixthisplz.git && cd fixthisplz
+pnpm install
+pnpm --filter "@fixthisplz/hub..." build
+FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" FIXTHISPLZ_URL=http://localhost:3000 FIXTHISPLZ_DATA_DIR="$PWD/data" \
+  pnpm --filter @fixthisplz/hub start
+```
+
+**2. Set it up.** While no account exists, the hub prints a **setup code** once in its log, as a JSON line with `"setupCode"`. Open `http://localhost:3000`, enter the code, and create the first admin.
+
+**3. Connect your site.** Create a project, add your site's address in *Allowed addresses* (`https://www.example.com`), then copy the snippet from the project's *Widget* topic. The one that loads the widget from the hub itself looks like this:
 
 ```html
-<script src="https://bugs.example.com/widget.js"
-        data-project="pk_live_xxx" defer></script>
+<script type="module">
+	import { FixThisPlz } from "https://bugs.example.com/widget.js";
+	FixThisPlz.init({
+		endpoint: "https://bugs.example.com/api/v1/projects/pk_…/reports",
+		settingsUrl: "https://bugs.example.com/api/v1/projects/pk_…/widget-settings",
+	});
+</script>
 ```
 
-or with a bundler:
+With a bundler, `npm install @fixthisplz/widget` and the same `FixThisPlz.init()` (once the package is published).
 
-```js
-import { FixThisPlz } from '@fixthisplz/widget';
+**4. That's it.** Reports land in the hub's inbox, ready to triage. Optionally, add an e-mail server in *Settings → E-mail*, or a webhook to Slack, Discord, Teams or your own endpoint in the project's *Notifications* topic.
 
-FixThisPlz.init({ hub: 'https://bugs.example.com', projectKey: 'pk_live_xxx' });
-
-// Optional: tell us who is reporting (never required)
-FixThisPlz.identify({ email: user.email, name: user.name });
-```
-
-**3. That's it.** Reports land in the hub's inbox, ready to triage.
-Optionally, connect Slack to be notified, or GitHub to open an issue for each report you confirm.
-
-On WordPress, install the plugin instead: it embeds the widget and can talk to a hub or work standalone.
+On WordPress, install the plugin instead: it has its own tracker inside WordPress.
 
 ## Features
+
+Items marked *(V2)* or *(V3)* are planned, not built yet.
 
 ### Widget
 - Framework-free **web component**, small (under 10 kB gzipped on page load, the rest loads on demand), isolated with Shadow DOM so it never clashes with the host site's CSS
 - **Annotated screenshot**: arrow, rectangle, highlight, blur
 - Automatic context: URL, viewport, device, browser, OS, locale, recent console errors, failed requests
-- Optional `identify()` and custom metadata (`plan`, `tenant`, app version…)
-- Accessible (keyboard, screen readers), themeable, translatable
+- Optional reporter e-mail and custom metadata (`plan`, `tenant`, app version…)
+- Accessible (keyboard, screen readers), themeable, in English and French, every label overridable
 
 ### Built-in tracker
 - **Inbox** of new reports with an unread badge; a report is marked *seen* once opened
-- **List** (filter, sort, search, bulk actions) and **Kanban** (one column per status, drag & drop)
-- **Statuses** and **priorities** with sensible defaults (`new → seen → confirmed → in progress → fixed / won't fix / duplicate`), renamable and colourable
-- **Assignee**, internal **notes** and a full **history** of every change
+- **List** (filter, sort, search, bulk actions) and **board** (one column per status, drag and drop or keyboard)
+- **Statuses** and **priorities** with sensible defaults (`new → seen → confirmed → in progress → fixed / won't fix / duplicate`), renamable and colourable per project
+- **Assignee**, internal **notes** with @mentions and a full **history** of every change
 - **CSV export**: your data is never locked in
-- Works on its own: the tracker is the source of truth unless you choose to sync with another one
+- Short **good-practice tips** where they apply, which anyone can hide
+- Works on its own: the tracker is the source of truth (sync with another one comes in V3)
 
 ### Hub
-- Single container, **SQLite** (one file, no database server); Postgres later, if needed
-- Multiple projects (one per client or site), each with a public key and an **allowed-origins list**
-- Team members with simple roles (admin / member)
+- Single container, **SQLite** (one file, no database server)
+- Multiple projects (one per client or site), each with a public key and an **allowed-addresses list**
+- Team members with simple roles (admin / member) and rights per project
+- Password, e-mailed sign-in link, **two-factor** (authenticator app and recovery codes)
+- **Management API** with its OpenAPI document, a reference page at `/api/docs` and personal API keys
+- Dashboard and e-mails in **English and French**
 - Rate limiting and spam protection out of the box
-- Configurable retention and one-click purge
+- Encryption at rest, configurable retention, reporter export and erasure, an audit of sensitive actions, daily backups, health checks
 
-### Integrations (all optional)
-- **Notify**: Slack, Discord, Microsoft Teams, e-mail, signed JSON webhook
-- **Sync**: GitHub, GitLab, Linear, Jira. A confirmed report opens an issue, and closing that issue marks the report fixed
+### Notifications
+- **In the hub** (a bell), by **e-mail**, and by **webhooks**: a signed JSON webhook, or an incoming webhook of Slack, Discord or Microsoft Teams, retried by a job queue
+- *(V3)* Slack, Discord and Teams apps, and **sync** with GitHub, GitLab, Linear and Jira: a confirmed report opens an issue, and closing that issue marks the report fixed
 
-### Reporter loop
+### Reporter loop *(V2)*
 - Reporters get a **magic link** to follow their report, with no account needed
-- When the linked issue is closed, the reporter is told it's fixed
+- When the report is fixed, the reporter is told, with the resolution note
 
 ## Good practices, built in
 
@@ -147,8 +162,8 @@ FixThisPlz is opinionated on purpose. If you've never used a bug tracker, its de
 - **Triage first**: new reports wait in an inbox until someone decides *confirmed*, *won't fix* or *duplicate*. Nothing gets lost and nothing gets silently ignored
 - **One owner per bug**: an assignee makes it clear who is on it
 - **Priority ≠ urgency of the loudest client**: a small, fixed priority scale with short guidance on when to use each level
-- **Ask instead of guessing**: a *needs info* status sends the question to the reporter, who answers through their magic link
-- **Close the loop**: marking a report fixed asks for a short resolution note, which the reporter receives
+- **Ask instead of guessing** *(V2)*: a *needs info* status sends the question to the reporter, who answers through their magic link
+- **Close the loop** *(V2)*: marking a report fixed asks for a short resolution note, which the reporter receives
 - **Learn as you go**: short contextual tips in the UI explain *why* each step matters, and can be turned off once you know
 
 The goal: a freelancer who installs FixThisPlz for a client project should come out of it with better habits than they went in with.
@@ -158,9 +173,10 @@ The goal: a freelancer who installs FixThisPlz for a client project should come 
 Screenshots of real apps contain real personal data. FixThisPlz treats that seriously:
 
 - **Self-hosted**: data never leaves your infrastructure
-- **Masking**: password fields, card inputs and elements marked `data-ftp-mask` are blurred *before* the screenshot leaves the browser
-- **Retention**: reports and screenshots are deleted after a configurable period
-- **Minimal collection**: identity is opt-in; IPs are not stored by default
+- **Masking**: tokens, e-mail addresses and the values of sensitive URL parameters are masked before a report leaves the browser, and again by the hub; on request, form fields and elements marked `data-ftp-mask` are masked on the screenshot too
+- **Encryption at rest**: reporter e-mails, screenshots and webhook secrets are stored sealed
+- **Retention**: reports, screenshots and reporter e-mails are deleted after configurable periods; one reporter's data can be exported or erased
+- **Minimal collection**: the reporter's e-mail is optional; client addresses are only used for rate limits, never stored
 - **Origin allow-list + rate limiting**: a public key in client-side JS is expected, and these limits are what make that safe
 
 ## Architecture
@@ -171,24 +187,22 @@ A single monorepo:
 fixthisplz/
 ├── packages/
 │   ├── widget/          # the web component (TypeScript, no framework)
-│   ├── hub/             # API + dashboard (Node.js / TypeScript)
+│   ├── hub/             # API + dashboard (Node.js / TypeScript), one container
 │   └── schema/          # shared report schema (JSON Schema + TS types)
-├── integrations/
-│   ├── github/
-│   ├── slack/
-│   └── webhook/         # reference implementation
+├── examples/
+│   └── basic/           # a plain page using the widget; the end-to-end tests run on it
 ├── adapters/
-│   ├── wordpress/       # the original plugin
-│   ├── react/
-│   └── vue/
+│   └── wordpress/       # the original plugin (its own repository)
 └── docs/
 ```
 
+Planned with V3: `integrations/` (GitHub, Slack… with the webhook as reference) and `adapters/react` and `adapters/vue`.
+
 ### Extending FixThisPlz
 
-Integrations and adapters are the heart of the community. Each one is **small, self-contained and documented**, so you can add one without understanding the whole codebase.
+Integrations and adapters are the heart of the community. Each one will be **small, self-contained and documented**, so you can add one without understanding the whole codebase. Until then, the hub's [management API](packages/hub/README.md#the-management-api) and its signed webhooks are the way in.
 
-An integration implements one interface:
+The integration contract is drafted for V3; an integration would implement one interface:
 
 ```ts
 export interface Integration<Config> {
@@ -199,7 +213,7 @@ export interface Integration<Config> {
 }
 ```
 
-The `webhook` integration is the reference implementation to copy from.
+The `webhook` integration will be the reference implementation to copy from.
 
 ## Non-goals
 
@@ -213,13 +227,13 @@ Saying no keeps the project small and maintainable. FixThisPlz will **not**:
 
 ## Roadmap
 
-| Stage | Scope |
-|---|---|
-| **V0, extract** | Standalone `widget` package extracted from the WordPress plugin; the plugin (with its tracker) is the first backend |
-| **V1, hub** | Self-hosted hub with the built-in tracker ported from the plugin: inbox, list, Kanban, statuses, priorities, assignees, notes, history; e-mail + webhook notifications |
-| **V2, close the loop** | Reporter status page, *needs info* questions, resolution notes, in-app good-practice tips |
-| **V3, integrations** | Notify (Slack, Discord, Teams) and sync (GitHub, GitLab, Linear); the integration contract is documented; React / Vue adapters |
-| **Later** | Mobile (React Native "shake to report"), browser extension for testers |
+| Stage | Scope | State |
+|---|---|---|
+| **V0, extract** | Standalone `widget` package extracted from the WordPress plugin; the plugin (with its tracker) is the first backend | Done |
+| **V1, hub** | Self-hosted hub with the built-in tracker ported from the plugin: inbox, list, board, statuses, priorities, assignees, notes, history; in-hub, e-mail and webhook notifications (signed JSON, Slack, Discord, Teams); API keys and the API reference; two-factor; English and French; in-app good-practice tips | Built, release in preparation |
+| **V2, close the loop** | Reporter status page, *needs info* questions, resolution notes sent to the reporter | Next |
+| **V3, integrations** | Slack, Discord and Teams apps, sync (GitHub, GitLab, Linear, Jira); the integration contract is documented; React / Vue adapters | Planned |
+| **Later** | Mobile (React Native "shake to report"), browser extension for testers | Ideas |
 
 ## How it compares
 
@@ -230,18 +244,18 @@ Saying no keeps the project small and maintainable. FixThisPlz will **not**:
 | Built for non-technical reporters | ✅ | ✅ | ⚠️ secondary feature |
 | Annotated screenshot | ✅ | ✅ | ✅ |
 | Built-in tracker (no other tool needed) | ✅ | ✅ | ❌ (it's an error tracker) |
-| Routes to your issue tracker | ✅ (optional) | ✅ | ✅ |
-| Keeps the reporter informed | ✅ | Varies | ❌ |
+| Routes to your issue tracker | V3 (optional) | ✅ | ✅ |
+| Keeps the reporter informed | V2 | Varies | ❌ |
 | Price | Free | Per seat / per site | Part of Sentry plans |
 
 ## Contributing
 
-FixThisPlz is at the very beginning, which is the best time to shape it.
+FixThisPlz is young: V1 is built, and V2 and V3 are still open to shape.
 
 - 💬 **Discuss the vision**: open an issue or a discussion; disagreement is welcome
 - 🧩 **Build an integration or adapter**: look for the `good first issue` and `integration` labels
-- 🌍 **Translate the widget** into your language
-- 🐛 **Report a bug**: preferably with FixThisPlz, once it exists 😄
+- 🌍 **Translate the widget or the hub** into your language (see [adding a language](CONTRIBUTING.md#add-a-language))
+- 🐛 **Report a bug**: preferably with FixThisPlz itself 😄
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part agrees to our [Code of Conduct](CODE_OF_CONDUCT.md).
 

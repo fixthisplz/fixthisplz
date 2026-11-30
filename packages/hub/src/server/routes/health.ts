@@ -4,6 +4,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import type { AppDeps } from "../app.js";
 import { appliedMigrations, shippedMigrations } from "../db/database.js";
 import type { HubEnv } from "../http/env.js";
+import { PUBLIC } from "../http/openapi.js";
 import { SCREENSHOTS_FOLDER } from "../screenshots.js";
 
 const check = z.enum(["ok", "failed"]);
@@ -11,6 +12,7 @@ const checks = z.object({ database: check, migrations: check, storage: check });
 
 const live = createRoute({
 	method: "get",
+	...PUBLIC,
 	path: "/health/live",
 	tags: ["Health"],
 	summary: "The process is up",
@@ -24,6 +26,7 @@ const live = createRoute({
 
 const ready = createRoute({
 	method: "get",
+	...PUBLIC,
 	path: "/health/ready",
 	tags: ["Health"],
 	summary: "The hub can serve requests",

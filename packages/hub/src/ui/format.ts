@@ -71,6 +71,11 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+/** A day as the dashboard shows it, in its language: "Feb 25, 2027". */
+export function formatDate(iso: string): string {
+	return day.format(new Date(iso));
+}
+
 /** How long ago something happened, as a list row shows it: "now", "12 min. ago", "yesterday", then the date. */
 export function formatAge(iso: string, now: Date = new Date()): string {
 	const date = new Date(iso);

@@ -26,7 +26,7 @@ const statusRoute = createRoute({
 /** `GET /status` (spec §12), for admins. */
 export function statusRoutes(app: OpenAPIHono<HubEnv>, { db, config }: RouteDeps): void {
 	app.openapi(statusRoute, (c) =>
-		isAdmin(actorOf(db, c.var.signedIn))
+		isAdmin(actorOf(db, c.var.caller))
 			? c.json(readStatus(db, config, new Date()), 200)
 			: fail(c, hubErrors.forbidden, "Only an admin reads the hub's status."),
 	);

@@ -6,7 +6,7 @@ import { projectColors } from "../../shared/project-colors.js";
 import { prioritySchema, statusSchema } from "../../shared/reports.js";
 import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { openProjectFor, refuseProject } from "../http/project-access.js";
 import { requireSignedIn } from "../http/session.js";
@@ -258,7 +258,7 @@ const deletePriorityRoute = createRoute({
  */
 export function trackerRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
 	// The admin, or why the caller may not change this project's lists.
-	const openProject = (signedIn: SignedIn, id: number) => openProjectFor(db, signedIn, id, isAdmin);
+	const openProject = (caller: Caller, id: number) => openProjectFor(db, caller, id, isAdmin);
 	const refuse = (c: Context, refusal: "hidden" | "forbidden") =>
 		refuseProject(c, refusal, "Only an admin changes a project's statuses and priorities.");
 	const noSuchStatus = (c: Context) => fail(c, hubErrors.notFound, "No such status in this project.");
@@ -273,7 +273,7 @@ export function trackerRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void
 
 	app.openapi(createStatusRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id);
+		const opened = openProject(c.var.caller, id);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const created = createStatus(db, id, c.req.valid("json"));
 		return created === "limit" ? tooMany(c, "statuses", MAX_STATUSES) : c.json(created, 201);
@@ -281,7 +281,7 @@ export function trackerRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void
 
 	app.openapi(orderStatusesRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id);
+		const opened = openProject(c.var.caller, id);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const ordered = reorderStatuses(db, id, c.req.valid("json").keys);
 		return ordered === "order" ? notEveryKey(c, "status") : c.json({ statuses: ordered }, 200);
@@ -289,7 +289,7 @@ export function trackerRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void
 
 	app.openapi(changeStatusRoute, (c) => {
 		const { id, key } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id);
+		const opened = openProject(c.var.caller, id);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const changed = changeStatus(db, id, key, c.req.valid("json"));
 		if (changed === "unknown") return noSuchStatus(c);
@@ -306,7 +306,7 @@ export function trackerRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void
 
 	app.openapi(deleteStatusRoute, (c) => {
 		const { id, key } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id);
+		const opened = openProject(c.var.caller, id);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const refusal = deleteStatus(db, id, key, c.req.valid("json"), opened.actor.id);
 		if (refusal === "unknown") return noSuchStatus(c);
@@ -324,7 +324,7 @@ export function trackerRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void
 
 	app.openapi(createPriorityRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id);
+		const opened = openProject(c.var.caller, id);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const created = createPriority(db, id, c.req.valid("json"));
 		return created === "limit" ? tooMany(c, "priorities", MAX_PRIORITIES) : c.json(created, 201);
@@ -332,7 +332,7 @@ export function trackerRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void
 
 	app.openapi(orderPrioritiesRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id);
+		const opened = openProject(c.var.caller, id);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const ordered = reorderPriorities(db, id, c.req.valid("json").keys);
 		return ordered === "order" ? notEveryKey(c, "priority") : c.json({ priorities: ordered }, 200);
@@ -340,7 +340,7 @@ export function trackerRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void
 
 	app.openapi(changePriorityRoute, (c) => {
 		const { id, key } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id);
+		const opened = openProject(c.var.caller, id);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const changed = changePriority(db, id, key, c.req.valid("json"));
 		return changed === "unknown" ? noSuchPriority(c) : c.json(changed, 200);
@@ -348,7 +348,7 @@ export function trackerRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void
 
 	app.openapi(deletePriorityRoute, (c) => {
 		const { id, key } = c.req.valid("param");
-		const opened = openProject(c.var.signedIn, id);
+		const opened = openProject(c.var.caller, id);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const refusal = deletePriority(db, id, key, c.req.valid("json"), opened.actor.id);
 		if (refusal === "unknown") return noSuchPriority(c);

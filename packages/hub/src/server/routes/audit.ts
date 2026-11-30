@@ -29,7 +29,7 @@ const listRoute = createRoute({
 /** Settings → Audit (spec §11.4), for admins. */
 export function auditRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
 	app.openapi(listRoute, (c) =>
-		isAdmin(actorOf(db, c.var.signedIn))
+		isAdmin(actorOf(db, c.var.caller))
 			? c.json(listAudit(db, c.req.valid("query")), 200)
 			: fail(c, hubErrors.forbidden, "Only an admin reads the audit."),
 	);

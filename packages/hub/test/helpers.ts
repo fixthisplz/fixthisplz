@@ -25,6 +25,9 @@ import {
 } from "../src/server/notify/mailer.js";
 import type { Resolve } from "../src/server/notify/webhook-url.js";
 import type { MemberAccess } from "../src/shared/access.js";
+import { totpCode } from "./totp.js";
+
+export { totpCode };
 
 /** The committed Drizzle Kit migrations, as `main.ts` finds them. */
 export const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
@@ -293,6 +296,8 @@ export interface CallOptions {
 	/** The client's socket address, as `@hono/node-server` reports it. */
 	address?: string;
 	headers?: Record<string, string>;
+	/** A personal API key, sent as `Authorization: Bearer <key>` (`keyFor()`). */
+	key?: string;
 }
 
 /** A signed-in browser: its cookie and the CSRF token the hub gave it. */
@@ -308,6 +313,7 @@ export async function call(app: TestApp, method: string, path: string, options: 
 	if (origin !== null) headers.set("origin", origin);
 	if (options.body !== undefined) headers.set("content-type", "application/json");
 	if (options.session) headers.set("cookie", options.session.cookie);
+	if (options.key) headers.set("authorization", `Bearer ${options.key}`);
 	const csrfToken = options.csrfToken === undefined ? options.session?.csrfToken : options.csrfToken;
 	if (csrfToken && method !== "GET") headers.set("x-csrf-token", csrfToken);
 	const body = options.body === undefined ? undefined : JSON.stringify(options.body);
@@ -358,4 +364,44 @@ export async function memberSignedIn(
 	const userId = insertAccount(db, { name: "Mia Member", email, role: "member", passwordHash });
 	if (access) replaceMemberAccess(db, userId, access);
 	return sessionOf(await call(app, "POST", "/api/v1/sign-in", { body: { email, password: MEMBER_PASSWORD } }));
+}
+
+/**
+ * Creates a personal API key through `POST /me/keys` for the person of `session` (whose password is `password`:
+ * `ADMIN`'s by default), read-only or not, expiring in 90 days unless `expiresAt` says otherwise; returns its secret.
+ */
+export async function keyFor(
+	app: TestApp,
+	session: TestSession,
+	{
+		password = ADMIN.password,
+		readOnly = false,
+		expiresAt = new Date(Date.now() + 90 * 86_400_000).toISOString(),
+		name = "Script",
+	}: { password?: string; readOnly?: boolean; expiresAt?: string | null; name?: string } = {},
+): Promise<string> {
+	const response = await call(app, "POST", "/api/v1/me/keys", {
+		session,
+		body: { name, readOnly, expiresAt, password },
+	});
+	expect(response.status).toBe(201);
+	return ((await response.json()) as { secret: string }).secret;
+}
+
+/**
+ * Turns two-factor on for the person of `session` (whose password is `password`, `ADMIN`'s by default) through the
+ * profile's routes: answers the secret to type codes from, the recovery codes, and the new session of this browser.
+ */
+export async function turnOnTwoFactor(app: TestApp, session: TestSession, password = ADMIN.password) {
+	const setup = await call(app, "POST", "/api/v1/me/two-factor/setup", { session, body: { password } });
+	expect(setup.status).toBe(200);
+	const { secret } = (await setup.json()) as { secret: string };
+	const confirm = await call(app, "POST", "/api/v1/me/two-factor/confirm", {
+		session,
+		body: { code: totpCode(secret) },
+	});
+	expect(confirm.status).toBe(200);
+	const body = (await confirm.json()) as { me: { csrfToken: string }; recoveryCodes: string[] };
+	const cookie = cookieOf(confirm);
+	return { secret, recoveryCodes: body.recoveryCodes, session: { cookie, csrfToken: body.me.csrfToken } };
 }

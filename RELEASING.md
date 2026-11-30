@@ -1,8 +1,8 @@
 # Releasing
 
-`@fixthisplz/schema` and `@fixthisplz/widget` are published to npm by the [release workflow](.github/workflows/release.yml), with [npm trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC): there is no npm token anywhere, and every version gets a [provenance](https://docs.npmjs.com/generating-provenance-statements) statement. The workflow only runs in the public repository, `fixthisplz/fixthisplz`.
+`@fixthisplz/schema` and `@fixthisplz/widget` are published to npm by the [release workflow](.github/workflows/release.yml), with [npm trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC): there is no npm token anywhere, and every version gets a [provenance](https://docs.npmjs.com/generating-provenance-statements) statement. `@fixthisplz/hub` is private (never on npm): the same workflow tags its versions and pushes its Docker image to `ghcr.io/fixthisplz/hub`, with a provenance attestation. The workflow only runs in the public repository, `fixthisplz/fixthisplz`.
 
-**Nothing is published without the maintainer's go**: the publish job waits for an approval on the `npm` environment.
+**Nothing is published without the maintainer's go**: the publish job waits for an approval on the `npm` environment, and the image on the `ghcr` environment.
 
 ## One-time setup
 
@@ -12,6 +12,7 @@ Needs an npm account with two-factor authentication, owner of the `fixthisplz` n
 
 1. **Settings → Actions → General**: allow GitHub Actions to create and approve pull requests (the workflow opens the version pull request).
 2. **Settings → Environments → New environment** `npm`: add yourself as a required reviewer, and limit deployment branches to `main`.
+3. **Settings → Environments → New environment** `ghcr`: the same, a required reviewer and `main` only. See [The hub's image](#the-hubs-image).
 
 ### npm: create the packages
 
@@ -61,9 +62,49 @@ Then, for each package, **Settings → Publishing access → Require two-factor 
    GitHub does not run CI on a pull request opened by the workflow's token: the checks run again before publishing.
 3. Review and merge it.
 4. On that push, the workflow runs the CI checks (lint, type check, unit tests, build, size, catalogue on Node 22 and 24, and the end-to-end tests), packs the packages, then waits for your approval on the `npm` environment (**Actions → the run → Review deployments**).
-5. Once approved, it publishes every package whose version is not yet on npm, pushes the `@fixthisplz/<package>@<version>` tags and creates the GitHub releases.
+5. Once approved, it publishes every package whose version is not yet on npm, pushes the `@fixthisplz/<package>@<version>` tags and creates the GitHub releases. The hub, private, gets its tag and release without an npm publish (`privatePackages` in [`.changeset/config.json`](.changeset/config.json)).
+6. When that run tagged a new hub version, the image jobs wait for your approval on the `ghcr` environment, then build and push the image (below).
 
 The workspace dependency of the widget on the schema is published as a range (`"@fixthisplz/schema": "^0.1.0"`).
+
+## The hub's image
+
+The `image-go`, `image-build` and `image` jobs of the release workflow run after `publish`, only when it created a `@fixthisplz/hub@<version>` tag (the workflow reads it from the publish step's `published-packages`). Tags pushed with the workflow's token start no other workflow, which is why the image is built there and not on the tag.
+
+1. **`image-go`** waits on the `ghcr` environment: approving it (**Actions → the run → Review deployments**) is the go for pushing.
+2. **`image-build`** builds `linux/amd64` on `ubuntu-latest` and `linux/arm64` on GitHub's native `ubuntu-24.04-arm` runner (no emulation), runs [`scripts/docker-smoke.sh`](scripts/docker-smoke.sh) on each image, and only then pushes it by digest, without a tag.
+3. **`image`** joins both digests in one index and pushes it as `:<version>`, `:<major>.<minor>` and `:latest` (`0.1.0`, `0.1`, `latest`), with the OCI labels and index annotations (`org.opencontainers.image.source` is this repository, which links the package to it), then signs a [build provenance attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations) pushed beside the image.
+
+The jobs use the workflow's `GITHUB_TOKEN` (`packages: write`), no personal token. Every third-party action is pinned by commit SHA.
+
+**The first push** creates the package `fixthisplz/hub` on GitHub, **private**. Then, once, on github.com → the organization → **Packages → hub → Package settings**: check that it is linked to `fixthisplz/fixthisplz` (the source annotation does it; else **Connect repository**), give the repository's Actions write access if it asks, and **Change visibility → Public**. Until then `docker pull` needs a sign-in.
+
+**Check** on a machine without the repository:
+
+```sh
+docker run -d --name ftp-check -p 3000:3000 -v ftp-check:/data \
+  -e FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" -e FIXTHISPLZ_URL=http://localhost:3000 \
+  ghcr.io/fixthisplz/hub:0.1.0
+docker logs ftp-check                        # the setup code
+docker buildx imagetools inspect ghcr.io/fixthisplz/hub:0.1.0   # both platforms
+gh attestation verify oci://ghcr.io/fixthisplz/hub:0.1.0 --repo fixthisplz/fixthisplz
+```
+
+**When an image job failed**: re-run the failed jobs of the same run (**Re-run failed jobs**), which keeps the publish job's outputs; re-running the whole workflow would not, since the tag then exists. A wrong image is fixed by a new hub version; a tag can be deleted on the package's page, never reused for other content.
+
+## Publishing V1, step by step
+
+Each **STOP** is the maintainer's go; nothing goes further without it.
+
+1. Every step of V1 is committed on its feature branch and CI is green on the private `origin`. Check V1 in a browser at 390, 768 and 1280 px, in English and French. **STOP.**
+2. Fast-forward `main` to the feature branch and push it to `origin` (private). **STOP.**
+3. The npm one-time setup above: create the packages with staged publishing, two-factor publishing only; the trusted publishers less than 48 hours before step 5. The `npm` and `ghcr` environments. **STOP: the maintainer does it.**
+4. `git push public main`: this brings the release workflow and the pending changesets to the public repository, and the workflow opens **`chore: version packages`** (schema, widget and hub to 0.1.0). **STOP.**
+5. Review and merge the version pull request. **STOP.**
+6. The workflow runs the checks, packs, and waits on `npm`; approving it publishes the schema and the widget with provenance, pushes the three tags and creates the three GitHub releases. **STOP: approve the environment.**
+7. The image jobs wait on `ghcr`; approving them builds, checks and pushes `ghcr.io/fixthisplz/hub:0.1.0`, `:0.1` and `:latest`. Then make the package public and check its repository link (above). **STOP: approve the environment, set the visibility.**
+8. Check: `npm view @fixthisplz/widget` and `npm view @fixthisplz/schema`, `npm audit signatures` in a project that installs them, the image as above, and the jsDelivr snippet of the widget's README.
+9. In [`packages/hub/compose.yaml`](packages/hub/compose.yaml), replace the `build:` lines with `image: ghcr.io/fixthisplz/hub:0.1.0`, and in the READMEs the "build it from this repository" steps with the published image; date the `0.1.0` entry of [`CHANGELOG.md`](CHANGELOG.md). Fetch the merged public `main` back into `origin`.
 
 ## Check the provenance
 

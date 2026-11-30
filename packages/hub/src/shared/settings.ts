@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LANGUAGES } from "./languages.js";
 import {
 	BACKUP_BOUNDS,
 	type BackupSettings,
@@ -11,6 +12,8 @@ import {
 	type PasswordSettings,
 	PRIVACY_BOUNDS,
 	type PrivacySettings,
+	SECURITY_BOUNDS,
+	type SecuritySettings,
 	type SettingBounds,
 } from "./settings-values.js";
 
@@ -28,12 +31,15 @@ const generalNumber = (field: keyof typeof GENERAL_BOUNDS) => {
 
 /**
  * Settings → General (spec §9, §10.6): the hub's name, shown in the rail, e-mail subjects and webhook payloads; the
- * bell's refresh interval and how long its notifications are kept (`null`: forever).
+ * bell's refresh interval and how long its notifications are kept (`null`: forever); the default language and the
+ * tips for everyone (§9).
  */
 export const generalSettingsSchema = z.object({
 	hubName: z.string().trim().min(1).max(MAX_HUB_NAME_LENGTH),
 	notificationRefreshSeconds: generalNumber("notificationRefreshSeconds"),
 	notificationRetentionDays: generalNumber("notificationRetentionDays").nullable(),
+	defaultLanguage: z.enum(LANGUAGES),
+	tipsEnabled: z.boolean(),
 }) satisfies z.ZodType<GeneralSettings>;
 
 /** A change of some general settings: at least one, the others kept. */
@@ -97,6 +103,26 @@ export const passwordSettingsSchema = z.object({
 
 export const passwordSettingsPatchSchema = patchOf(passwordSettingsSchema);
 export type PasswordSettingsPatch = z.infer<typeof passwordSettingsPatchSchema>;
+
+/**
+ * Settings → Security (spec §6.2, §6.5, §10.6): two-factor and the API key limits; `apiKeyMaxLifetimeDays: null` is
+ * no limit.
+ */
+export const securitySettingsSchema = z.object({
+	requireTwoFactorForAdmins: z.boolean(),
+	twoFactorMaxFailedCodes: within(SECURITY_BOUNDS.twoFactorMaxFailedCodes),
+	twoFactorLockoutMinutes: within(SECURITY_BOUNDS.twoFactorLockoutMinutes),
+	twoFactorChallengeMinutes: within(SECURITY_BOUNDS.twoFactorChallengeMinutes),
+	recoveryCodeCount: within(SECURITY_BOUNDS.recoveryCodeCount),
+	apiKeysPerPerson: within(SECURITY_BOUNDS.apiKeysPerPerson),
+	apiKeyMaxLifetimeDays: within(SECURITY_BOUNDS.apiKeyMaxLifetimeDays).nullable(),
+	apiKeyRequestsPerMinute: within(SECURITY_BOUNDS.apiKeyRequestsPerMinute),
+	invalidKeysPerAddress: within(SECURITY_BOUNDS.invalidKeysPerAddress),
+	invalidKeysWindowMinutes: within(SECURITY_BOUNDS.invalidKeysWindowMinutes),
+}) satisfies z.ZodType<SecuritySettings>;
+
+export const securitySettingsPatchSchema = patchOf(securitySettingsSchema);
+export type SecuritySettingsPatch = z.infer<typeof securitySettingsPatchSchema>;
 
 /** Settings → Backups (spec §10.6): the daily backup on or off, the copies kept (`null`: all), the disk warning. */
 export const backupSettingsSchema = z.object({

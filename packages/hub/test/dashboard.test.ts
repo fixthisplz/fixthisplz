@@ -1,9 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { call, tempDataDir, testApp } from "./helpers.js";
+import { call, signedIn, tempDataDir, testApp } from "./helpers.js";
 
-const INDEX = '<!doctype html><title>FixThisPlz</title><div id="root"></div>';
+const INDEX = '<!doctype html><html lang="en"><title>FixThisPlz</title><div id="root"></div></html>';
+const inLanguage = (language: string) => INDEX.replace('lang="en"', `lang="${language}"`);
 const SCRIPT = "console.log('dashboard');";
 const FONT = "wOF2";
 
@@ -27,6 +28,31 @@ describe("the dashboard", () => {
 		expect(response.headers.get("content-type")).toMatch(/^text\/html/);
 		expect(response.headers.get("cache-control")).toBe("no-cache");
 		expect(await response.text()).toBe(INDEX);
+		expect(response.headers.get("vary")).toBe("Cookie, Accept-Language");
+	});
+
+	it("writes the language of a signed-out browser, else the hub's default, in <html lang>", async () => {
+		const { app } = testApp({ uiFolder: dashboardBuild() });
+		const page = (acceptLanguage?: string) =>
+			call(app, "GET", "/sign-in", { headers: acceptLanguage ? { "accept-language": acceptLanguage } : {} });
+
+		const french = await page("fr-CA,fr;q=0.9,en;q=0.5");
+		expect(await french.text()).toBe(inLanguage("fr"));
+		expect(french.headers.get("vary")).toBe("Cookie, Accept-Language");
+		expect(await (await page("de-DE")).text()).toBe(inLanguage("en"));
+	});
+
+	it("writes the person's language, else their browser's, else the hub's default", async () => {
+		const { app } = testApp({ uiFolder: dashboardBuild() });
+		const session = await signedIn(app);
+		const page = (acceptLanguage: string) =>
+			call(app, "GET", "/inbox", { session, headers: { "accept-language": acceptLanguage } });
+
+		await call(app, "PATCH", "/api/v1/settings/general", { session, body: { defaultLanguage: "fr" } });
+		expect(await (await page("de")).text()).toBe(inLanguage("fr"));
+		expect(await (await page("en-GB")).text()).toBe(inLanguage("en"));
+		await call(app, "PATCH", "/api/v1/me", { session, body: { language: "fr" } });
+		expect(await (await page("en-GB")).text()).toBe(inLanguage("fr"));
 	});
 
 	it("serves the built files, cached for good since their names change with their content", async () => {
@@ -92,6 +118,17 @@ describe("/api paths next to the dashboard", () => {
 
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({ needed: true });
+	});
+
+	it("answer the reference page at /api/docs, signed out too, though it sits under /api", async () => {
+		const { app } = testApp({ uiFolder: dashboardBuild() });
+
+		const response = await call(app, "GET", "/api/docs");
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toMatch(/^text\/html/);
+		expect(await response.text()).toBe(INDEX);
+		expect((await call(app, "GET", "/api/docs/more")).status).toBe(404);
 	});
 
 	it.each([

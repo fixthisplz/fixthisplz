@@ -16,6 +16,8 @@ export class ApiError extends Error {
 		readonly status: number,
 		readonly code: string,
 		message: string,
+		/** The seconds of the answer's `Retry-After` (a lockout's time left), null without one. */
+		readonly retryAfterSeconds: number | null = null,
 	) {
 		super(message);
 		this.name = "ApiError";
@@ -76,7 +78,10 @@ export function createApiClient(fetchFn: typeof fetch = fetch, base = API_BASE):
 
 async function toApiError(response: Response): Promise<ApiError> {
 	const body: unknown = await response.json().catch(() => null);
-	if (isErrorBody(body)) return new ApiError(response.status, body.code, body.message);
+	const retryAfter = Number.parseInt(response.headers.get("retry-after") ?? "", 10);
+	if (isErrorBody(body)) {
+		return new ApiError(response.status, body.code, body.message, Number.isNaN(retryAfter) ? null : retryAfter);
+	}
 	return new ApiError(response.status, UNEXPECTED_RESPONSE, response.statusText || `HTTP ${response.status}`);
 }
 

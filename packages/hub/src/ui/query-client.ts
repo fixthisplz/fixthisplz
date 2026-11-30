@@ -19,8 +19,18 @@ export const queryKeys = {
 	bell: ["bell"],
 	bellUnread: ["bell", "unread"],
 	bellList: (unread: boolean) => ["bell", "list", { unread }] as const,
+	/** `GET /me/tips`, whether one sees the tips and the ones one hid. */
+	tips: ["tips"],
+	/** `GET /me/two-factor`, one's two-factor and the recovery codes left. */
+	twoFactor: ["twoFactor"],
 	/** The profile's sign-in sessions. */
 	sessions: ["sessions"],
+	/** `GET /me/keys`, one's API keys and the limits a new one meets. */
+	ownApiKeys: ["apiKeys"],
+	/** `GET /api-keys`, every API key of the hub (admin). */
+	hubApiKeys: ["settings", "apiKeys"],
+	/** `GET /settings/security`, the two-factor values and the API key limits (admin). */
+	securitySettings: ["settings", "security"],
 	/** `GET /projects`; one project, its origins and its members sit under the same prefix. */
 	projects: ["projects"],
 	project: (id: number) => ["projects", id] as const,
@@ -72,6 +82,8 @@ export const queryKeys = {
 	emailStatus: ["settings", "email"],
 	/** `GET /jobs` with the Jobs view's filters (admin); every filter under the prefix `["jobs"]`. */
 	jobs: (filters: object = {}) => ["jobs", filters] as const,
+	/** `GET /openapi.json`, what the API reference shows. */
+	apiDocument: ["apiDocument"],
 	/** `GET /invitations/accept/{token}`, what an invitation link offers. */
 	invitation: (token: string) => ["invitation", token] as const,
 } as const;

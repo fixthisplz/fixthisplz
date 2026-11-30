@@ -10,12 +10,15 @@ const text = messages.audit;
 const FIELDS: Record<string, { label: string; unit: string }> = {
 	hubName: { label: messages.generalSettings.hubName, unit: "" },
 	enabled: { label: messages.backupSettings.daily, unit: "" },
-	breachedCheck: { label: messages.privacySettings.breachedCheckRow, unit: "" },
+	breachedCheck: { label: messages.securitySettings.breachedCheckRow, unit: "" },
+	requireTwoFactorForAdmins: { label: messages.securitySettings.requireRow, unit: "" },
+	tipsEnabled: { label: messages.generalSettings.tipsRow, unit: "" },
 	...Object.fromEntries(
 		[
 			messages.generalSettings.fields,
 			messages.deliverySettings.fields,
 			messages.privacySettings.fields,
+			messages.securitySettings.fields,
 			messages.backupSettings.fields,
 		].flatMap((fields) => Object.entries(fields)),
 	),
@@ -46,7 +49,7 @@ function settingsChanges(data: Record<string, unknown>): string {
 		const { from, to } = isRecord(change) ? change : { from: undefined, to: undefined };
 		return `${FIELDS[key]?.label ?? key} ${settingText(key, from)} → ${settingText(key, to)}`;
 	});
-	return `${section}: ${lines.join(", ")}`;
+	return messages.labelled(section, lines.join(", "));
 }
 
 // What a rotation re-sealed or the forget mode forgot, the kinds with none left out.
@@ -65,11 +68,23 @@ function retentionCounts(data: Record<string, unknown>): string {
 	return parts.length === 0 ? text.nothingRemoved : parts.join(", ");
 }
 
-// The details of an entry, from the values it keeps; null when its words say it all.
-function detailOf({ action, data }: AuditEntry): string | null {
+// The details of an entry, from the values it keeps, then the API key it was made with; null when its words say it all.
+function detailOf(entry: AuditEntry): string | null {
+	const { via } = entry.data;
+	const key = isRecord(via) ? text.via(String(via.key), String(via.prefix)) : null;
+	return [actionDetail(entry), key].filter(Boolean).join(" · ") || null;
+}
+
+function actionDetail({ action, data }: AuditEntry): string | null {
 	switch (action) {
+		case "api_key.created":
+			return data.readOnly ? `${data.name}, ${text.readOnlyKey}` : String(data.name);
+		case "api_key.revoked":
+			return data.by === "admin" ? `${data.name}, ${text.byAdmin}` : String(data.name);
+		case "two_factor.recovery_code_used":
+			return text.codesLeft(Number(data.left));
 		case "user.role_changed":
-			return `${data.name}: ${roleOf(data.from)} → ${roleOf(data.to)}`;
+			return messages.labelled(String(data.name), `${roleOf(data.from)} → ${roleOf(data.to)}`);
 		case "user.access_changed":
 		case "user.deleted":
 			return data.name ? String(data.name) : null;
@@ -103,7 +118,7 @@ function detailOf({ action, data }: AuditEntry): string | null {
 			return messages.jobs.kinds[data.kind as keyof typeof messages.jobs.kinds] ?? null;
 		case "report.deleted":
 			return typeof data.count === "number"
-				? `${text.reports(data.count)}: ${textOf(data.numbers)}`
+				? messages.labelled(text.reports(data.count), textOf(data.numbers))
 				: `#${data.number}`;
 		case "reports.exported_csv":
 			return text.reports(Number(data.count));
@@ -118,7 +133,7 @@ function detailOf({ action, data }: AuditEntry): string | null {
 		case "backup.created":
 			return `${data.name}, ${formatSize(Number(data.sizeBytes))}`;
 		case "backup.failed":
-			return `${data.name}: ${data.reason}`;
+			return messages.labelled(String(data.name), String(data.reason));
 		case "backup.downloaded":
 		case "backup.deleted":
 			return String(data.name);

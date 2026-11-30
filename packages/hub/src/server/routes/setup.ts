@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { meSchema } from "../../shared/account.js";
+import { languageSchema, meSchema } from "../../shared/account.js";
 import { hubErrors } from "../../shared/errors.js";
 import type { RouteDeps } from "../app.js";
 import { BREACHED_PASSWORD_MESSAGE, passwordBreached } from "../auth/breached-passwords.js";
@@ -7,11 +7,16 @@ import { createFirstAdmin, needsSetup } from "../auth/setup.js";
 import { sameSecret } from "../crypto.js";
 import type { HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
+import { SESSION_ONLY, sessionOnly } from "../http/key-rules.js";
+import { PUBLIC } from "../http/openapi.js";
 import { describeMe, nameSchema, passwordSchema } from "./me.js";
 
 const getSetup = createRoute({
 	method: "get",
+	...PUBLIC,
+	...SESSION_ONLY,
 	path: "/api/v1/setup",
+	middleware: [sessionOnly] as const,
 	tags: ["Setup"],
 	summary: "Whether the hub still needs its first admin",
 	responses: {
@@ -24,7 +29,10 @@ const getSetup = createRoute({
 
 const postSetup = createRoute({
 	method: "post",
+	...PUBLIC,
+	...SESSION_ONLY,
 	path: "/api/v1/setup",
+	middleware: [sessionOnly] as const,
 	tags: ["Setup"],
 	summary: "Create the first admin with the setup code printed in the server log",
 	description: "Signs the new admin in. Closed for good once any user exists.",
@@ -37,6 +45,8 @@ const postSetup = createRoute({
 						name: nameSchema,
 						email: z.email().toLowerCase(),
 						password: passwordSchema,
+						/** The language the setup page was shown in, which becomes the hub's default. */
+						language: languageSchema.optional(),
 					}),
 				},
 			},
@@ -63,7 +73,7 @@ export function setupRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	app.openapi(getSetup, (c) => c.json({ needed: needsSetup(db) }, 200));
 
 	app.openapi(postSetup, async (c) => {
-		const { code, ...admin } = c.req.valid("json");
+		const { code, language, ...admin } = c.req.valid("json");
 		if (!needsSetup(db)) return fail(c, hubErrors.setupClosed, closed);
 		if (!setupCode || !sameSecret(setupCode, code)) {
 			return fail(c, hubErrors.setupCodeInvalid, "Wrong setup code: copy it from the server log.");
@@ -71,7 +81,7 @@ export function setupRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		if (await passwordBreached(deps, admin.password)) {
 			return fail(c, hubErrors.passwordBreached, BREACHED_PASSWORD_MESSAGE);
 		}
-		if (!(await createFirstAdmin(db, auth, admin))) return fail(c, hubErrors.setupClosed, closed);
+		if (!(await createFirstAdmin(db, auth, admin, language))) return fail(c, hubErrors.setupClosed, closed);
 
 		const { headers, response } = await auth.api.signInEmail({
 			body: { email: admin.email, password: admin.password },
@@ -79,6 +89,6 @@ export function setupRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 			returnHeaders: true,
 		});
 		for (const cookie of headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
-		return c.json(describeMe(deps, response.user.id, response.token), 201);
+		return c.json(describeMe(deps, response.user.id, response.token, c.req.header("accept-language")), 201);
 	});
 }

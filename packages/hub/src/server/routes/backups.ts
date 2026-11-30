@@ -9,7 +9,7 @@ import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
 import { backupFile, backupStatus, deleteBackup, isBackupBusy, listBackups, queueBackup } from "../backups.js";
 import { actorOf } from "../http/actor.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
 
@@ -82,8 +82,8 @@ const deleteRoute = createRoute({
 /** Settings → Backups (spec §12): the files, Back up now, Download and Delete; admins only. */
 export function backupRoutes(app: OpenAPIHono<HubEnv>, { db, config, queue }: RouteDeps): void {
 	const { dataDir } = config;
-	const admin = (c: { var: { signedIn: SignedIn } }) => {
-		const actor = actorOf(db, c.var.signedIn);
+	const admin = (c: { var: { caller: Caller } }) => {
+		const actor = actorOf(db, c.var.caller);
 		return isAdmin(actor) ? actor : undefined;
 	};
 	const refuse = (c: Context) => fail(c, hubErrors.forbidden, "Only an admin handles backups.");

@@ -33,13 +33,14 @@ export function RestoreButton({
 	);
 }
 
-/** What `null` means for a value: kept forever, every one kept (a count), or kept as long as its report. */
-export type ForeverKind = "forever" | "all" | "report";
+/** What `null` means for a value: kept forever, every one kept (a count), kept as long as its report, or no limit. */
+export type ForeverKind = "forever" | "all" | "report" | "noLimit";
 
 const FOREVER: Record<ForeverKind, { label: string; name: (field: string) => string; bounds: string }> = {
 	forever: { label: text.keepForever, name: text.keepForeverOf, bounds: text.orKeepForever },
 	all: { label: text.keepAll, name: text.keepAllOf, bounds: text.orKeepAll },
 	report: { label: text.keepAsReport, name: text.keepAsReportOf, bounds: text.orKeepAsReport },
+	noLimit: { label: text.noLimit, name: text.noLimitOf, bounds: text.orNoLimit },
 };
 
 /**

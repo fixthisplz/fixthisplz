@@ -47,6 +47,20 @@ describe("auditEntryText", () => {
 		expect(detail("retention.ran", { doneReports: 0 })).toBe("nothing removed");
 	});
 
+	it("names the API key, read-only or not and by whom it was revoked, and the key a change was made with", () => {
+		const detail = (action: AuditAction, data: Record<string, unknown>) => auditEntryText(entry(action, data)).detail;
+		expect(detail("api_key.created", { name: "CI", readOnly: true, expiresAt: null })).toBe("CI, read-only");
+		expect(detail("api_key.created", { name: "CI", readOnly: false, expiresAt: null })).toBe("CI");
+		expect(detail("api_key.revoked", { name: "CI", by: "admin" })).toBe("CI, by an admin");
+		expect(detail("api_key.revoked", { name: "CI", by: "owner" })).toBe("CI");
+		expect(
+			detail("project.origin_added", { origin: "https://a.example", via: { key: "CI", prefix: "sk_abcd1234" } }),
+		).toBe("https://a.example · with the API key “CI” (sk_abcd1234…)");
+		expect(detail("project.created", { via: { key: "CI", prefix: "sk_abcd1234" } })).toBe(
+			"with the API key “CI” (sk_abcd1234…)",
+		);
+	});
+
 	it("names the backup, and why one failed", () => {
 		const detail = (action: AuditAction, data: Record<string, unknown>) => auditEntryText(entry(action, data)).detail;
 		const name = "fixthisplz-2026-11-26.db";

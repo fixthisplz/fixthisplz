@@ -142,9 +142,11 @@ const ACTIVITY: ReportActivityEntry[] = [
 ];
 
 const ME: Me = {
-	user: { id: "u1", name: "David", email: "david@example.com", role: "member" },
+	user: { id: "u1", name: "David", email: "david@example.com", role: "member", language: "en", languageChoice: null },
 	csrfToken: "t",
 	hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+	twoFactor: { enabled: false, required: false },
+	tips: { enabled: false },
 };
 const MENTIONABLE = [...ASSIGNEES, { id: "u3", name: "Iris" }];
 

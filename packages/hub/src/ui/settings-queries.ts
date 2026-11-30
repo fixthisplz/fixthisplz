@@ -9,6 +9,7 @@ import type {
 	MailServerInput,
 	PasswordSettingsPatch,
 	PrivacySettingsPatch,
+	SecuritySettingsPatch,
 } from "../shared/settings.js";
 import type {
 	BackupSettings,
@@ -16,13 +17,14 @@ import type {
 	GeneralSettings,
 	PasswordSettings,
 	PrivacySettings,
+	SecuritySettings,
 } from "../shared/settings-values.js";
 import { api } from "./api.js";
 import { queryKeys } from "./query-client.js";
 
 // A section of values as stored (`GET /settings/<section>`, admin).
-const useSection = <T>(queryKey: readonly string[], path: string) =>
-	useQuery({ queryKey, queryFn: () => api.get<T>(path) });
+const useSection = <T>(queryKey: readonly string[], path: string, enabled = true) =>
+	useQuery({ queryKey, queryFn: () => api.get<T>(path), enabled });
 
 // Changes some values of a section (`PATCH /settings/<section>`), then stores every value the hub answers; the audit
 // gains an entry, and what depends on the values (`stale`) is read again.
@@ -55,6 +57,7 @@ export function useChangeGeneralSettings() {
 			const hub = { name: answer.hubName, notificationRefreshSeconds: answer.notificationRefreshSeconds };
 			client.setQueryData<Me | null>(queryKeys.me, (me) => (me ? { ...me, hub } : me));
 			void client.invalidateQueries({ queryKey: queryKeys.audit().slice(0, 1) });
+			void client.invalidateQueries({ queryKey: queryKeys.tips });
 		},
 	});
 }
@@ -93,6 +96,18 @@ export function usePasswordSettings() {
 /** Turns the check on or off, or changes its timeout (`PATCH /settings/passwords`). */
 export function useChangePasswordSettings() {
 	return useChangeSection<PasswordSettings, PasswordSettingsPatch>(queryKeys.passwordSettings, "/settings/passwords");
+}
+
+/** Settings → Security's API key limits as stored (`GET /settings/security`, admin). */
+export function useSecuritySettings(enabled = true) {
+	return useSection<SecuritySettings>(queryKeys.securitySettings, "/settings/security", enabled);
+}
+
+/** Changes some two-factor values and API key limits (`PATCH /settings/security`); one's own keys' limits follow. */
+export function useChangeSecuritySettings() {
+	return useChangeSection<SecuritySettings, SecuritySettingsPatch>(queryKeys.securitySettings, "/settings/security", [
+		queryKeys.ownApiKeys,
+	]);
 }
 
 /** Settings → Backups' values as stored (`GET /settings/backups`, admin). */

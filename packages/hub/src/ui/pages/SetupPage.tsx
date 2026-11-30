@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import type { Me } from "../../shared/account.js";
+import type { Language } from "../../shared/languages.js";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "../../shared/passwords.js";
 import { api } from "../api.js";
 import { FormAlert } from "../FormAlert.js";
@@ -13,6 +14,8 @@ interface SetupBody {
 	name: string;
 	email: string;
 	password: string;
+	/** The language this page is shown in, which becomes the hub's default (spec §6.1). */
+	language: Language;
 }
 
 export function SetupPage() {
@@ -26,12 +29,13 @@ export function SetupPage() {
 	function submit(event: FormEvent<HTMLFormElement>): void {
 		event.preventDefault();
 		const form = new FormData(event.currentTarget);
-		const field = (name: keyof SetupBody) => String(form.get(name));
+		const field = (name: Exclude<keyof SetupBody, "language">) => String(form.get(name));
 		setup.mutate({
 			code: field("code").trim(),
 			name: field("name"),
 			email: field("email"),
 			password: field("password"),
+			language: messages.locale,
 		});
 	}
 

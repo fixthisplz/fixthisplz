@@ -15,6 +15,7 @@ const sections = [
 	{ to: "/settings/webhooks", label: messages.settings.webhooks.title, adminOnly: true },
 	{ to: "/settings/jobs", label: messages.settings.jobs.title, adminOnly: true },
 	{ to: "/settings/privacy", label: messages.privacySettings.title, adminOnly: true },
+	{ to: "/settings/security", label: messages.securitySettings.title, adminOnly: true },
 	{ to: "/settings/audit", label: messages.audit.title, adminOnly: true },
 	{ to: "/settings/backups", label: messages.backupSettings.title, adminOnly: true },
 	{ to: "/settings/preferences", label: messages.preferences.title, adminOnly: false },

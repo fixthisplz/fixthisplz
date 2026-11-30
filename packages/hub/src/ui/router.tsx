@@ -1,6 +1,8 @@
 import { createBrowserRouter, Navigate } from "react-router";
+import { API_DOCS_PATH } from "../shared/api-snippets.js";
 import { EMAILED_LINK_PATHS } from "../shared/email-links.js";
 import { Gate } from "./Gate.js";
+import { ApiDocsPage } from "./pages/ApiDocsPage.js";
 import { AuditSettingsPage } from "./pages/AuditSettingsPage.js";
 import { BackupSettingsPage } from "./pages/BackupSettingsPage.js";
 import { BoardPage } from "./pages/BoardPage.js";
@@ -19,6 +21,7 @@ import { ProjectPage } from "./pages/ProjectPage.js";
 import { ProjectsPage } from "./pages/ProjectsPage.js";
 import { ReportsPage } from "./pages/ReportsPage.js";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage.js";
+import { SecuritySettingsPage } from "./pages/SecuritySettingsPage.js";
 import { SetupPage } from "./pages/SetupPage.js";
 import { SignInLinkPage } from "./pages/SignInLinkPage.js";
 import { SignInPage } from "./pages/SignInPage.js";
@@ -33,6 +36,7 @@ export const router = createBrowserRouter([
 	{
 		Component: Gate,
 		children: [
+			{ path: API_DOCS_PATH, Component: ApiDocsPage },
 			{ path: "/setup", Component: SetupPage },
 			{ path: "/sign-in", Component: SignInPage },
 			{ path: `${INVITATION_PATH}:token`, Component: InvitationPage },
@@ -66,6 +70,7 @@ export const router = createBrowserRouter([
 					{ path: "settings/webhooks", Component: WebhookSettingsPage },
 					{ path: "settings/jobs", Component: JobsSettingsPage },
 					{ path: "settings/privacy", Component: PrivacySettingsPage },
+					{ path: "settings/security", Component: SecuritySettingsPage },
 					{ path: "settings/audit", Component: AuditSettingsPage },
 					{ path: "settings/backups", Component: BackupSettingsPage },
 					{ path: "settings/preferences", Component: PreferencesPage },

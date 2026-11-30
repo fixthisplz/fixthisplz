@@ -6,6 +6,7 @@ import { Done } from "../../Done.js";
 import { FormAlert } from "../../FormAlert.js";
 import { formatAge, formatDateTime } from "../../format.js";
 import { errorMessage, messages } from "../../messages.js";
+import { Tip } from "../../Tip.js";
 import { useDeleteWebhook, useWebhooks } from "../../webhook-queries.js";
 import { eventsText } from "../../webhooks.js";
 import { DeliveryState } from "./WebhookDeliveries.js";
@@ -40,6 +41,7 @@ export function WebhooksTopic({ projectId, canEdit }: { projectId: number; canEd
 			{webhooks.isPending ? <p className="muted">{messages.loading}</p> : null}
 			{webhooks.isError ? <p className="alert">{errorMessage(webhooks.error)}</p> : null}
 			{webhooks.data?.length === 0 ? <p className="muted">{text.empty}</p> : null}
+			{canEdit && webhooks.data?.length === 0 ? <Tip id="chat-webhook" /> : null}
 			{webhooks.data?.length ? (
 				<div className="table-wrap">
 					<table className="team webhooks" aria-label={messages.projects.topics.notifications}>

@@ -12,7 +12,7 @@ function withPeople() {
 }
 
 describe("readPreferences()", () => {
-	it("answers the defaults, the columns' own, for someone who never changed anything", () => {
+	it("answers the defaults, the columns' own (tips shown), for someone who never changed anything", () => {
 		const { db, ada } = withPeople();
 
 		expect(readPreferences(db, ada)).toEqual(DEFAULT_PREFERENCES);
@@ -27,11 +27,15 @@ describe("changePreferences()", () => {
 
 		expect(changePreferences(db, ada, { closeReportOnClickOutside: true })).toEqual({
 			closeReportOnClickOutside: true,
+			showTips: true,
 		});
-		expect(changePreferences(db, ada, { closeReportOnClickOutside: false })).toEqual({
+		expect(changePreferences(db, ada, { closeReportOnClickOutside: false, showTips: false })).toEqual({
 			closeReportOnClickOutside: false,
+			showTips: false,
 		});
-		expect(db.select().from(userPreferences).all()).toEqual([{ userId: ada, closeReportOnClickOutside: false }]);
+		expect(db.select().from(userPreferences).all()).toEqual([
+			{ userId: ada, closeReportOnClickOutside: false, language: null, showTips: false },
+		]);
 	});
 
 	it("leaves the other people's options alone", () => {
@@ -40,6 +44,6 @@ describe("changePreferences()", () => {
 
 		changePreferences(db, ada, { closeReportOnClickOutside: false });
 
-		expect(readPreferences(db, bob)).toEqual({ closeReportOnClickOutside: true });
+		expect(readPreferences(db, bob)).toEqual({ closeReportOnClickOutside: true, showTips: true });
 	});
 });

@@ -2,7 +2,9 @@
 
 The [FixThisPlz](https://github.com/fixthisplz/fixthisplz) hub: the self-hosted server that receives the widget's reports, and the dashboard to triage and fix them. One Node process serves the HTTP API and the dashboard, with its data in one SQLite file.
 
-> **In progress (V1), not published.** What exists today: configuration, database and migrations, the first-run setup, signing in and out, the profile (name, password, sessions, notifications), projects with their allowed origins, public keys, per-project rights and widget settings, the team (invitations, roles and access, removing people), the public endpoint that receives the widget's reports, the tracker (inbox, reports list, board, report page with status, priority, assignee, notes with mentions and history, bulk actions, search, CSV export, each project's statuses and priorities), the notifications (a job queue, the bell in the dashboard, e-mails to the team, per-project webhooks with their delivery log), the settings (Team, General, E-mail, Webhooks, Jobs, Privacy, Audit and Backups for admins, Preferences for everyone), the audit of sensitive actions, encryption at rest, retention, reporter export and erasure, backups, the health checks and `/status`, the widget served from the hub, the OpenAPI document, and a Docker image (built and checked in CI, not published yet). The design is in [`docs/specs/2026-11-24-v1-hub-design.md`](../../docs/specs/2026-11-24-v1-hub-design.md).
+> **V1, version 0.1.0, not released yet.** The hub runs from source or as a Docker image built from this repository; once released, the image is `ghcr.io/fixthisplz/hub`. It is not published to npm: its native SQLite module and Node 24 make the image and the source the supported installs. The design is in [`docs/specs/2026-11-24-v1-hub-design.md`](../../docs/specs/2026-11-24-v1-hub-design.md).
+
+What it holds: the first-run setup; signing in with a password, an e-mailed link and [two-factor](#two-factor); the profile (name, language, password, two-factor, sessions, [API keys](#api-keys), notifications); projects with their allowed addresses, public keys, per-project rights and widget settings; the team (invitations, roles and access); the public endpoint the widget sends reports to; the tracker (inbox, reports list, board, report page with status, priority, assignee, notes with mentions and history, bulk actions, search, CSV export, each project's statuses and priorities, [good-practice tips](#tips)); the notifications (a job queue, the bell, e-mails, per-project webhooks with their delivery log); the settings (Team, General, E-mail, Webhooks, Jobs, Privacy, Security, Audit and Backups for admins, Preferences for everyone); the audit of sensitive actions, encryption at rest, retention, reporter export and erasure, backups, the health checks and `/status`; the widget served from the hub; the [management API](#the-management-api) with its reference page `/api/docs`; the dashboard and e-mails in [English and French](#languages).
 
 ## Run it with Docker
 
@@ -39,6 +41,7 @@ The hub reads its settings from environment variables once at start-up and refus
 | `SMTP_FROM` | `FixThisPlz <no-reply@host>` | Sender of the e-mails of `SMTP_URL`, `host` being `FIXTHISPLZ_URL`'s |
 | `FIXTHISPLZ_TRUST_PROXY` | `false` | Read the client address from `X-Forwarded-For` (behind a reverse proxy) |
 | `FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS` | `false` | Accept webhook URLs on `http` and on private or loopback addresses, for development and the end-to-end tests' receiver. The hub logs a warning at start while it is on; never set it on a hub open to the internet |
+| `FIXTHISPLZ_RESET_TWO_FACTOR` | none | An account's e-mail: at start, turns that account's [two-factor](#two-factor) off and ends its sessions, for the last admin who lost both the phone and the recovery codes. Audited by "System"; an unknown address only logs a warning. A warning is logged at every start while it is set: remove it afterwards |
 
 Everything else (the hub name, the queue's values, each project's statuses and webhooks) is set in the dashboard and stored in the database.
 
@@ -69,6 +72,24 @@ A **project** is one site or app: a name, a colour from a small palette, a publi
 **Invitations**: an admin invites an e-mail with a role and, for a member, the access. With SMTP, the hub e-mails the link, and the dashboard says so ("Sent to …") and still shows the link once to copy, in case the e-mail is lost; without SMTP, it only shows the link, for the admin to pass on. A link is valid 7 days; only a hash of its token is stored. A pending invitation can be resent, which makes a new link and invalidates the old one, or cancelled. The invited person opens the link, sets their name and password, and is signed in.
 
 **Removing someone** deletes their account: their sessions, password and access go at once, and the invitations they still had open are cancelled. What refers to them stays, without them: an invitation they sent shows no author. Their e-mail can be invited again. An admin cannot delete their own account, and the last admin cannot be demoted, so the hub always keeps one. Roles and access can be changed later from the team page. In the invitation and access forms, chosen projects are picked from a searchable list (type part of a name, arrows, Enter), shown as pills that remove them, each with its rights in a section that folds away; the team page asks before deleting an account and says what the deletion does. An invitation whose author was deleted shows "—" as its author.
+
+## Signing in
+
+People sign in with their e-mail and password (at least 12 characters), or, while e-mail is on, with a link e-mailed from the sign-in page (see [E-mail](#e-mail)). Sessions last 7 days, renewed as they are used, in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie; *Profile → Sessions* lists them and ends the others. 5 failed sign-ins per address or per account in 15 minutes lock signing in for 15 minutes.
+
+### Two-factor
+
+Anyone can turn on two-factor in *Profile → Two-factor*, with an authenticator app (6-digit codes every 30 seconds): the password, then a QR code (or the key to type, in groups of four, or an `otpauth://` link on a phone), then a code to confirm, then a set of **recovery codes** to copy or download before going on. Turning it on or off, or making new recovery codes, ends the person's other sessions; turning it off and new codes need the password, and turning it off sends an e-mail while e-mail is on.
+
+Once it is on, a right password or an opened sign-in link both lead to a second step: a code from the app, or *Use a recovery code instead*. A recovery code works once, and the page says how many are left. Too many wrong codes lock the second step for a while (`429 hub_sign_in_locked`, its `Retry-After` giving the seconds left, which the page shows in minutes); a success resets the count. After a recovery code, the page says how many are left before going on.
+
+*Settings → Security* (admins) holds the values: the failed codes before the lock (5), how long it lasts (15 minutes), the time to type the code after the password (10 minutes) and the recovery codes per set (10), each applied on the next attempt (see [Adjustable values](#adjustable-values)). There, **Required for admins** (off by default, turned on only by an admin who uses two-factor) holds every admin without it on a full-screen setup page until they turn it on: until then their requests, API keys included, answer `403 hub_two_factor_required`.
+
+When someone loses their phone, an admin turns their two-factor off from the team page (*Turn off two-factor*, never on their own account); it ends their sessions and e-mails them. When the last admin loses both the phone and the recovery codes, start the hub once with `FIXTHISPLZ_RESET_TWO_FACTOR=<their e-mail>`, then remove the variable. During a [secret rotation](#changing-the-secret), codes fail until the rotation job has moved the two-factor keys to the new secret, at start; the [forget mode](#if-the-secret-is-lost) turns two-factor off for the accounts whose keys it cannot open.
+
+## Languages
+
+The dashboard and the e-mails are in English and French. The dashboard's language is the person's choice (*Profile → Account*: Automatic, English or Français; saving reloads the page), else the browser's when it asks for one of the two, else the hub's default language (*Settings → General*, set by the setup page's language). Pages before signing in follow the browser, then the default. A person's e-mails use their choice, else the default (never the browser); invitations and the Slack, Discord and Teams messages use the default. The generic JSON webhook's payload is the same whatever the language. The API's descriptions and the reference page's endpoint texts stay in English.
 
 ## Connect a site
 
@@ -120,6 +141,24 @@ CORS (the `POST` and its `OPTIONS` preflight) is granted to the project's allowe
 
 `GET <FIXTHISPLZ_URL>/api/v1/projects/<public key>/widget-settings` answers `200 {"masking":{"enabled":true,"keys":["token",…]}}` (`WidgetSettings` of `report.schema.json`) to one of the project's allowed addresses: a simple `GET` without credentials or preflight, with `Access-Control-Allow-Origin` for that address, `Vary: Origin` and `Cache-Control: public, max-age=60`. It refuses like the `POST`, with `no-store`: `403 fixthisplz_not_allowed` (no CORS), `404 fixthisplz_disabled` (CORS only for the project's own addresses), and `429 fixthisplz_rate_limited` above 60 requests a minute from one client address. It reads no cookie. When the widget cannot read it (an error, a refusal, 3 seconds without an answer), it applies its own `masking` option.
 
+## The management API
+
+Everything the dashboard does goes through the management API under `/api/v1`, which scripts and tools use too. Its OpenAPI document is served at `/api/v1/openapi.json`, and **`/api/docs`** is its reference page, open to anyone: the routes by section, who may call each one, their fields and error codes, and examples in curl, PHP, JavaScript and Python with a key read from `FIXTHISPLZ_KEY`.
+
+### API keys
+
+A script calls the API with a personal key, made in *Profile → API keys*: a name, read-only or not, an expiry (30 days, 90 days, 1 year, a date or never, within the longest lifetime of *Settings → Security*), and the password. The key (`sk_…`) is shown once, with a curl line to try it; the hub keeps only its hash.
+
+```sh
+curl -H "Authorization: Bearer $FIXTHISPLZ_KEY" https://bugs.example.com/api/v1/reports
+```
+
+- A key has **the rights of its owner**, read again on every request: when the owner loses a project, the key does too, and a deleted owner's keys are deleted. A **read-only** key answers `403 hub_key_read_only` to anything but `GET` and `HEAD`.
+- With an `Authorization: Bearer sk_…` header, cookies are ignored (any other `Authorization` header, such as a fencing proxy's HTTP Basic, leaves the session cookie to decide) and the `Origin` and CSRF checks do not apply. A wrong, expired or revoked key answers `401 hub_unauthenticated`.
+- Some routes take a session only and answer `403 hub_key_not_allowed` to a key: setup, signing in and out, the e-mailed links, the password, sessions, two-factor and the keys themselves, so a leaked key cannot make keys. The reference page marks them.
+- Limits from *Settings → Security*: keys per person (10), requests a minute per key (120, then `429 hub_rate_limited`), and invalid keys per client address in a window (20 in 15 minutes) before every key from that address is refused for the rest of it.
+- A key's list row shows its name, `sk_` and 8 characters, read-only or not, created, expires and last used (written at most once a minute). The owner revokes it in *Profile → API keys*, an admin any key in *Settings → Security*. While e-mail is on, a new key e-mails its owner; creating and revoking are audited, and every audited change made with a key names the key.
+
 ## Privacy
 
 - **Masking**: the hub applies the project's masking setting again to every report it receives, before storing it (the page URL and the context: page facts, element, console and network entries), so a request made by hand cannot skip the widget's masking. What the widget already masked with the same setting comes through unchanged.
@@ -129,7 +168,7 @@ CORS (the `POST` and its `OPTIONS` preflight) is granted to the project's allowe
 - **Notifications** carry no reporter data: team e-mails call the reporter "a visitor", and webhooks send neither the reporter's e-mail, nor the screenshot, nor the context. Webhook URLs and signing secrets are stored encrypted, and a job keeps only non-secret fields once it is finished.
 - **Deleted data does not linger**: the database is opened with `secure_delete` on (with FTS5's own `secure-delete` option on the search index), so deleted text is overwritten rather than left in free pages, and the WAL is checkpointed after a retention run or an erasure.
 - **Files**: the hub creates its files (the database, screenshots, backups, the erasure ledger) with umask `077`, readable by its own user only, in Docker or not.
-- **Breached passwords**: *Settings → Privacy → Breached passwords* (admins, off by default) refuses a new password that appeared in a known data breach, at the setup, when accepting an invitation, changing a password or resetting it. It calls an outside service, [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords)'s range API, with k-anonymity: only the first 5 hex characters of the password's SHA-1 are sent (with `Add-Padding: true`), and the answer is compared in the hub; the password and its full hash are never sent, logged or stored. If the service fails or does not answer within the timeout set there (3 s by default, 1-10 s), the password is accepted and the log says `breached-password check failed`.
+- **Breached passwords**: *Settings → Security → Breached passwords* (admins, off by default) refuses a new password that appeared in a known data breach, at the setup, when accepting an invitation, changing a password or resetting it. It calls an outside service, [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords)'s range API, with k-anonymity: only the first 5 hex characters of the password's SHA-1 are sent (with `Add-Padding: true`), and the answer is compared in the hub; the password and its full hash are never sent, logged or stored. If the service fails or does not answer within the timeout set there (3 s by default, 1-10 s), the password is accepted and the log says `breached-password check failed`.
 - **The log** never holds e-mails (not even the one typed at a failed sign-in, which names the account by its id when it exists), descriptions, contexts or addresses; a report that could not be stored is logged with its project, its error code and the error's cause, without the report's content.
 
 ### Encryption at rest
@@ -171,7 +210,7 @@ Every run also deletes expired sessions and sign-in links, temporary files older
 
 ### Audit
 
-*Settings → Audit* (admins) lists who did what, newest first, 50 at a time: sign-ins (successful, failed or locked out, only for an existing account), password and session changes, the team's invitations, roles and access, projects (created, deleted, archived, key replaced, addresses, masking), webhooks (named by their URL hint), settings changes (each value from and to; the mail server's password only as "changed"), job retries and cancels, deleted reports and CSV exports, reporter searches, exports and erasures (counts and report ids, never the address) and retention runs. Each entry keeps the name of its author and of its project as they were, so it still reads once they are deleted ("former member"); the hub's own work is "System". It is filtered by kind, person, project and dates. An entry never holds a password, token, URL, secret, typed e-mail or description, and is never changed; only its retention (*Settings → Privacy*) removes it. Entries are written in the transaction of the change they record (`recordAudit()`), so a change that fails leaves none.
+*Settings → Audit* (admins) lists who did what, newest first, 50 at a time: sign-ins (successful, failed or locked out, only for an existing account), password and session changes, two-factor (turned on or off, reset, new recovery codes), API keys (created, revoked), the team's invitations, roles and access, projects (created, deleted, archived, key replaced, addresses, masking), webhooks (named by their URL hint), settings changes (each value from and to; the mail server's password only as "changed"), job retries and cancels, deleted reports and CSV exports, reporter searches, exports and erasures (counts and report ids, never the address) and retention runs. Each entry keeps the name of its author and of its project as they were, so it still reads once they are deleted ("former member"); the hub's own work is "System", and a change made with an API key names the key (never the key itself). It is filtered by kind, person, project and dates. An entry never holds a password, token, URL, secret, typed e-mail or description, and is never changed; only its retention (*Settings → Privacy*) removes it. Entries are written in the transaction of the change they record (`recordAudit()`), so a change that fails leaves none.
 
 ## The inbox and the reports list
 
@@ -182,6 +221,10 @@ The open report sits beside the list on a wide screen, alone with a back link on
 The **Reports** screen lists every report the user can read, whatever its status, so a triaged one is found again: filters by project, statuses (several), priority and the days received, newest, oldest or highest priority first, all kept in the address, with the same rows, keys and open report beside the list. The board, bulk actions, assignees, notes and search work as spec §9 says.
 
 Behind them, `GET /api/v1/reports` lists the reports a user can read, filtered by project, statuses, priorities, the inbox and dates, newest, oldest or highest priority first, 50 a page with a cursor; `GET`, `PATCH /api/v1/reports/{id}`, `POST /api/v1/reports/{id}/seen`, its activity and its screenshot do the rest. A report is answered `404` to whoever cannot read its project's reports, and `403` to a reader who tries to change it. Each project has its own statuses and priorities, the WordPress plugin's to start with, which an admin changes in the project's *Statuses and priorities* topic.
+
+### Tips
+
+Short good-practice notes sit where they apply: in the inbox with new reports (triage first), on a report without an owner (one owner per bug), by the priority field, when *Duplicate* is chosen, by an empty note composer, in a project's allowed addresses, statuses and notifications, in *Settings → Privacy* and in *Profile → API keys*. Each has *Hide this tip*. *Settings → Preferences* has *Show the tips* and *Show the hidden tips again*, for each person; an admin hides them for everyone with *Show tips to everyone* in *Settings → General*.
 
 ## Notifications
 
@@ -216,7 +259,7 @@ With a mail server (`SMTP_URL`, or the one set in *Settings → E-mail*), the hu
 | Assigned | The new assignee, unless they assigned themselves; a bulk assignment sends one e-mail listing the reports |
 | Mentioned | Each person a note mentions, except its author, while they still read the project's reports; an edited note e-mails only the people it newly mentions |
 | Status changed | The assignee of a report whose status changed, unless they changed it, if they turned it on (off by default); a bulk change sends one e-mail listing their reports |
-| Invitation, password changed | The person concerned |
+| Invitation, password changed, API key created, two-factor turned off | The person concerned |
 | Password reset, sign-in link | The person who asked, from *Forgot your password?* and *E-mail me a sign-in link* on the sign-in page |
 
 Who receives a team e-mail is checked again when it is sent: someone who lost the right, was unassigned or whose mention was deleted gets nothing. Team e-mails have a plain and an HTML part, the hub name in their subject (`[Acme bugs] New report #12 · Shop`), the description cut at the e-mail excerpt length, a link to the report, and `List-Unsubscribe` to *Profile → Notifications*, where each person chooses, in the hub and by e-mail, new reports, assignments, mentions and status changes of their reports, and new reports per project. The reporter is always "a visitor": their e-mail address never appears. The SMTP password never reaches the log or the dashboard.
@@ -271,7 +314,7 @@ Each webhook has its **delivery log**: every delivery, newest first, with its ev
 
 ### Adjustable values
 
-*Settings* (admins) holds every value the queue works with, by section: *E-mail* (e-mails per minute, description in e-mails, e-mailed links' lifetime), *Webhooks* (webhooks per project, description, timeout, delivery log) and *Jobs* (attempts, retry delays, jobs at the same time, finished jobs kept, the maintenance hour); *Privacy* holds the retention values and *Backups* the daily backup's. Each value is a row with its bounds and default ("1-20 · default 6"); a change applies at once, without a restart, and the API refuses one outside its bounds (`400 hub_invalid_request`).
+*Settings* (admins) holds every value the queue works with, by section: *E-mail* (e-mails per minute, description in e-mails, e-mailed links' lifetime), *Webhooks* (webhooks per project, description, timeout, delivery log) and *Jobs* (attempts, retry delays, jobs at the same time, finished jobs kept, the maintenance hour); *Privacy* holds the retention values, *Security* the two-factor and API key values, *Backups* the daily backup's, and *General* the hub name, the bell's values, the default language and the tips. Each value is a row with its bounds and default ("1-20 · default 6"); a change applies at once, without a restart, and the API refuses one outside its bounds (`400 hub_invalid_request`).
 
 | Value | Default | Bounds |
 |---|---|---|
@@ -297,6 +340,22 @@ Each webhook has its **delivery log**: every delivery, newest first, with its ev
 | Daily backups kept | 7 | 1–90, or all |
 | Before-migration copies kept | 3 | 1–20, or all |
 | Low disk space warning below | 1024 MB | 100–102400 MB |
+| Bell refresh interval | 30 s | 10–600 s |
+| Notifications kept | 90 days | 1–365 days, or forever |
+| Default language | The setup page's language, else English | English or French |
+| Show tips to everyone | On | On or off |
+| Breached-password check | Off | On or off |
+| Breached-password check waits for the service | 3 s | 1–10 s; then the password is accepted |
+| Two-factor required for admins | Off | On or off; on only by an admin who uses it |
+| Failed codes before the second step locks | 5 | 3–20, per account |
+| Second step locked for | 15 min | 1–1440 min |
+| Time to type the code after the password | 10 min | 2–30 min |
+| Recovery codes per set | 10 | 5–20; applies to the next set made |
+| API keys per person | 10 | 1–100; lowering it keeps the existing ones |
+| Longest API key lifetime | 365 days | 1–3650 days, or no limit; applies to new keys |
+| Requests per minute per API key | 120 | 10–6000 |
+| Invalid API keys per client address | 20 | 5–1000, within the window below |
+| Window of the invalid API keys | 15 min | 1–1440 min |
 
 *Settings → Jobs* (admins) shows the queue as it is: a counter per state (pending, running, retry scheduled, dead) that filters the list, a filter by kind (e-mail, webhook, event, maintenance), each job with a summary that never holds an address, a URL, a token or a description ("E-mail · Assigned → Ada"), its attempts, last error and next attempt; *Retry now* on a dead job (a fresh count of attempts) or a retry scheduled (at once), *Cancel* on a pending one or a retry scheduled (dead, "Cancelled", still retryable; never the daily maintenance); the daily maintenance apart, with its next run. Dead jobs keep their encrypted payload until they are deleted, so they can be sent again.
 
@@ -344,7 +403,7 @@ The dashboard's fonts, Bricolage Grotesque and Inter (SIL Open Font License), co
 
 After a change to the Drizzle schema in `src/server/db/schema/`, `pnpm db:generate` writes the migration into `migrations/`. The hub applies pending migrations at start-up, after copying the database file to `backups/before-migration-<time>.db`.
 
-The OpenAPI document of every route is served at `/api/v1/openapi.json`; the health checks are described in [Health](#health).
+The OpenAPI document of every route is served at `/api/v1/openapi.json` and read on `/api/docs` (see [The management API](#the-management-api)); the health checks are described in [Health](#health).
 
 ## Tests
 
@@ -356,7 +415,7 @@ pnpm build && pnpm e2e   # Playwright, in Chromium and Firefox, against the buil
 
 At the repository root, `pnpm test`, `pnpm typecheck`, `pnpm lint` and `pnpm check:catalogue` cover every package. Route tests call `createApp()` with `app.request()` on a temporary SQLite file, without a network; the helpers are in `test/helpers.ts` and listed in the [catalogue](CATALOGUE.md#test-helpers). Jobs run on a fake clock (`runJobs()`), e-mails go to a memory mailer, and webhooks to a receiver on `127.0.0.1`; no test asks real DNS or a real mail server.
 
-The end-to-end tests in `e2e/` start `dist/server/main.js` on port 4391 with a temporary data folder and `FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS=true` (`e2e/global-setup.ts`), set up the admin once with the setup code it logs, then, in each browser, add a project, its address and a signed webhook in the dashboard, send a report to the public endpoint, check the signed delivery on a local receiver and see it delivered in the webhook's log. In Chromium, `e2e/responsive.spec.ts` visits every screen (dialogs, menus and the bell panel included) at 390, 768 and 1280 px and fails when the page, or a box in it, scrolls or cuts its content sideways (the board, wide tables and code excepted). Install the browsers once with `pnpm exec playwright install chromium firefox`. At the repository root, `pnpm e2e` builds every package, then runs the example's and the hub's end-to-end tests.
+The end-to-end tests in `e2e/` start `dist/server/main.js` on port 4391 with a temporary data folder and `FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS=true` (`e2e/global-setup.ts`), and serve the production build of [`examples/basic`](../../examples/basic) on port 4392 as the site reports come from. A setup project creates the admin once with the setup code it logs and seeds what every screen shows. The journeys run in Chromium and Firefox (`--project=chromium --project=firefox`): a report sent with the widget from the example page, triaged, moved on the board by keyboard and delivered to a signed webhook on a local receiver (`journey.spec.ts`); a member who sees only their chosen project (`member.spec.ts`); API keys and two-factor sign-in (`keys-2fa.spec.ts`); the dashboard in French (`language.spec.ts`). The layout checks run in Chromium (`--project=layout`): every screen at 390, 768 and 1280 px in English and French without sideways scrolling (`responsive.spec.ts`), axe on every screen in both themes and down to 320 px (`a11y.spec.ts`), and the keyboard paths (`keyboard.spec.ts`); see [`docs/accessibility.md`](../../docs/accessibility.md). Install the browsers once with `pnpm exec playwright install chromium firefox`. At the repository root, `pnpm e2e` builds every package, then runs the example's and the hub's end-to-end tests.
 
 ## Layout
 

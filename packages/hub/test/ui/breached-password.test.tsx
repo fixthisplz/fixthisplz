@@ -33,9 +33,11 @@ afterEach(() => {
 function renderAt(path: string) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	client.setQueryData(queryKeys.me, {
-		user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin" },
+		user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin", language: "en", languageChoice: null },
 		csrfToken: "t",
 		hub: { name: "FixThisPlz", notificationRefreshSeconds: 30 },
+		twoFactor: { enabled: false, required: false },
+		tips: { enabled: false },
 	});
 	const router = createMemoryRouter(
 		[
@@ -103,5 +105,17 @@ describe.each(Object.entries(screens))("the %s screen", (_name, { path, fill, su
 		fireEvent.click(screen.getByRole("button", { name: submit }));
 
 		expect(await screen.findByText(messages.errors.hub_password_breached)).toBeDefined();
+	});
+});
+
+describe("the setup screen", () => {
+	it("sends the language it is shown in, which becomes the hub's default", async () => {
+		renderAt("/setup");
+		await screens.setup.fill();
+
+		fireEvent.click(screen.getByRole("button", { name: screens.setup.submit }));
+
+		await screen.findByText(messages.errors.hub_password_breached);
+		expect(api.post).toHaveBeenCalledWith("/setup", expect.objectContaining({ language: messages.locale }));
 	});
 });

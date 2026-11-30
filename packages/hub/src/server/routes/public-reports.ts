@@ -5,6 +5,7 @@ import type { Context, TypedResponse } from "hono";
 import type { RouteDeps } from "../app.js";
 import { clientAddress } from "../http/client-address.js";
 import type { HubEnv } from "../http/env.js";
+import { PUBLIC } from "../http/openapi.js";
 import { type Refusal, submissionLocale, submissionMessage } from "../ingest/messages.js";
 import { addressBucket } from "../ingest/rate-limit.js";
 import { MAX_SUBMISSION_BYTES, projectForOrigin, receiveReport } from "../ingest/receive.js";
@@ -39,6 +40,22 @@ const disabled = refusal(
 const multipartBody = {
 	type: "object" as const,
 	required: ["description", "context"],
+	example: {
+		description: "The pay button does nothing.",
+		context: JSON.stringify({
+			schema_version: 1,
+			widget_version: "0.1.0",
+			url: "https://www.example.com/cart",
+			title: "Cart",
+			locale: "en-GB",
+			timezone: "Europe/London",
+			user_agent: "Mozilla/5.0",
+			viewport: "1280x720",
+			element: null,
+			console: [],
+			network: [],
+		}),
+	},
 	properties: {
 		description: {
 			type: "string" as const,
@@ -63,6 +80,7 @@ const multipartBody = {
 
 const submitRoute = createRoute({
 	method: "post",
+	...PUBLIC,
 	path,
 	tags,
 	summary: "Send a report (submission protocol v1)",
@@ -88,6 +106,7 @@ const submitRoute = createRoute({
 
 const preflightRoute = createRoute({
 	method: "options",
+	...PUBLIC,
 	path,
 	tags,
 	summary: "CORS preflight of the public endpoint",
@@ -101,6 +120,7 @@ const preflightRoute = createRoute({
 
 const settingsRoute = createRoute({
 	method: "get",
+	...PUBLIC,
 	path: "/api/v1/projects/{publicKey}/widget-settings",
 	tags,
 	summary: "Read the project's widget settings (the masking setting)",

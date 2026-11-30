@@ -27,7 +27,7 @@ import { Shell } from "../../src/ui/Shell.js";
 
 vi.mock("../../src/ui/api.js", async (original) => ({
 	...(await original()),
-	api: { get: vi.fn(), patch: vi.fn(), post: vi.fn() },
+	api: { get: vi.fn(), patch: vi.fn(), post: vi.fn(), delete: vi.fn() },
 }));
 
 const text = messages.preferences;
@@ -54,14 +54,16 @@ const AUDIT: AuditEntry[] = [
 	},
 ];
 const person = (role: "admin" | "member"): Me => ({
-	user: { id: "u1", name: "Ada", email: "ada@example.com", role },
+	user: { id: "u1", name: "Ada", email: "ada@example.com", role, language: "en", languageChoice: null },
 	csrfToken: "t",
 	hub: { name: "Acme bugs", notificationRefreshSeconds: 30 },
+	twoFactor: { enabled: false, required: false },
+	tips: { enabled: false },
 });
 
 beforeEach(() => {
 	vi.mocked(api.get).mockImplementation(async (path: string) => {
-		if (path === "/me/preferences") return { closeReportOnClickOutside: false };
+		if (path === "/me/preferences") return { closeReportOnClickOutside: false, showTips: true };
 		if (path === "/settings/general") return { ...DEFAULT_GENERAL_SETTINGS, hubName: "Acme bugs" };
 		if (path === "/settings/privacy") return DEFAULT_PRIVACY_SETTINGS;
 		if (path === "/settings/backups") return DEFAULT_BACKUP_SETTINGS;
@@ -123,7 +125,7 @@ describe("Settings", () => {
 		expect(sections()).toEqual([text.title]);
 	});
 
-	it("gives an admin Team, General, E-mail, Webhooks, Jobs, Privacy, Audit, Backups then Preferences", async () => {
+	it("gives an admin Team, General, E-mail, Webhooks, Jobs, Privacy, Security, Audit, Backups then Preferences", async () => {
 		renderSettings("admin", "/settings/preferences");
 		await option();
 		expect(sections()).toEqual([
@@ -133,6 +135,7 @@ describe("Settings", () => {
 			messages.settings.webhooks.title,
 			messages.settings.jobs.title,
 			messages.privacySettings.title,
+			messages.securitySettings.title,
 			messages.audit.title,
 			messages.backupSettings.title,
 			text.title,
@@ -188,6 +191,22 @@ describe("GeneralSettingsPage", () => {
 		expect(screen.getByRole("link", { name: "Shop team" })).not.toBeNull();
 	});
 
+	it("saves the default language, each named in itself", async () => {
+		vi.mocked(api.patch).mockResolvedValue({ ...DEFAULT_GENERAL_SETTINGS, defaultLanguage: "fr" });
+		renderSettings("admin", "/settings/general");
+		const language = await screen.findByRole("combobox", { name: general.defaultLanguage });
+		expect(language.textContent).toBe("English");
+
+		fireEvent.click(language);
+		const french = screen.getByRole("option", { name: "Français" });
+		expect(french.getAttribute("lang")).toBe("fr");
+		fireEvent.click(french);
+		fireEvent.click(screen.getByRole("button", { name: messages.deliverySettings.save }));
+
+		await screen.findByText(messages.deliverySettings.saved);
+		expect(api.patch).toHaveBeenCalledWith("/settings/general", { defaultLanguage: "fr" });
+	});
+
 	it("saves the bell's refresh interval and keeps its notifications forever, the bell following", async () => {
 		const answer = { ...DEFAULT_GENERAL_SETTINGS, notificationRefreshSeconds: 60, notificationRetentionDays: null };
 		vi.mocked(api.patch).mockResolvedValue(answer);
@@ -212,6 +231,19 @@ describe("GeneralSettingsPage", () => {
 			notificationRetentionDays: null,
 		});
 		expect(client.getQueryData<Me>(queryKeys.me)?.hub.notificationRefreshSeconds).toBe(60);
+	});
+
+	it("hides the tips for everyone", async () => {
+		vi.mocked(api.patch).mockResolvedValue({ ...DEFAULT_GENERAL_SETTINGS, tipsEnabled: false });
+		renderSettings("admin", "/settings/general");
+		const tips = (await screen.findByRole("checkbox", { name: general.tipsEnabled })) as HTMLInputElement;
+		await waitFor(() => expect(tips.checked).toBe(true));
+
+		fireEvent.click(tips);
+		fireEvent.click(screen.getByRole("button", { name: messages.deliverySettings.save }));
+
+		await screen.findByText(messages.deliverySettings.saved);
+		expect(api.patch).toHaveBeenCalledWith("/settings/general", { tipsEnabled: false });
 	});
 
 	it("says why when the hub refuses", async () => {
@@ -257,6 +289,21 @@ describe("PreferencesPage", () => {
 		await waitFor(() => expect(box.checked).toBe(true));
 		expect(api.patch).toHaveBeenCalledWith("/me/preferences", { closeReportOnClickOutside: true });
 		expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
+	});
+
+	it("turns the tips off, and shows the hidden ones again", async () => {
+		vi.mocked(api.patch).mockResolvedValue({ closeReportOnClickOutside: false, showTips: false });
+		vi.mocked(api.delete).mockResolvedValue(undefined);
+		renderSettings("member", "/settings/preferences");
+		const tips = (await screen.findByRole("checkbox", { name: text.showTips })) as HTMLInputElement;
+		expect(tips.checked).toBe(true);
+
+		fireEvent.click(tips);
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/me/preferences", { showTips: false }));
+		fireEvent.click(screen.getByRole("button", { name: text.showHiddenTips }));
+
+		expect(await screen.findByText(text.hiddenTipsShown)).not.toBeNull();
+		expect(api.delete).toHaveBeenCalledWith("/me/tips");
 	});
 
 	it("puts the option back and says why when the hub refuses", async () => {

@@ -13,7 +13,7 @@ import {
 import { can } from "../access.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { openProjectFor, type ProjectAllowed, refuseProject } from "../http/project-access.js";
 import { requireSignedIn } from "../http/session.js";
@@ -34,7 +34,7 @@ import {
 	updateWebhook,
 	type WebhookRow,
 } from "../notify/webhooks.js";
-import { hubName, readDeliverySettings } from "../settings.js";
+import { emailHub, readDeliverySettings } from "../settings.js";
 
 const tags = ["Webhooks"];
 const projectParams = z.object({ id: z.coerce.number().int().positive() });
@@ -245,8 +245,8 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const badUrl = (c: Context, reason: UrlRefusal) => fail(c, hubErrors.webhookUrlInvalid, REASONS[reason]);
 
 	// The webhook and whether the caller writes the project's notifications, or why the caller may not see it.
-	function openWebhook(signedIn: SignedIn, id: number, wid: number, allowed: ProjectAllowed) {
-		const opened = openProjectFor(db, signedIn, id, allowed);
+	function openWebhook(caller: Caller, id: number, wid: number, allowed: ProjectAllowed) {
+		const opened = openProjectFor(db, caller, id, allowed);
 		if (opened.refusal) return opened;
 		const row = findWebhook(db, id, wid);
 		if (!row) return { refusal: "unknown" as const };
@@ -255,7 +255,7 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const describe = (row: WebhookRow, writes: boolean) => describeWebhook(db, crypto, row, writes);
 	// Records an action on a webhook, named by its URL hint, never its URL.
 	const audit = (
-		signedIn: SignedIn,
+		caller: Caller,
 		row: WebhookRow,
 		action:
 			| "webhook.created"
@@ -266,7 +266,7 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		data: Record<string, string[]> = {},
 	) =>
 		recordAudit(db, {
-			actor: signedIn.user.id,
+			actor: caller.user.id,
 			action,
 			projectId: row.projectId,
 			target: { kind: "webhook", id: row.id },
@@ -275,21 +275,21 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(listRoute, (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProjectFor(db, c.var.signedIn, id, notificationsRead);
+		const opened = openProjectFor(db, c.var.caller, id, notificationsRead);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		return c.json({ webhooks: listWebhooks(db, id) }, 200);
 	});
 
 	app.openapi(createWebhookRoute, async (c) => {
 		const { id } = c.req.valid("param");
-		const opened = openProjectFor(db, c.var.signedIn, id, notificationsWrite);
+		const opened = openProjectFor(db, c.var.caller, id, notificationsWrite);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const input = c.req.valid("json");
 		const checked = await checkWebhookUrl(input.url, { resolve, allowLocal });
 		if ("reason" in checked) return badUrl(c, checked.reason);
 		const created = db.transaction(() => {
 			const answer = createWebhook(db, crypto, id, { ...input, url: checked.url });
-			if (answer !== "limit") audit(c.var.signedIn, answer.row, "webhook.created");
+			if (answer !== "limit") audit(c.var.caller, answer.row, "webhook.created");
 			return answer;
 		});
 		if (created === "limit") {
@@ -301,7 +301,7 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(getRoute, (c) => {
 		const { id, wid } = c.req.valid("param");
-		const opened = openWebhook(c.var.signedIn, id, wid, notificationsRead);
+		const opened = openWebhook(c.var.caller, id, wid, notificationsRead);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		return c.json(describe(opened.row, opened.writes), 200);
@@ -309,7 +309,7 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(patchRoute, async (c) => {
 		const { id, wid } = c.req.valid("param");
-		const opened = openWebhook(c.var.signedIn, id, wid, notificationsWrite);
+		const opened = openWebhook(c.var.caller, id, wid, notificationsWrite);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		let patch = c.req.valid("json");
@@ -322,7 +322,7 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		}
 		const changed = db.transaction(() => {
 			const row = updateWebhook(db, crypto, opened.row, patch);
-			audit(c.var.signedIn, row, "webhook.changed", { fields: Object.keys(patch) });
+			audit(c.var.caller, row, "webhook.changed", { fields: Object.keys(patch) });
 			return row;
 		});
 		return c.json(describe(changed, true), 200);
@@ -330,11 +330,11 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(deleteRoute, (c) => {
 		const { id, wid } = c.req.valid("param");
-		const opened = openWebhook(c.var.signedIn, id, wid, notificationsWrite);
+		const opened = openWebhook(c.var.caller, id, wid, notificationsWrite);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		db.transaction(() => {
-			audit(c.var.signedIn, opened.row, "webhook.deleted");
+			audit(c.var.caller, opened.row, "webhook.deleted");
 			deleteWebhook(db, opened.row);
 		});
 		return c.body(null, 204);
@@ -342,12 +342,12 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(testRoute, async (c) => {
 		const { id, wid } = c.req.valid("param");
-		const opened = openWebhook(c.var.signedIn, id, wid, notificationsWrite);
+		const opened = openWebhook(c.var.caller, id, wid, notificationsWrite);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const now = new Date();
 		const project = { id, name: opened.project.name };
-		const data = testData(eventId(), { name: hubName(db), url: config.url }, project);
+		const data = testData(eventId(), emailHub(db, config.url), project);
 		// Logged without a job: the answer is awaited here, so its one attempt is the last.
 		const delivery = insertDelivery(db, opened.row.id, data, now);
 		const outcome = await attemptDelivery({ db, config, crypto, resolve }, opened.row, delivery, {
@@ -361,20 +361,20 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(revealRoute, (c) => {
 		const { id, wid } = c.req.valid("param");
-		const opened = openWebhook(c.var.signedIn, id, wid, notificationsWrite);
+		const opened = openWebhook(c.var.caller, id, wid, notificationsWrite);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
-		audit(c.var.signedIn, opened.row, "webhook.secret_revealed");
+		audit(c.var.caller, opened.row, "webhook.secret_revealed");
 		return c.json({ secret: revealWebhookSecret(crypto, opened.row) }, 200);
 	});
 
 	app.openapi(rotateRoute, (c) => {
 		const { id, wid } = c.req.valid("param");
-		const opened = openWebhook(c.var.signedIn, id, wid, notificationsWrite);
+		const opened = openWebhook(c.var.caller, id, wid, notificationsWrite);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const secret = db.transaction(() => {
-			audit(c.var.signedIn, opened.row, "webhook.secret_rotated");
+			audit(c.var.caller, opened.row, "webhook.secret_rotated");
 			return rotateWebhookSecret(db, crypto, opened.row);
 		});
 		return c.json({ secret }, 200);
@@ -382,7 +382,7 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(deliveriesRoute, (c) => {
 		const { id, wid } = c.req.valid("param");
-		const opened = openWebhook(c.var.signedIn, id, wid, notificationsRead);
+		const opened = openWebhook(c.var.caller, id, wid, notificationsRead);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const { cursor } = c.req.valid("query");
@@ -391,7 +391,7 @@ export function webhookRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 
 	app.openapi(redeliverRoute, (c) => {
 		const { id, wid, did } = c.req.valid("param");
-		const opened = openWebhook(c.var.signedIn, id, wid, notificationsWrite);
+		const opened = openWebhook(c.var.caller, id, wid, notificationsWrite);
 		if (opened.refusal === "unknown") return noSuchWebhook(c);
 		if (opened.refusal) return refuse(c, opened.refusal);
 		const original = findDelivery(db, wid, did);

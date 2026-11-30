@@ -18,12 +18,14 @@ export const DELIVERY_SECTIONS = {
 	jobs: ["maxAttempts", "retryDelaysSeconds", "concurrency", "jobsRetentionDays", "maintenanceHourUtc"],
 } as const satisfies Record<string, readonly (keyof DeliverySettings)[]>;
 
-// The settings whose `null` is not "keep forever": the counts keep them all, screenshots stay as long as their report.
+// The settings whose `null` is not "keep forever": the counts keep them all, screenshots stay as long as their report,
+// a key's lifetime has no limit.
 const FOREVER_KINDS: Partial<Record<string, ForeverKind>> = {
 	deliveriesKept: "all",
 	dailyKept: "all",
 	beforeMigrationKept: "all",
 	screenshotsKeptDays: "report",
+	apiKeyMaxLifetimeDays: "noLimit",
 };
 
 /** What `null` means for the setting `field` (`NumberSetting`'s `forever`, the audit's words for it). */

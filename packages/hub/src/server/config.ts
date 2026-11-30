@@ -20,6 +20,8 @@ export interface Config {
 	trustProxy: boolean;
 	/** Accept webhook URLs on `http` and on private or loopback addresses (development, end-to-end receivers). */
 	allowLocalWebhooks: boolean;
+	/** `FIXTHISPLZ_RESET_TWO_FACTOR`: the e-mail of an account whose two-factor is turned off at start (spec §4). */
+	resetTwoFactor: string | undefined;
 }
 
 /** Thrown by `loadConfig()` with one line per invalid variable; never contains a variable's value. */
@@ -67,6 +69,7 @@ const environment = z.object({
 	SMTP_FROM: optional(z.string().optional()),
 	FIXTHISPLZ_TRUST_PROXY: optional(z.stringbool({ error: "must be true or false" }).default(false)),
 	FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS: optional(z.stringbool({ error: "must be true or false" }).default(false)),
+	FIXTHISPLZ_RESET_TWO_FACTOR: optional(z.email({ error: "must be an e-mail" }).toLowerCase().optional()),
 });
 
 const SECRET_HINT = "generate one with: openssl rand -base64 32";
@@ -120,5 +123,6 @@ export function loadConfig(given: Record<string, string | undefined>): Config {
 		allowLocalWebhooks: vars.FIXTHISPLZ_ALLOW_LOCAL_WEBHOOKS,
 		previousSecret: vars.FIXTHISPLZ_SECRET_PREVIOUS,
 		forgetSealedData: vars.FIXTHISPLZ_FORGET_SEALED_DATA,
+		resetTwoFactor: vars.FIXTHISPLZ_RESET_TWO_FACTOR,
 	};
 }

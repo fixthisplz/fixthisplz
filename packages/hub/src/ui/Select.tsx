@@ -7,6 +7,8 @@ export interface SelectOption {
 	label: string;
 	/** Drawn before the label (a colour dot), hidden from assistive technology. */
 	icon?: ReactNode;
+	/** The language of the label when it is not the page's (a language's own name), so it is read in that language. */
+	lang?: string;
 }
 
 // Letters typed within this delay make one word for the type-ahead.
@@ -112,7 +114,9 @@ export function Select({
 				onKeyDown={onKeyDown}
 			>
 				{selected?.icon}
-				<span className="select-value">{selected?.label}</span>
+				<span className="select-value" lang={selected?.lang}>
+					{selected?.label}
+				</span>
 				<svg className="chevron" viewBox="0 0 12 12" aria-hidden="true">
 					<path d="M2.5 4.5 6 8l3.5-3.5" />
 				</svg>
@@ -127,6 +131,7 @@ export function Select({
 							tabIndex={-1}
 							id={optionId(index)}
 							role="option"
+							lang={option.lang}
 							aria-selected={index === active}
 							className={index === chosen ? "is-chosen" : undefined}
 							onMouseDown={(event) => event.preventDefault()}

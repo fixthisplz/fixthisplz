@@ -9,7 +9,7 @@ import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
 import type { HubDatabase } from "../db/database.js";
 import { actorOf } from "../http/actor.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
 import {
@@ -93,7 +93,7 @@ const changesSchema = z
 		assigneeId: assigneeId.optional(),
 	})
 	.refine((changes) => Object.keys(changes).length > 0, { message: "Change at least one field" })
-	.openapi({ example: { status: "confirmed", priority: "high", assigneeId: "Xq3nL0b2c9AaKk1mPzR8sT4u" } });
+	.openapi({ example: { status: "confirmed", priority: "high" } });
 const positionSchema = z
 	.strictObject({
 		after: z
@@ -377,8 +377,8 @@ function refusalOn(actor: Actor, row: ReportRow, level: "read" | "write"): Refus
 }
 
 /** The report and the caller, or why the caller may not act on it: `refusalOn()` at this level. */
-export function openReportFor(db: HubDatabase, signedIn: SignedIn, id: number, level: "read" | "write"): Opened {
-	const actor = actorOf(db, signedIn);
+export function openReportFor(db: HubDatabase, caller: Caller, id: number, level: "read" | "write"): Opened {
+	const actor = actorOf(db, caller);
 	const row = findReport(db, id);
 	if (!row) return { refusal: "hidden" };
 	const refusal = refusalOn(actor, row, level);
@@ -412,7 +412,7 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const { db, config, reporterEmail, queue } = deps;
 
 	app.openapi(listRoute, (c) => {
-		const actor = actorOf(db, c.var.signedIn);
+		const actor = actorOf(db, c.var.caller);
 		const query = c.req.valid("query");
 		const after = query.cursor === undefined ? undefined : decodeReportCursor(query.sort, query.cursor);
 		if (query.cursor !== undefined && !after) {
@@ -427,7 +427,7 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	});
 
 	app.openapi(csvRoute, (c) => {
-		const actor = actorOf(db, c.var.signedIn);
+		const actor = actorOf(db, c.var.caller);
 		const query = c.req.valid("query");
 		const { csv, count } = exportReports(db, actor, filtersOf(query));
 		// The filters as asked, but the search: its words may be a reporter's address.
@@ -448,22 +448,22 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	});
 
 	// Before `/reports/{id}`, whose id would refuse the path.
-	app.openapi(unreadRoute, (c) => c.json({ count: countUnread(db, actorOf(db, c.var.signedIn)) }, 200));
+	app.openapi(unreadRoute, (c) => c.json({ count: countUnread(db, actorOf(db, c.var.caller)) }, 200));
 
 	app.openapi(getRoute, (c) => {
-		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
+		const opened = openReportFor(db, c.var.caller, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
 		return c.json(describeReport(opened.row, reporterEmail, config.dataDir), 200);
 	});
 
 	app.openapi(seenRoute, (c) => {
-		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
+		const opened = openReportFor(db, c.var.caller, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
 		return c.json(describeReport(markReportSeen(db, opened.row, opened.actor.id), reporterEmail, config.dataDir), 200);
 	});
 
 	app.openapi(patchRoute, (c) => {
-		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
+		const opened = openReportFor(db, c.var.caller, c.req.valid("param").id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
 		const result = changeReport(db, opened.row, opened.actor.id, c.req.valid("json"), NOTIFY);
 		if ("unknown" in result) return fail(c, hubErrors.invalidRequest, refusedChange[result.unknown]);
@@ -472,14 +472,14 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	});
 
 	app.openapi(deleteRoute, (c) => {
-		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
+		const opened = openReportFor(db, c.var.caller, c.req.valid("param").id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
 		deleteReports(db, config.dataDir, [opened.row], opened.actor.id);
 		return c.body(null, 204);
 	});
 
 	app.openapi(positionRoute, (c) => {
-		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "write");
+		const opened = openReportFor(db, c.var.caller, c.req.valid("param").id, "write");
 		if (opened.refusal) return refuseReport(c, opened.refusal);
 		const result = placeReport(db, opened.row, opened.actor.id, c.req.valid("json"), NOTIFY);
 		if (result === "after") {
@@ -491,7 +491,7 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	});
 
 	app.openapi(bulkRoute, (c) => {
-		const actor = actorOf(db, c.var.signedIn);
+		const actor = actorOf(db, c.var.caller);
 		const body = c.req.valid("json");
 		const rows = findReports(db, body.ids);
 		const refusals = rows.map((row) => refusalOn(actor, row, "write"));
@@ -515,7 +515,7 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	});
 
 	app.openapi(screenshotRoute, async (c) => {
-		const opened = openReportFor(db, c.var.signedIn, c.req.valid("param").id, "read");
+		const opened = openReportFor(db, c.var.caller, c.req.valid("param").id, "read");
 		if (opened.refusal) return hiddenReport(c);
 		if (!opened.row.hasScreenshot) return fail(c, hubErrors.notFound, "This report has no screenshot.");
 		const bytes = await readScreenshot(config.dataDir, deps.screenshotSealer, opened.row.id);
@@ -527,7 +527,7 @@ export function reportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 		});
 	});
 
-	app.openapi(statusesRoute, (c) => c.json({ statuses: listStatuses(db, actorOf(db, c.var.signedIn)) }, 200));
+	app.openapi(statusesRoute, (c) => c.json({ statuses: listStatuses(db, actorOf(db, c.var.caller)) }, 200));
 
-	app.openapi(prioritiesRoute, (c) => c.json({ priorities: listPriorities(db, actorOf(db, c.var.signedIn)) }, 200));
+	app.openapi(prioritiesRoute, (c) => c.json({ priorities: listPriorities(db, actorOf(db, c.var.caller)) }, 200));
 }

@@ -23,11 +23,11 @@
 :root {
 	color-scheme: light;
 	--purple: #6825d5;
-	--red: #f74445;
-	--orange: #ff7b22;
-	--green: #0bc75b;
+	--red: #d8090a;
+	--orange: #b64900;
+	--green: #077c39;
 	--ink: #21153e;
-	--muted: #746d8b;
+	--muted: #6e6784;
 	--lav: #f2eeff;
 	--paper: #fbfafe;
 	--surface: #ffffff;
@@ -213,7 +213,6 @@ a {
 .rail h2 {
 	font: 500 12px / 1 var(--text);
 	color: var(--rail-ink);
-	opacity: 0.7;
 	padding: 0 8px 8px;
 }
 
@@ -380,7 +379,7 @@ label {
 }
 
 input:not([type="hidden"]) {
-	border: 1px solid var(--line);
+	border: 1px solid var(--muted);
 	background: var(--surface);
 	border-radius: var(--r-m);
 	padding: 10px 12px;
@@ -931,6 +930,12 @@ input[aria-invalid="true"] {
 	gap: 10px;
 }
 
+/* A long e-mail wraps rather than widening the table, down to 320 px (WCAG 1.4.10). */
+.person > span:last-child {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
 .team .hint {
 	display: block;
 	margin: 2px 0 0;
@@ -1224,6 +1229,11 @@ input[aria-invalid="true"] {
 		color: var(--muted);
 		font-size: 12px;
 	}
+
+	/* French puts a narrow no-break space before the colon. */
+	:lang(fr) .team td[data-label]::before {
+		content: attr(data-label) "\202F: ";
+	}
 }
 
 .setting-stack .warning {
@@ -1460,7 +1470,7 @@ input[aria-invalid="true"] {
 	width: 100%;
 	min-width: 0;
 	padding: 10px 12px;
-	border: 1px solid var(--line);
+	border: 1px solid var(--muted);
 	border-radius: var(--r-m);
 	background: var(--surface);
 	font-size: 14px;
@@ -1528,7 +1538,7 @@ input[aria-invalid="true"] {
 	align-items: center;
 	gap: 2px;
 	padding: 2px 2px 2px 8px;
-	border: 1px solid var(--line);
+	border: 1px solid var(--muted);
 	border-radius: var(--r-m);
 	background: var(--surface);
 }
@@ -1555,6 +1565,17 @@ input[aria-invalid="true"] {
 	padding: 0 1px;
 	border-radius: 2px;
 	outline: none;
+}
+
+/* As wide as its digits whatever the placeholder ("jj" in French is narrower than "dd"): a target (WCAG 2.5.8). */
+.date-segment:is([data-type="day"], [data-type="month"]) {
+	min-width: calc(2ch + 2px);
+	text-align: center;
+}
+
+.date-segment[data-type="year"] {
+	min-width: calc(4ch + 2px);
+	text-align: center;
 }
 
 .date-segment[data-type="literal"],
@@ -1855,7 +1876,7 @@ input[aria-invalid="true"] {
 	padding: 1px 7px;
 	border-radius: 99px;
 	background: var(--red);
-	color: var(--rail);
+	color: var(--on-purple);
 	font: 600 12px / 18px var(--text);
 	text-align: center;
 }
@@ -1920,7 +1941,7 @@ input[aria-invalid="true"] {
 	gap: 8px;
 	min-width: 240px;
 	padding: 0 10px;
-	border: 1px solid var(--line);
+	border: 1px solid var(--muted);
 	border-radius: var(--r-m);
 	background: var(--surface);
 	color: var(--muted);
@@ -2338,8 +2359,22 @@ a.btn {
 
 .row-check {
 	flex: none;
-	width: 32px;
-	padding: 13px 0 0 16px;
+	width: 40px;
+	padding: 9px 0 0 16px;
+}
+
+/* A report's selection box is a 24 px target (WCAG 2.5.8): it sits beside or on the report's link. */
+.row-check input[type="checkbox"],
+.ticket-check input[type="checkbox"] {
+	width: 24px;
+	height: 24px;
+	margin: 0;
+}
+
+.row-check input[type="checkbox"]::before,
+.ticket-check input[type="checkbox"]::before {
+	width: 14px;
+	height: 14px;
 }
 
 /* ---------- The open report (ReportPane), the mockup's detail ---------- */
@@ -2856,7 +2891,7 @@ button.track-item[aria-disabled="true"] {
 	min-height: 72px;
 	padding: 10px 12px;
 	resize: vertical;
-	border: 1px solid var(--line);
+	border: 1px solid var(--muted);
 	border-radius: var(--r-m);
 	background: var(--surface);
 }
@@ -3136,12 +3171,12 @@ button.track-item[aria-disabled="true"] {
 .ticket-check {
 	position: absolute;
 	z-index: 1;
-	top: 11px;
-	left: 12px;
+	top: 7px;
+	left: 8px;
 }
 
 .ticket-check + .ticket {
-	padding-left: 38px;
+	padding-left: 40px;
 }
 
 .ticket-item:has(> .row-menu) > .ticket {
@@ -3606,7 +3641,7 @@ button.track-item[aria-disabled="true"] {
 	padding: 0 5px;
 	border-radius: 99px;
 	background: var(--red);
-	color: var(--rail);
+	color: var(--on-purple);
 	font: 600 11px / 16px var(--text);
 	text-align: center;
 }
@@ -3896,4 +3931,341 @@ button.track-item[aria-disabled="true"] {
 
 .restore-steps li + li {
 	margin-top: 4px;
+}
+
+/* ---------- API keys: Profile → API keys and Settings → Security ---------- */
+
+/* The table scrolls inside its box: its hidden header text, positioned, must stay in that box too, not widen the page. */
+.api-keys-wrap {
+	position: relative;
+}
+
+.api-keys .api-key-name {
+	min-width: 14ch;
+	overflow-wrap: anywhere;
+}
+
+.api-key-title {
+	display: block;
+	font-weight: 600;
+}
+
+.api-key-title .tag {
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.api-key-prefix {
+	display: block;
+}
+
+/* On a wide screen the dates and the prefix keep to one line; the name wraps instead. */
+@media (min-width: 641px) {
+	.api-keys td:not(.api-key-name) {
+		white-space: nowrap;
+	}
+}
+
+/* ---------- The API reference, /api/docs: the sections beside on a wide screen, stacked on a phone ---------- */
+
+.docs {
+	min-height: 100vh;
+	background: var(--paper);
+	color: var(--ink);
+	padding: 24px 16px 48px;
+}
+
+.docs-head {
+	max-width: 1100px;
+	margin: 0 auto 20px;
+}
+
+.docs-head h1 {
+	font-family: var(--display);
+	font-size: 28px;
+	margin: 0 0 8px;
+}
+
+.docs-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+
+.docs-layout {
+	display: grid;
+	gap: 24px;
+	max-width: 1100px;
+	margin: 0 auto;
+}
+
+.docs-nav ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 14px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.docs-main {
+	min-width: 0;
+}
+
+.docs-main > section {
+	margin-bottom: 32px;
+	scroll-margin-top: 16px;
+}
+
+.docs-section-title {
+	font-size: 20px;
+	margin: 0 0 12px;
+}
+
+@media (min-width: 1024px) {
+	.docs {
+		padding: 32px;
+	}
+
+	.docs-layout {
+		grid-template-columns: 200px minmax(0, 1fr);
+	}
+
+	.docs-nav ul {
+		position: sticky;
+		top: 24px;
+		flex-direction: column;
+	}
+}
+
+.docs-op {
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	padding: 14px 16px;
+	margin-bottom: 14px;
+	min-width: 0;
+}
+
+.docs-op-text {
+	margin: 6px 0;
+}
+
+.docs-op-title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+	margin: 0;
+	font-size: 15px;
+}
+
+.docs-op-title code {
+	font-family: var(--mono);
+	overflow-wrap: anywhere;
+	min-width: 0;
+}
+
+.docs-method {
+	font-family: var(--mono);
+	font-size: 12px;
+	font-weight: 700;
+	padding: 2px 6px;
+	border-radius: var(--r-s);
+	background: var(--lav);
+	color: var(--purple);
+}
+
+.docs-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.docs-badges:empty {
+	display: none;
+}
+
+.docs-badges .tag {
+	margin-left: 0;
+}
+
+.docs-details {
+	margin-top: 8px;
+	min-width: 0;
+}
+
+.docs-details summary {
+	cursor: pointer;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.docs-details .docs-details summary {
+	font-weight: 400;
+}
+
+.docs-answer {
+	margin-left: 12px;
+}
+
+.docs-table code {
+	font-family: var(--mono);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.docs-errors h4 {
+	margin: 10px 0 4px;
+	font-size: 13px;
+}
+
+.docs-errors ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-family: var(--mono);
+	font-size: 12px;
+}
+
+.docs-examples {
+	margin-top: 12px;
+	min-width: 0;
+}
+
+.docs-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 6px;
+}
+
+.docs-tabs [role="tab"] {
+	border: 1px solid var(--line);
+	background: var(--surface);
+	color: var(--ink);
+	border-radius: var(--r-s);
+	padding: 4px 10px;
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.docs-tabs [role="tab"][aria-selected="true"] {
+	border-color: var(--purple);
+	background: var(--lav);
+	color: var(--purple);
+	font-weight: 600;
+}
+
+/* A code example scrolls inside its own box, never the page (spec §9). */
+.docs-code {
+	margin: 0 0 6px;
+	padding: 10px 12px;
+	overflow-x: auto;
+	max-width: 100%;
+	background: var(--lav);
+	border-radius: var(--r-s);
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 1.5;
+}
+
+/* ---------- Two-factor (spec §6.2) ---------- */
+/* A button that reads as a link: the sign-in code step's other ways. */
+.text-button {
+	background: none;
+	border: 0;
+	padding: 0;
+	min-height: 24px;
+	color: var(--purple);
+	text-decoration: underline;
+	text-align: start;
+	font-size: inherit;
+}
+
+/* The QR code, dark on light in both themes since readers expect it, at its own whole-pixel size; never wider than
+   its column. */
+.qr {
+	max-width: 100%;
+	height: auto;
+	flex: none;
+	background: #ffffff;
+	fill: #000000;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+}
+
+.two-factor-scan {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 16px;
+}
+
+.two-factor-scan > .stack {
+	flex: 1 1 240px;
+	min-width: 0;
+}
+
+.recovery-codes {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(14ch, 1fr));
+	gap: 6px 16px;
+	max-width: 560px;
+	margin: 12px 0;
+	padding: 12px;
+	list-style: none;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	background: var(--surface);
+	font-size: 15px;
+}
+
+/* The page of an admin held until they use two-factor: no rail, one column. */
+.held {
+	min-height: 100vh;
+	padding: 40px 16px;
+}
+
+.held-main {
+	max-width: 720px;
+	margin: 0 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+/* ---------- Tips (spec §9) ---------- */
+.tip {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	margin: 0 0 16px;
+	padding: 10px 12px;
+	border-left: 3px solid var(--purple);
+	border-radius: var(--r-s);
+	background: var(--lav);
+}
+
+.tip-body {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.tip-line {
+	margin: 0;
+}
+
+.tip-hide {
+	flex: none;
+}
+
+@media (max-width: 480px) {
+	.tip {
+		flex-direction: column;
+	}
 }

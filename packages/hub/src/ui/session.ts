@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me } from "../shared/account.js";
+import { API_DOCS_PATH } from "../shared/api-snippets.js";
 import { EMAILED_LINK_PATHS } from "../shared/email-links.js";
 import { type ApiClient, ApiError, api } from "./api.js";
 import { forgetSignedInUser, queryKeys } from "./query-client.js";
@@ -20,9 +21,11 @@ export interface GuardState {
 /**
  * Where a visitor of `pathname` must go instead, or `null` to stay: everything leads to `/setup` while the hub needs
  * its first admin, to `/sign-in` when signed out, and the public pages lead to `/` once signed in. An invitation link
- * and an e-mailed link stay open either way: using one signs in, or changes the password, of the person it was for.
+ * and an e-mailed link stay open either way: using one signs in, or changes the password, of the person it was for;
+ * the API reference (`API_DOCS_PATH`) is open to anyone, as the document it reads.
  */
 export function guardTarget(pathname: string, { setupNeeded, signedIn }: GuardState): string | null {
+	if (pathname === API_DOCS_PATH) return null;
 	if (setupNeeded) return pathname === "/setup" ? null : "/setup";
 	if ([INVITATION_PATH, ...Object.values(EMAILED_LINK_PATHS)].some((path) => pathname.startsWith(path))) return null;
 	if (pathname === "/setup") return signedIn ? "/" : "/sign-in";

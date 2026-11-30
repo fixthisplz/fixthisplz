@@ -36,6 +36,8 @@ describe("general settings", () => {
 			hubName: DEFAULT_HUB_NAME,
 			notificationRefreshSeconds: 30,
 			notificationRetentionDays: 90,
+			defaultLanguage: "en",
+			tipsEnabled: true,
 		});
 		expect(hubName(db)).toBe("FixThisPlz");
 		expect(changeGeneralSettings(db, { hubName: "Acme bugs" })).toEqual({

@@ -12,4 +12,8 @@ We will acknowledge your report as soon as possible, keep you informed while we 
 
 ## Supported versions
 
-Nothing has been released yet. Once it has, the latest release will receive security fixes.
+| Version | Supported |
+|---|---|
+| 0.1.x (`@fixthisplz/schema`, `@fixthisplz/widget`, the hub's image `ghcr.io/fixthisplz/hub`) | Yes |
+
+Security fixes go into the latest 0.1.x release; update to it. The first release, 0.1.0, is in preparation.

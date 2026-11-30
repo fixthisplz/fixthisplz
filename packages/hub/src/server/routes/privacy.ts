@@ -13,7 +13,7 @@ import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
 import { actorOf } from "../http/actor.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
 import { enqueue } from "../jobs/queue.js";
@@ -117,8 +117,8 @@ const eraseRoute = createRoute({
 /** Settings → Privacy (spec §11.2, §11.3): the retention's preview and Apply now, and the reporter requests; admins only. */
 export function privacyRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 	const { db, config, log, reporterEmail, screenshotSealer, queue } = deps;
-	const admin = (c: { var: { signedIn: SignedIn } }) => {
-		const actor = actorOf(db, c.var.signedIn);
+	const admin = (c: { var: { caller: Caller } }) => {
+		const actor = actorOf(db, c.var.caller);
 		return isAdmin(actor) ? actor : undefined;
 	};
 	const refuse = (c: Context) => fail(c, hubErrors.forbidden, "Only an admin handles privacy.");

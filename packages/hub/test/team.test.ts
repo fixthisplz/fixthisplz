@@ -52,6 +52,7 @@ describe("GET /api/v1/users", () => {
 						email: ADMIN.email,
 						role: "admin",
 						access: null,
+						twoFactor: false,
 						createdAt: expect.any(String),
 					},
 					{
@@ -60,6 +61,7 @@ describe("GET /api/v1/users", () => {
 						email: "mia@example.com",
 						role: "member",
 						access: { scope: "projects", projects: [{ projectId, rights: READ }] },
+						twoFactor: false,
 						createdAt: expect.any(String),
 					},
 				],

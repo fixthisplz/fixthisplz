@@ -11,6 +11,7 @@ import {
 } from "../shared/audit.js";
 import type { HubDatabase } from "./db/database.js";
 import { auditLog, projects, user } from "./db/schema/index.js";
+import { currentVia } from "./http/request-context.js";
 
 /** The keys an entry's values never take, at any depth: what they would hold must not be kept (spec §11.4). */
 export const FORBIDDEN_AUDIT_KEYS = ["password", "token", "url", "secret", "email", "description"] as const;
@@ -47,11 +48,12 @@ function refuseSecrets(value: AuditValue): void {
 /**
  * Records one action, in the caller's transaction (as `enqueue()`), so it exists only if the change is committed.
  * The actor's name and the project's name are copied as they are now. A value under a key of `FORBIDDEN_AUDIT_KEYS`
- * throws: it is a programming error.
+ * throws: it is a programming error. Within a request made with an API key, the entry names the key (`via`).
  */
 export function recordAudit(tx: Writer, record: AuditRecord, now = new Date()): void {
-	const data = record.data ?? {};
-	refuseSecrets(data);
+	refuseSecrets(record.data ?? {});
+	const via = currentVia();
+	const data = via ? { ...record.data, via } : (record.data ?? {});
 	const actorName =
 		record.actor === null
 			? null

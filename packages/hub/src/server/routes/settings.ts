@@ -1,4 +1,5 @@
 import { createRoute, type OpenAPIHono, type z } from "@hono/zod-openapi";
+import { eq } from "drizzle-orm";
 import type { Context } from "hono";
 import type { AuditValue } from "../../shared/audit.js";
 import { hubErrors } from "../../shared/errors.js";
@@ -16,31 +17,37 @@ import {
 	passwordSettingsSchema,
 	privacySettingsPatchSchema,
 	privacySettingsSchema,
+	securitySettingsPatchSchema,
+	securitySettingsSchema,
 } from "../../shared/settings.js";
 import { isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
 import type { HubDatabase } from "../db/database.js";
+import { user } from "../db/schema/index.js";
 import { actorOf } from "../http/actor.js";
-import type { HubEnv, SignedIn } from "../http/env.js";
+import type { Caller, HubEnv } from "../http/env.js";
 import { errorResponse, fail } from "../http/errors.js";
 import { requireSignedIn } from "../http/session.js";
 import { rescheduleMaintenance } from "../jobs/recurring.js";
 import { testEmail } from "../notify/email-templates.js";
 import { describeEmailStatus, mailServerSealer, removeMailServer, saveMailServer } from "../notify/mail-server.js";
 import { MailError } from "../notify/mailer.js";
+import { languageFor } from "../preferences.js";
 import {
 	changeBackupSettings,
 	changeDeliverySettings,
 	changeGeneralSettings,
 	changePasswordSettings,
 	changePrivacySettings,
-	hubName,
+	changeSecuritySettings,
+	emailHub,
 	readBackupSettings,
 	readDeliverySettings,
 	readGeneralSettings,
 	readPasswordSettings,
 	readPrivacySettings,
+	readSecuritySettings,
 } from "../settings.js";
 
 const tags = ["Hub settings"];
@@ -208,6 +215,48 @@ const patchPasswords = createRoute({
 	responses: { 200: passwords, 400: outOfBounds, 401: signedOut, 403: notAdmin },
 });
 
+const security = {
+	description: "The two-factor values and the API key limits, each stored or default",
+	content: { "application/json": { schema: securitySettingsSchema } },
+};
+
+const getSecurity = createRoute({
+	method: "get",
+	path: "/api/v1/settings/security",
+	tags,
+	summary:
+		"Two-factor (required for admins, failed codes, lockout, time to type the code, recovery codes) and the API key limits (admin)",
+	middleware: [requireSignedIn] as const,
+	responses: { 200: security, 401: signedOut, 403: notAdmin },
+});
+
+const patchSecurity = createRoute({
+	method: "patch",
+	path: "/api/v1/settings/security",
+	tags,
+	summary: "Change some two-factor values and API key limits (admin)",
+	description:
+		"Sends only the values it changes, each checked against its bounds; they apply from the next request. `requireTwoFactorForAdmins: true` needs two-factor on for the admin sending it. `apiKeyMaxLifetimeDays: null` is no limit, so a new key may never expire; lowering a limit keeps the existing keys.",
+	middleware: [requireSignedIn] as const,
+	request: {
+		body: {
+			content: {
+				"application/json": {
+					schema: securitySettingsPatchSchema.meta({ example: { apiKeysPerPerson: 5, apiKeyMaxLifetimeDays: 90 } }),
+				},
+			},
+			required: true,
+		},
+	},
+	responses: {
+		200: security,
+		400: outOfBounds,
+		401: signedOut,
+		403: notAdmin,
+		409: errorResponse("Requiring two-factor without using it (`hub_two_factor_required`)"),
+	},
+});
+
 const getBackups = createRoute({
 	method: "get",
 	path: "/api/v1/settings/backups",
@@ -350,28 +399,30 @@ function auditedChange<T extends object>(
 }
 
 /**
- * Hub-wide settings (spec §7.2, §10.6): General, delivery, privacy, the breached-password check, backups and the mail
+ * Hub-wide settings (spec §7.2, §10.6): General, delivery, privacy, the breached-password check, security, backups and the mail
  * server, for admins.
  */
 export function settingsRoutes(app: OpenAPIHono<HubEnv>, { db, config, mailers }: RouteDeps): void {
-	const admin = (signedIn: SignedIn) => isAdmin(actorOf(db, signedIn));
+	const admin = (caller: Caller) => isAdmin(actorOf(db, caller));
 	const onlyAdmins = (c: Context) => fail(c, hubErrors.forbidden, "Only an admin changes the hub's settings.");
+	const usesTwoFactor = (userId: string) =>
+		db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, userId)).get()?.on === true;
 	const seal = mailServerSealer(config);
 	const setByEnvironment = (c: Context) =>
 		fail(c, hubErrors.emailFromEnvironment, "SMTP_URL sets the mail server: change it in the hub's environment.");
 
-	app.openapi(getGeneral, (c) => (admin(c.var.signedIn) ? c.json(readGeneralSettings(db), 200) : onlyAdmins(c)));
+	app.openapi(getGeneral, (c) => (admin(c.var.caller) ? c.json(readGeneralSettings(db), 200) : onlyAdmins(c)));
 
 	// Answers a change of a section, `400` when it is out of bounds.
 	const changeOf = <T extends object>(
 		c: Context,
-		signedIn: SignedIn,
+		caller: Caller,
 		section: string,
 		read: () => T,
 		change: () => T | { invalid: string },
 	) => {
-		if (!admin(signedIn)) return onlyAdmins(c);
-		const answer = auditedChange(db, signedIn.user.id, section, read, change);
+		if (!admin(caller)) return onlyAdmins(c);
+		const answer = auditedChange(db, caller.user.id, section, read, change);
 		if ("invalid" in answer) return fail(c, hubErrors.invalidRequest, answer.invalid);
 		return c.json(answer, 200);
 	};
@@ -379,19 +430,19 @@ export function settingsRoutes(app: OpenAPIHono<HubEnv>, { db, config, mailers }
 	app.openapi(patchGeneral, (c) =>
 		changeOf(
 			c,
-			c.var.signedIn,
+			c.var.caller,
 			"general",
 			() => readGeneralSettings(db),
 			() => changeGeneralSettings(db, c.req.valid("json")),
 		),
 	);
 
-	app.openapi(getDelivery, (c) => (admin(c.var.signedIn) ? c.json(readDeliverySettings(db), 200) : onlyAdmins(c)));
+	app.openapi(getDelivery, (c) => (admin(c.var.caller) ? c.json(readDeliverySettings(db), 200) : onlyAdmins(c)));
 
 	app.openapi(patchDelivery, (c) =>
 		changeOf(
 			c,
-			c.var.signedIn,
+			c.var.caller,
 			"delivery",
 			() => readDeliverySettings(db),
 			() => {
@@ -402,46 +453,63 @@ export function settingsRoutes(app: OpenAPIHono<HubEnv>, { db, config, mailers }
 		),
 	);
 
-	app.openapi(getPrivacy, (c) => (admin(c.var.signedIn) ? c.json(readPrivacySettings(db), 200) : onlyAdmins(c)));
+	app.openapi(getPrivacy, (c) => (admin(c.var.caller) ? c.json(readPrivacySettings(db), 200) : onlyAdmins(c)));
 
 	app.openapi(patchPrivacy, (c) =>
 		changeOf(
 			c,
-			c.var.signedIn,
+			c.var.caller,
 			"privacy",
 			() => readPrivacySettings(db),
 			() => changePrivacySettings(db, c.req.valid("json")),
 		),
 	);
 
-	app.openapi(getPasswords, (c) => (admin(c.var.signedIn) ? c.json(readPasswordSettings(db), 200) : onlyAdmins(c)));
+	app.openapi(getPasswords, (c) => (admin(c.var.caller) ? c.json(readPasswordSettings(db), 200) : onlyAdmins(c)));
 
 	app.openapi(patchPasswords, (c) =>
 		changeOf(
 			c,
-			c.var.signedIn,
+			c.var.caller,
 			"passwords",
 			() => readPasswordSettings(db),
 			() => changePasswordSettings(db, c.req.valid("json")),
 		),
 	);
 
-	app.openapi(getBackups, (c) => (admin(c.var.signedIn) ? c.json(readBackupSettings(db), 200) : onlyAdmins(c)));
+	app.openapi(getSecurity, (c) => (admin(c.var.caller) ? c.json(readSecuritySettings(db), 200) : onlyAdmins(c)));
+
+	app.openapi(patchSecurity, (c) => {
+		const patch = c.req.valid("json");
+		const caller = c.var.caller;
+		if (admin(caller) && patch.requireTwoFactorForAdmins && !usesTwoFactor(caller.user.id)) {
+			return fail(c, hubErrors.twoFactorRequiredChange, "Turn two-factor on for yourself first.");
+		}
+		return changeOf(
+			c,
+			caller,
+			"security",
+			() => readSecuritySettings(db),
+			() => changeSecuritySettings(db, patch),
+		);
+	});
+
+	app.openapi(getBackups, (c) => (admin(c.var.caller) ? c.json(readBackupSettings(db), 200) : onlyAdmins(c)));
 
 	app.openapi(patchBackups, (c) =>
 		changeOf(
 			c,
-			c.var.signedIn,
+			c.var.caller,
 			"backups",
 			() => readBackupSettings(db),
 			() => changeBackupSettings(db, c.req.valid("json")),
 		),
 	);
 
-	app.openapi(getEmail, (c) => (admin(c.var.signedIn) ? c.json(describeEmailStatus(db, config), 200) : onlyAdmins(c)));
+	app.openapi(getEmail, (c) => (admin(c.var.caller) ? c.json(describeEmailStatus(db, config), 200) : onlyAdmins(c)));
 
 	app.openapi(putEmail, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		if (config.smtpUrl) return setByEnvironment(c);
 		const input = c.req.valid("json");
 		const saved = db.transaction(() => {
@@ -449,7 +517,7 @@ export function settingsRoutes(app: OpenAPIHono<HubEnv>, { db, config, mailers }
 			const { host, port, security } = input;
 			const passwordChanged = input.password !== undefined;
 			recordAudit(db, {
-				actor: c.var.signedIn.user.id,
+				actor: c.var.caller.user.id,
 				action: "email.server_saved",
 				data: { host, port, security, passwordChanged },
 			});
@@ -464,23 +532,23 @@ export function settingsRoutes(app: OpenAPIHono<HubEnv>, { db, config, mailers }
 	});
 
 	app.openapi(deleteEmail, (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		if (config.smtpUrl) return setByEnvironment(c);
 		db.transaction(() => {
 			removeMailServer(db);
-			recordAudit(db, { actor: c.var.signedIn.user.id, action: "email.server_removed" });
+			recordAudit(db, { actor: c.var.caller.user.id, action: "email.server_removed" });
 		});
 		mailers.current();
 		return c.body(null, 204);
 	});
 
 	app.openapi(testEmailRoute, async (c) => {
-		if (!admin(c.var.signedIn)) return onlyAdmins(c);
+		if (!admin(c.var.caller)) return onlyAdmins(c);
 		const mailer = mailers.current();
 		if (!mailer) return fail(c, hubErrors.emailDisabled, "E-mails are off: the hub has no mail server.");
-		const content = testEmail({ name: hubName(db), url: config.url });
+		const content = testEmail(emailHub(db, config.url, languageFor(db, c.var.caller.user.id, undefined)));
 		try {
-			await mailer.send({ to: c.var.signedIn.user.email, ...content });
+			await mailer.send({ to: c.var.caller.user.email, ...content });
 			return c.json({ ok: true as const }, 200);
 		} catch (error) {
 			if (!(error instanceof MailError)) throw error;

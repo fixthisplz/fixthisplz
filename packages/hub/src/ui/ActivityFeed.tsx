@@ -19,6 +19,7 @@ import { errorMessage, messages } from "./messages.js";
 import { type ActivityTab, activityOfTab, activityText } from "./report.js";
 import { useAddNote, useDeleteNote, useEditNote, useReportActivity } from "./report-queries.js";
 import { useMe } from "./session.js";
+import { Tip } from "./Tip.js";
 
 const text = messages.report;
 const TABS: ActivityTab[] = ["all", "activity", "notes"];
@@ -141,6 +142,9 @@ export function ActivityFeed({
 					</ol>
 				) : null}
 			</div>
+			{canWrite && activity.data && !activity.data.some((entry) => entry.kind === "note") ? (
+				<Tip id="notes-findings" />
+			) : null}
 			{canWrite ? <NoteComposer reportId={reportId} projectId={projectId} /> : null}
 		</section>
 	);

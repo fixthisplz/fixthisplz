@@ -259,7 +259,7 @@ describe("the delivery log", () => {
 		const { webhook } = await hub.addWebhook({ url: receiver.url });
 		const data = testData(
 			"evt_page",
-			{ name: "Hub", url: "https://bugs.example.com" },
+			{ name: "Hub", url: "https://bugs.example.com", language: "en" },
 			{ id: hub.shop.id, name: "Shop" },
 		);
 		hub.hub.db
@@ -311,7 +311,7 @@ describe("pruneDeliveries()", () => {
 		const now = new Date();
 		const data = testData(
 			"evt_old",
-			{ name: "Hub", url: "https://bugs.example.com" },
+			{ name: "Hub", url: "https://bugs.example.com", language: "en" },
 			{ id: hub.shop.id, name: "Shop" },
 		);
 		const row = (state: "succeeded" | "pending", ageDays: number) => ({

@@ -10,17 +10,23 @@ import { describeDevice, formatDateTime } from "../format.js";
 import { errorMessage, messages } from "../messages.js";
 import { queryKeys } from "../query-client.js";
 import { Screen } from "../Screen.js";
+import { Section } from "../Section.js";
 import { SectionsLayout } from "../SectionsLayout.js";
 import { useMe, useSessionActions } from "../session.js";
+import { ApiKeysTopic } from "./profile/ApiKeysTopic.js";
+import { LanguageForm } from "./profile/LanguageForm.js";
 import { NotificationsTopic } from "./profile/NotificationsTopic.js";
+import { TwoFactorTopic } from "./profile/TwoFactorTopic.js";
 
 const text = messages.profile;
 
-// Spec §9, one route each under `/profile/`; two-factor and API keys join as their steps land.
+// Spec §9, one route each under `/profile/`.
 const topics = [
 	{ path: "account", label: text.topics.account, Pane: AccountTopic },
 	{ path: "password", label: text.topics.password, Pane: PasswordTopic },
+	{ path: "two-factor", label: text.topics.twoFactor, Pane: TwoFactorTopic },
 	{ path: "sessions", label: text.topics.sessions, Pane: SessionsTopic },
+	{ path: "keys", label: text.topics.keys, Pane: ApiKeysTopic },
 	{ path: "notifications", label: text.topics.notifications, Pane: NotificationsTopic },
 ] as const;
 const links = topics.map(({ path, label }) => ({ to: `/profile/${path}`, label }));
@@ -57,36 +63,44 @@ function AccountTopic() {
 	}
 
 	return (
-		<form className="stack" onSubmit={submit}>
-			<FormAlert error={save.error} />
-			<label>
-				{messages.fields.name}
-				<input
-					name="name"
-					autoComplete="name"
-					required
-					maxLength={100}
-					defaultValue={me.user.name}
-					aria-describedby={`${id}-name-hint`}
-				/>
-				<span id={`${id}-name-hint`} className="hint">
-					{text.nameHint}
-				</span>
-			</label>
-			<label>
-				{messages.fields.email}
-				<input type="email" readOnly value={me.user.email} aria-describedby={`${id}-email-hint`} />
-				<span id={`${id}-email-hint`} className="hint">
-					{text.emailHint}
-				</span>
-			</label>
-			<div className="actions">
-				<button className="btn primary" type="submit" disabled={save.isPending}>
-					{save.isPending ? text.saving : text.saveName}
-				</button>
-				<Done message={save.isSuccess ? text.nameSaved : null} />
-			</div>
-		</form>
+		<>
+			{/* A section of its own, so the language below stands apart (`.pane section`). */}
+			<section>
+				<form className="stack" onSubmit={submit}>
+					<FormAlert error={save.error} />
+					<label>
+						{messages.fields.name}
+						<input
+							name="name"
+							autoComplete="name"
+							required
+							maxLength={100}
+							defaultValue={me.user.name}
+							aria-describedby={`${id}-name-hint`}
+						/>
+						<span id={`${id}-name-hint`} className="hint">
+							{text.nameHint}
+						</span>
+					</label>
+					<label>
+						{messages.fields.email}
+						<input type="email" readOnly value={me.user.email} aria-describedby={`${id}-email-hint`} />
+						<span id={`${id}-email-hint`} className="hint">
+							{text.emailHint}
+						</span>
+					</label>
+					<div className="actions">
+						<button className="btn primary" type="submit" disabled={save.isPending}>
+							{save.isPending ? text.saving : text.saveName}
+						</button>
+						<Done message={save.isSuccess ? text.nameSaved : null} />
+					</div>
+				</form>
+			</section>
+			<Section title={text.language}>
+				<LanguageForm choice={me.user.languageChoice} />
+			</Section>
+		</>
 	);
 }
 

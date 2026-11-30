@@ -60,6 +60,8 @@ export const teamUserSchema = z.object({
 	role: roleSchema,
 	/** A member's access; null for an admin, and for a member left without any (their chosen projects deleted). */
 	access: memberAccessSchema.nullable(),
+	/** Whether they use two-factor (spec §6.2). */
+	twoFactor: z.boolean(),
 	createdAt: z.string(),
 });
 

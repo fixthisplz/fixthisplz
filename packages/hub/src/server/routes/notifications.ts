@@ -94,23 +94,23 @@ const readAllRoute = createRoute({
 export function notificationRoutes(app: OpenAPIHono<HubEnv>, { db }: RouteDeps): void {
 	app.openapi(listRoute, (c) => {
 		const { unread, cursor } = c.req.valid("query");
-		const page = listHubNotifications(db, actorOf(db, c.var.signedIn), {
+		const page = listHubNotifications(db, actorOf(db, c.var.caller), {
 			unread: unread === "true",
 			cursor: cursor === undefined ? undefined : Number(cursor),
 		});
 		return c.json(page, 200);
 	});
 
-	app.openapi(unreadRoute, (c) => c.json({ count: countUnreadNotifications(db, actorOf(db, c.var.signedIn)) }, 200));
+	app.openapi(unreadRoute, (c) => c.json({ count: countUnreadNotifications(db, actorOf(db, c.var.caller)) }, 200));
 
 	app.openapi(readRoute, (c) => {
-		const found = markNotificationRead(db, actorOf(db, c.var.signedIn), c.req.valid("param").id, new Date());
+		const found = markNotificationRead(db, actorOf(db, c.var.caller), c.req.valid("param").id, new Date());
 		if (!found) return fail(c, hubErrors.notFound, "No such notification.");
 		return c.body(null, 204);
 	});
 
 	app.openapi(readAllRoute, (c) => {
-		markAllNotificationsRead(db, actorOf(db, c.var.signedIn), new Date());
+		markAllNotificationsRead(db, actorOf(db, c.var.caller), new Date());
 		return c.body(null, 204);
 	});
 }

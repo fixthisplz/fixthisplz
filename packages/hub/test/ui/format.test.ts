@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateLocale, describeDevice, formatAge, formatSize, initials } from "../../src/ui/format.js";
+import { dateLocale, describeDevice, formatAge, formatDate, formatSize, initials } from "../../src/ui/format.js";
 
 const FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
 const CHROME_WINDOWS =
@@ -76,5 +76,11 @@ describe("formatSize", () => {
 		[3 * 1024 ** 4, "3,072 GB"],
 	])("shows %d bytes as %s", (bytes, shown) => {
 		expect(formatSize(bytes)).toBe(shown);
+	});
+});
+
+describe("formatDate", () => {
+	it("gives the day alone, in the dashboard's language", () => {
+		expect(formatDate("2027-02-25T15:21:00.000Z")).toBe("Feb 25, 2027");
 	});
 });

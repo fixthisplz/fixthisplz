@@ -1,14 +1,19 @@
 import { limits } from "@fixthisplz/schema";
 import type { HubErrorCode } from "../shared/errors.js";
 import type { ListSort } from "../shared/inbox.js";
+import type { Language } from "../shared/languages.js";
 import { MAX_BULK_REPORTS, MAX_NOTE_LENGTH, MAX_PRIORITIES, MAX_STATUSES } from "../shared/limits.js";
+import { plural } from "../shared/plural.js";
 import { ApiError } from "./api.js";
+import { fr } from "./messages.fr.js";
 
-// Every text of the dashboard. English for now; French comes as a second object of the same `Messages` shape,
-// picked from the profile, then the browser (spec §9).
+// Every text of the dashboard, in English here and in French in `messages.fr.ts`, an object of the same `Messages`
+// type (spec §9).
 const en = {
 	/** The BCP 47 tag dates and numbers are formatted in. */
-	locale: "en",
+	locale: "en" as Language,
+	/** A label and its value, as "Owner: Ada" (French puts a narrow no-break space before the colon). */
+	labelled: (label: string, value: string) => `${label}: ${value}`,
 	skipToContent: "Skip to content",
 	titleSuffix: "FixThisPlz",
 	loading: "Loading…",
@@ -26,7 +31,7 @@ const en = {
 		/** Read after a section with the warning dot (Settings, Backups) by assistive technology. */
 		needsAttention: "Needs attention",
 		/** Read after "Inbox" by assistive technology, for the rail's badge. */
-		unread: (count: number) => `, ${count} new ${count === 1 ? "report" : "reports"}`,
+		unread: (count: number) => `, ${count} new ${plural("en", count, { one: "report", other: "reports" })}`,
 	},
 	theme: {
 		light: "Light",
@@ -57,6 +62,26 @@ const en = {
 		forgot: "Forgot your password?",
 		emailLink: "E-mail me a sign-in link",
 		passwordReset: "Password changed. Sign in with the new one.",
+	},
+	/** The second step of signing in, for an account with two-factor (spec §6.2). */
+	twoFactorStep: {
+		title: "Two-factor code",
+		intro: "Type the 6-digit code your authenticator app shows for this hub.",
+		code: "Code from the app",
+		recoveryIntro: "Type one of the recovery codes you saved when you turned two-factor on. Each one works once.",
+		recoveryCode: "Recovery code",
+		useRecovery: "Use a recovery code instead",
+		useCode: "Use a code from the app instead",
+		submit: "Sign in",
+		pending: "Checking…",
+		restart: "Start again",
+		locked: (minutes: number) =>
+			`Too many wrong codes: the code step of this account is paused. Try again in ${minutes} ${plural("en", minutes, { one: "minute", other: "minutes" })}.`,
+		codesLeft: (left: number) =>
+			left === 0
+				? "You signed in with your last recovery code. Make a new set now in Profile → Two-factor, or you may be locked out next time."
+				: `You signed in with a recovery code: ${left} ${plural("en", left, { one: "code is", other: "codes are" })} left. Make a new set in Profile → Two-factor if your app is gone.`,
+		continue: "Continue",
 	},
 	linkRequest: {
 		passwordReset: {
@@ -91,7 +116,14 @@ const en = {
 	profile: {
 		title: "Profile",
 		topicsLabel: "Profile sections",
-		topics: { account: "Account", password: "Password", sessions: "Sessions", notifications: "Notifications" },
+		topics: {
+			account: "Account",
+			password: "Password",
+			twoFactor: "Two-factor",
+			sessions: "Sessions",
+			keys: "API keys",
+			notifications: "Notifications",
+		},
 		nameHint: "Shown to your team on reports and in the history.",
 		emailHint: "You sign in with this address.",
 		saveName: "Save the name",
@@ -112,6 +144,11 @@ const en = {
 		unknownBrowser: "Unknown browser",
 		deviceOn: (browser: string, system: string) => `${browser} on ${system}`,
 		saving: "Saving…",
+		language: "Language",
+		languageHint:
+			"The language of the dashboard and of your e-mails. Automatic follows your browser, then the hub's default.",
+		languageAutomatic: "Automatic",
+		saveLanguage: "Save the language",
 		notifications: {
 			intro:
 				"Choose what the hub tells you of, in the bell at the top of the rail and by e-mail. Each choice is saved as soon as you change it.",
@@ -144,6 +181,53 @@ const en = {
 			on: "On",
 			off: "Off",
 		},
+	},
+	/** Profile → Two-factor and the setup an admin held by the requirement sees (spec §6.2). */
+	twoFactor: {
+		offIntro:
+			"Two-factor asks for a code from an authenticator app on your phone after your password, so a stolen password is not enough to sign in.",
+		turnOn: "Turn on two-factor",
+		password: "Your password",
+		passwordHint: "Turning two-factor on needs your password.",
+		next: "Continue",
+		checking: "Checking…",
+		scanTitle: "Scan the code",
+		scanIntro:
+			"In your authenticator app (Aegis, 2FAS, Google Authenticator, a password manager…), add an account and scan this code.",
+		qrLabel: "QR code of the secret for the authenticator app",
+		typeInstead: "Or type this key in the app:",
+		copySecret: "Copy the key",
+		openApp: "Open in an authenticator app on this device",
+		confirmTitle: "Type a code",
+		code: "Code from the app",
+		codeHint: "The 6 digits the app shows now for this hub.",
+		wrongCode: "This code is wrong. Type the 6 digits the app shows now; check that the phone's clock is right.",
+		confirm: "Turn on",
+		confirming: "Turning on…",
+		codesTitle: "Save your recovery codes",
+		codesIntro:
+			"If you lose your phone, each code signs you in once. Keep them somewhere safe, apart from your password: they are not shown again.",
+		codesLabel: "Recovery codes",
+		copyCodes: "Copy the recovery codes",
+		download: "Download as a file",
+		fileName: "fixthisplz-recovery-codes.txt",
+		saved: "I saved them",
+		onIntro: "Two-factor is on: after your password, signing in asks for a code from your authenticator app.",
+		codesLeft: (count: number) => `${count} recovery ${plural("en", count, { one: "code", other: "codes" })} left.`,
+		newCodes: "New recovery codes",
+		newCodesHint: "The codes you hold now stop working.",
+		newCodesSubmit: "Make new codes",
+		making: "Making…",
+		turnOff: "Turn off two-factor",
+		turnOffHint: "Signing in then needs your password only. You are told by e-mail.",
+		turnOffSubmit: "Turn off",
+		turningOff: "Turning off…",
+		turnedOff: "Two-factor is off.",
+		requiredNote: "The hub requires two-factor of admins: an admin cannot turn it off.",
+		requiredTitle: "Turn on two-factor",
+		requiredIntro:
+			"This hub requires two-factor of its admins. Turn it on to go on: until then, only this page is open to you.",
+		signOut: "Sign out",
 	},
 	/** The bell (spec §10.2): in-hub notifications. */
 	bell: {
@@ -187,6 +271,13 @@ const en = {
 		hub_invalid_request: "Some fields are not valid. Check them and try again.",
 		hub_not_found: "This no longer exists. Reload the page.",
 		hub_forbidden: "Your rights do not allow this. Ask an admin of this hub if you need it.",
+		hub_key_read_only: "This API key is read-only: it cannot change anything.",
+		hub_key_not_allowed: "An API key cannot do this. Sign in to the dashboard instead.",
+		hub_key_limit: "You already hold as many API keys as the hub allows. Revoke one first.",
+		hub_two_factor_required:
+			"Two-factor is needed first: the hub requires it of admins. Turn it on in Profile → Two-factor.",
+		hub_two_factor_invalid:
+			"This code is wrong, or the sign-in took too long. Type the code the app shows now, or start again.",
 		hub_origin_invalid:
 			"Not a site address. Give one such as https://www.example.com: http or https, no path, no wildcard.",
 		hub_origin_exists: "This address is already in the list.",
@@ -195,6 +286,11 @@ const en = {
 		hub_last_admin: "The hub needs an admin. Make someone else admin first.",
 		hub_tracker_limit: "The hub already holds the most it can. Delete one before adding another.",
 		hub_status_locked: "New and Seen can be renamed and moved, but never deleted or counted as done.",
+		hub_status_resolved: "The resolved status always counts as done. Make another status resolved first.",
+		hub_invitation_expired: "This invitation expired. Ask an admin of this hub to resend it.",
+		hub_invitation_used: "This invitation was already used. Sign in with the account it created.",
+		hub_invitation_cancelled: "This invitation was cancelled. Ask an admin of this hub if you should still join.",
+		hub_unsupported_media_type: "The hub could not read this request. Reload the page, then try again.",
 		hub_email_disabled: "E-mail delivery is off: the hub has no mail server. Set one in Settings → E-mail.",
 		hub_email_from_environment:
 			"The mail server is set by SMTP_URL in the hub's environment. Change it there, then restart the hub.",
@@ -279,7 +375,8 @@ const en = {
 		},
 		bulk: {
 			label: "Change the selected reports",
-			selectAll: (count: number) => `Select the ${count} ${count === 1 ? "report" : "reports"} you can change`,
+			selectAll: (count: number) =>
+				`Select the ${count} ${plural("en", count, { one: "report", other: "reports" })} you can change`,
 			selectReport: (number: number) => `Select report #${number}`,
 			selected: (count: number) => `${count} selected`,
 			tooMany: `Select at most ${MAX_BULK_REPORTS} reports for one change.`,
@@ -297,9 +394,10 @@ const en = {
 			nobody: "Nobody",
 			delete: "Delete",
 			saving: "Saving…",
-			changed: (count: number) => `${count} ${count === 1 ? "report" : "reports"} changed.`,
-			deleted: (count: number) => `${count} ${count === 1 ? "report" : "reports"} deleted.`,
-			deleteTitle: (count: number) => `Delete ${count === 1 ? "this report" : `these ${count} reports`}?`,
+			changed: (count: number) => `${count} ${plural("en", count, { one: "report", other: "reports" })} changed.`,
+			deleted: (count: number) => `${count} ${plural("en", count, { one: "report", other: "reports" })} deleted.`,
+			deleteTitle: (count: number) =>
+				plural("en", count, { one: "Delete this report?", other: `Delete these ${count} reports?` }),
 			deleteBody: "Their screenshots and history are deleted with them. This can't be undone.",
 			deleteSubmit: "Delete for good",
 			deleting: "Deleting…",
@@ -350,7 +448,7 @@ const en = {
 		},
 		metadata: "Site data",
 		browserLog: "What the browser saw",
-		console: (count: number) => `Console: ${count} ${count === 1 ? "entry" : "entries"}`,
+		console: (count: number) => `Console: ${count} ${plural("en", count, { one: "entry", other: "entries" })}`,
 		network: (count: number) => `Failed requests: ${count}`,
 		networkFailure: "failed",
 		nothingLogged: "No console error and no failed request.",
@@ -436,6 +534,132 @@ const en = {
 				"Every e-mail and webhook is a job of the queue, tried again after each failure. A saved value applies from the next run.",
 		},
 	},
+	/** Profile → API keys (spec §6.5): one's personal keys, their creation and revocation. */
+	apiKeys: {
+		intro:
+			"A personal API key lets a script or a tool use the hub's API with your rights, as they are at each request. Keep it like a password: it is shown only once.",
+		docs: "API reference",
+		create: "Create a key",
+		empty: "You have no API key.",
+		limitReached: (count: number) =>
+			`You hold ${count} ${plural("en", count, { one: "key", other: "keys" })}, the most the hub allows. Revoke one to create another.`,
+		listLabel: "Your API keys",
+		name: "Name",
+		readOnly: "Read-only",
+		fullAccess: "Your rights",
+		created: "Created",
+		expires: "Expires",
+		lastUsed: "Last used",
+		never: "Never",
+		notUsed: "Not yet",
+		expired: (date: string) => `Expired on ${date}`,
+		actions: "Actions",
+		revoke: "Revoke",
+		revokeLabel: (name: string) => `Revoke the key ${name}`,
+		revokeTitle: "Revoke this key?",
+		revokeHint: (name: string) => `“${name}” stops working at once, for every script that uses it.`,
+		revokeSubmit: "Revoke the key",
+		revoking: "Revoking…",
+		createTitle: "Create an API key",
+		nameHint: "What it is for, such as “Nightly export”.",
+		readOnlyHint: "It reads what you read and changes nothing: best for exports and dashboards.",
+		expiry: "Expires",
+		expiryChoices: { "30": "In 30 days", "90": "In 90 days", "365": "In a year", date: "On a date", never: "Never" },
+		expiryDay: "Expiry date",
+		password: "Your password",
+		passwordHint: "Creating a key needs your password.",
+		submit: "Create the key",
+		creating: "Creating…",
+		shownTitle: "Copy it now",
+		shownHint:
+			"This is the only time the key is shown. Store it where your script reads it, such as the FIXTHISPLZ_KEY variable.",
+		secret: "The new key",
+		copyKey: "Copy the key",
+		tryIt: "Try it with curl",
+		copyCommand: "Copy the command",
+		done: "Done",
+	},
+	/** Settings → Security (admin, spec §9): the API key limits, every key of the hub, and the breached passwords. */
+	securitySettings: {
+		title: "Security",
+		intro: "Two-factor, how API keys are limited, every key of the hub, and the check of new passwords.",
+		twoFactorTitle: "Two-factor",
+		twoFactorIntro: "The second step of signing in. A saved value applies from the next sign-in.",
+		requireRow: "Required for admins",
+		require: "Require two-factor of admins",
+		requireHint: "An admin without it can only turn it on, from a page of its own.",
+		requireNeedsYours: "Turn two-factor on for yourself first, in Profile → Two-factor.",
+		apiKeysTitle: "API keys",
+		apiKeysIntro: "Limits of the personal API keys. Lowering one never shortens or removes a key already made.",
+		fields: {
+			twoFactorMaxFailedCodes: { label: "Wrong codes before locking", unit: "" },
+			twoFactorLockoutMinutes: { label: "Locked for", unit: "min" },
+			twoFactorChallengeMinutes: { label: "Time to type the code", unit: "min" },
+			recoveryCodeCount: { label: "Recovery codes per set", unit: "" },
+			apiKeysPerPerson: { label: "Keys per person", unit: "" },
+			apiKeyMaxLifetimeDays: { label: "Longest key lifetime", unit: "days" },
+			apiKeyRequestsPerMinute: { label: "Requests per minute per key", unit: "" },
+			invalidKeysPerAddress: { label: "Invalid keys per client address", unit: "" },
+			invalidKeysWindowMinutes: { label: "Window of the invalid keys", unit: "min" },
+			breachedTimeoutSeconds: { label: "Wait for the service", unit: "s" },
+		},
+		help: {
+			twoFactorMaxFailedCodes: "In a row, per account: past it, the code step of that account is locked.",
+			twoFactorLockoutMinutes: "How long the code step stays locked; a right password does not unlock it.",
+			twoFactorChallengeMinutes: "After the right password or sign-in link; past it, signing in starts again.",
+			recoveryCodeCount: "Applies to the next set someone makes; the sets already made keep their codes.",
+			apiKeysPerPerson: "Past it, a person must revoke a key to create another.",
+			apiKeyMaxLifetimeDays: "Applies to new keys; with no limit, a key may never expire.",
+			apiKeyRequestsPerMinute: "Past it, the key is refused until the minute is over.",
+			invalidKeysPerAddress: "Past it within the window, every key from that address is refused, valid ones too.",
+			invalidKeysWindowMinutes: "How long the invalid keys of an address are counted.",
+			breachedTimeoutSeconds: "If the service does not answer in time, the password is accepted unchecked.",
+		},
+		keysTitle: "Every API key",
+		keysEmpty: "No one has an API key.",
+		keysLabel: "Every API key of the hub",
+		owner: "Owner",
+		revokeHint: (name: string, owner: string) =>
+			`“${name}” of ${owner} stops working at once, for every script that uses it. ${owner} is not told.`,
+		passwordsTitle: "Breached passwords",
+		passwordsIntro:
+			"Refuse new passwords that appeared in a known data breach. This calls an outside service, Have I Been Pwned: only the first 5 characters of the password's SHA-1 hash are sent, never the password.",
+		breachedCheckRow: "Breached-password check",
+		breachedCheck: "Check new passwords",
+		breachedCheckHint: "At setup, when accepting an invitation, changing a password and resetting one.",
+	},
+	/** The API reference `/api/docs` (spec §7.2): its own words; each endpoint's description stays in English. */
+	apiDocs: {
+		title: "API reference",
+		// Around the header, shown as code: it is typed as it is, whatever the language's typography.
+		intro: {
+			beforeHeader: "Every endpoint of this hub's management API. Send a personal API key in the header ",
+			afterHeader: ", read from the FIXTHISPLZ_KEY variable in the examples. Endpoint descriptions are in English.",
+		},
+		yourKeys: "Your API keys",
+		signIn: "Sign in to create a key",
+		document: "OpenAPI document",
+		sections: "Sections",
+		loading: "Loading the reference…",
+		failed: "The reference could not be loaded.",
+		public: "Public",
+		sessionOnly: "Session only",
+		sessionOnlyHint: "Refused to API keys: only the dashboard, signed in, calls it.",
+		write: "Not with a read-only key",
+		parameters: "Parameters",
+		body: "Request body",
+		answers: "Answers",
+		errors: "Error codes",
+		examples: "Examples",
+		field: "Field",
+		place: "In",
+		type: "Type",
+		required: "Required",
+		about: "Description",
+		yes: "Yes",
+		schemaOf: (name: string) => `Fields of ${name}`,
+		copyExample: (language: string, operation: string) => `Copy the ${language} example of ${operation}`,
+	},
 	/** Settings → Privacy (admin): how long each kind of data is kept. */
 	privacySettings: {
 		title: "Privacy",
@@ -449,7 +673,6 @@ const en = {
 			reporterEmailsKeptDays: { label: "Reporter e-mails of done reports kept", unit: "days" },
 			closedInvitationsKeptDays: { label: "Closed invitations kept", unit: "days" },
 			auditKeptDays: { label: "Audit entries kept", unit: "days" },
-			breachedTimeoutSeconds: { label: "Wait for the service", unit: "s" },
 		},
 		help: {
 			doneReportsKeptMonths: "Counted from the day a report is done; the report, its screenshot and its history go.",
@@ -457,22 +680,17 @@ const en = {
 			reporterEmailsKeptDays: "Counted from done; the report stays, the reporter can no longer be told about it.",
 			closedInvitationsKeptDays: "Accepted, cancelled or expired invitations.",
 			auditKeptDays: "Who did what in Settings → Audit; at least 30 days.",
-			breachedTimeoutSeconds: "If the service does not answer in time, the password is accepted unchecked.",
 		},
-		passwordsTitle: "Breached passwords",
-		passwordsIntro:
-			"Refuse new passwords that appeared in a known data breach. This calls an outside service, Have I Been Pwned: only the first 5 characters of the password's SHA-1 hash are sent, never the password.",
-		breachedCheckRow: "Breached-password check",
-		breachedCheck: "Check new passwords",
-		breachedCheckHint: "At setup, when accepting an invitation, changing a password and resetting one.",
 		previewNothing: "The next run removes nothing.",
 		preview: (parts: string[]) => `The next run removes ${parts.join(", ")}.`,
 		previewCounts: {
-			doneReports: (count: number) => `${count} done ${count === 1 ? "report" : "reports"}`,
-			screenshots: (count: number) => `${count} ${count === 1 ? "screenshot" : "screenshots"}`,
-			reporterEmails: (count: number) => `${count} reporter ${count === 1 ? "e-mail" : "e-mails"}`,
-			closedInvitations: (count: number) => `${count} closed ${count === 1 ? "invitation" : "invitations"}`,
-			auditEntries: (count: number) => `${count} audit ${count === 1 ? "entry" : "entries"}`,
+			doneReports: (count: number) => `${count} done ${plural("en", count, { one: "report", other: "reports" })}`,
+			screenshots: (count: number) => `${count} ${plural("en", count, { one: "screenshot", other: "screenshots" })}`,
+			reporterEmails: (count: number) =>
+				`${count} reporter ${plural("en", count, { one: "e-mail", other: "e-mails" })}`,
+			closedInvitations: (count: number) =>
+				`${count} closed ${plural("en", count, { one: "invitation", other: "invitations" })}`,
+			auditEntries: (count: number) => `${count} audit ${plural("en", count, { one: "entry", other: "entries" })}`,
 		},
 		applyNow: "Apply now",
 		applying: "Applying…",
@@ -501,9 +719,9 @@ const en = {
 		export: "Export",
 		exporting: "Exporting…",
 		erase: "Erase…",
-		chosen: (count: number) => `${count} ${count === 1 ? "report" : "reports"} chosen`,
-		erased: (count: number) => `${count} ${count === 1 ? "report" : "reports"} erased.`,
-		eraseTitle: (count: number) => `Erase ${count} ${count === 1 ? "report" : "reports"}?`,
+		chosen: (count: number) => `${count} ${plural("en", count, { one: "report", other: "reports" })} chosen`,
+		erased: (count: number) => `${count} ${plural("en", count, { one: "report", other: "reports" })} erased.`,
+		eraseTitle: (count: number) => `Erase ${count} ${plural("en", count, { one: "report", other: "reports" })}?`,
 		mode: "How",
 		modes: {
 			delete: {
@@ -517,7 +735,7 @@ const en = {
 		},
 		eraseWarning: "This can't be undone. It is applied again if an older backup is restored.",
 		confirm: (count: number) => `Type ${count} to confirm`,
-		eraseSubmit: (count: number) => `Erase ${count} ${count === 1 ? "report" : "reports"}`,
+		eraseSubmit: (count: number) => `Erase ${count} ${plural("en", count, { one: "report", other: "reports" })}`,
 		erasing: "Erasing…",
 	},
 	/** Settings → Backups (admin). */
@@ -583,6 +801,7 @@ const en = {
 		allGroups: "Every kind",
 		groups: {
 			sign_in: "Sign-in",
+			api_keys: "API keys",
 			team: "Team",
 			projects: "Projects",
 			webhooks: "Webhooks",
@@ -619,6 +838,15 @@ const en = {
 			password_reset: "Reset their password by e-mail",
 			sign_in_link_used: "Signed in with an e-mailed link",
 			session_revoked: "Signed a session out",
+			"two_factor.enabled": "Turned two-factor on",
+			"two_factor.disabled": "Turned two-factor off",
+			"two_factor.reset": "Turned someone's two-factor off",
+			"two_factor.recovery_codes_regenerated": "Made new recovery codes",
+			"two_factor.recovery_code_used": "Signed in with a recovery code",
+			two_factor_failed: "Typed a wrong two-factor code",
+			two_factor_locked: "Locked out after wrong two-factor codes",
+			"api_key.created": "Created an API key",
+			"api_key.revoked": "Revoked an API key",
 			"invitation.created": "Invited someone",
 			"invitation.resent": "Resent an invitation",
 			"invitation.cancelled": "Cancelled an invitation",
@@ -662,47 +890,57 @@ const en = {
 			delivery: "Delivery",
 			privacy: "Privacy",
 			passwords: "Breached passwords",
+			security: "Security",
 			backups: "Backups",
 		},
+		readOnlyKey: "read-only",
+		byAdmin: "by an admin",
+		via: (name: string, prefix: string) => `with the API key “${name}” (${prefix}…)`,
 		keyGrace: "the old key works for 24 hours",
 		keyNoGrace: "the old key stopped at once",
 		masking: (enabled: boolean, params: number) => `${enabled ? "on" : "off"}, ${params} words`,
-		reports: (count: number) => `${count} report${count === 1 ? "" : "s"}`,
+		reports: (count: number) => `${count} ${plural("en", count, { one: "report", other: "reports" })}`,
 		searched: (reports: number, mentioned: number) => `${reports} found, ${mentioned} mentioning the address`,
 		privacyExported: (count: number, notes: boolean) =>
-			`${count} report${count === 1 ? "" : "s"}${notes ? ", with team notes" : ""}`,
+			`${count} ${plural("en", count, { one: "report", other: "reports" })}${notes ? ", with team notes" : ""}`,
 		privacyErased: (mode: "delete" | "anonymise", count: number) =>
-			`${count} report${count === 1 ? "" : "s"} ${mode === "delete" ? "deleted" : "anonymised"}`,
+			`${count} ${plural("en", count, { one: "report", other: "reports" })} ${mode === "delete" ? "deleted" : "anonymised"}`,
 		retention: {
-			doneReports: (count: number) => `${count} done report${count === 1 ? "" : "s"}`,
-			screenshots: (count: number) => `${count} screenshot${count === 1 ? "" : "s"}`,
-			reporterEmails: (count: number) => `${count} reporter e-mail${count === 1 ? "" : "s"}`,
-			closedInvitations: (count: number) => `${count} invitation${count === 1 ? "" : "s"}`,
-			auditEntries: (count: number) => `${count} audit entr${count === 1 ? "y" : "ies"}`,
-			expiredSessions: (count: number) => `${count} expired session${count === 1 ? "" : "s"}`,
-			strayFiles: (count: number) => `${count} stray file${count === 1 ? "" : "s"}`,
+			doneReports: (count: number) => `${count} done ${plural("en", count, { one: "report", other: "reports" })}`,
+			screenshots: (count: number) => `${count} ${plural("en", count, { one: "screenshot", other: "screenshots" })}`,
+			reporterEmails: (count: number) =>
+				`${count} reporter ${plural("en", count, { one: "e-mail", other: "e-mails" })}`,
+			closedInvitations: (count: number) =>
+				`${count} ${plural("en", count, { one: "invitation", other: "invitations" })}`,
+			auditEntries: (count: number) => `${count} audit ${plural("en", count, { one: "entry", other: "entries" })}`,
+			expiredSessions: (count: number) =>
+				`${count} expired ${plural("en", count, { one: "session", other: "sessions" })}`,
+			strayFiles: (count: number) => `${count} stray ${plural("en", count, { one: "file", other: "files" })}`,
 		},
 		nothingRemoved: "nothing removed",
 		/** What a setting's `null` means, by its `ForeverKind`. */
-		nullMeans: { forever: "forever", all: "all", report: "as long as the report" },
+		nullMeans: { forever: "forever", all: "all", report: "as long as the report", noLimit: "no limit" },
 		on: "on",
 		off: "off",
 		passwordChanged: "password changed",
 		/** What a secret's rotation re-sealed, or its forget mode forgot. */
 		sealed: {
-			reporterEmails: (count: number) => `${count} reporter e-mail${count === 1 ? "" : "s"}`,
-			webhooks: (count: number) => `${count} webhook${count === 1 ? "" : "s"}`,
+			reporterEmails: (count: number) =>
+				`${count} reporter ${plural("en", count, { one: "e-mail", other: "e-mails" })}`,
+			webhooks: (count: number) => `${count} ${plural("en", count, { one: "webhook", other: "webhooks" })}`,
 			mailServer: () => "the mail server's password",
-			jobs: (count: number) => `${count} queued e-mail${count === 1 ? "" : "s"}`,
-			screenshots: (count: number) => `${count} screenshot${count === 1 ? "" : "s"}`,
+			jobs: (count: number) => `${count} queued ${plural("en", count, { one: "e-mail", other: "e-mails" })}`,
+			screenshots: (count: number) => `${count} ${plural("en", count, { one: "screenshot", other: "screenshots" })}`,
+			twoFactor: (count: number) => `${count} two-factor ${plural("en", count, { one: "account", other: "accounts" })}`,
 		},
+		codesLeft: (count: number) => `${count} ${plural("en", count, { one: "code", other: "codes" })} left`,
 		allProjectsAccess: "all projects",
-		projectsAccess: (count: number) => `${count} project${count === 1 ? "" : "s"}`,
+		projectsAccess: (count: number) => `${count} ${plural("en", count, { one: "project", other: "projects" })}`,
 	},
 	/** Settings → General, the hub-wide basics (admin). */
 	generalSettings: {
 		title: "General",
-		intro: "What this hub is called, and how its bell of notifications behaves.",
+		intro: "What this hub is called, how its bell of notifications behaves, its default language, and the tips.",
 		hubName: "Hub name",
 		hubNameHint: "The sign-in and invitation pages keep the name FixThisPlz.",
 		characters: "characters",
@@ -714,6 +952,12 @@ const en = {
 			notificationRefreshSeconds: "How often an open dashboard asks for new notifications.",
 			notificationRetentionDays: "How long the bell's notifications are kept, read or not.",
 		},
+		defaultLanguage: "Default language",
+		defaultLanguageHint:
+			"For whoever chose no language and whose browser asks for none the hub speaks, and for invitations and chat webhook messages.",
+		tipsRow: "Tips",
+		tipsEnabled: "Show tips to everyone",
+		tipsHint: "Short good-practice notes where they apply; each person can still hide them.",
 	},
 	/** Settings → E-mail: the mail server form (admin). */
 	mailServer: {
@@ -775,6 +1019,8 @@ const en = {
 		templates: {
 			invitation: "Invitation",
 			passwordChanged: "Password changed",
+			apiKeyCreated: "API key created",
+			twoFactorDisabled: "Two-factor turned off",
 			passwordReset: "Password reset",
 			signInLink: "Sign-in link",
 			newReport: "New report",
@@ -856,6 +1102,9 @@ const en = {
 		keepAllOf: (field: string) => `Keep them all: ${field}`,
 		keepAsReport: "As long as the report",
 		keepAsReportOf: (field: string) => `As long as the report: ${field}`,
+		orNoLimit: "or no limit",
+		noLimit: "No limit",
+		noLimitOf: (field: string) => `No limit: ${field}`,
 		restore: "Restore the default",
 		restoreLabel: (field: string) => `Restore the default of ${field}`,
 		valuesTitle: "Values",
@@ -869,6 +1118,57 @@ const en = {
 		intro: "Your own options for this dashboard, on every device you sign in from.",
 		closeOnClickOutside: "Close the report when I click outside it",
 		closeOnClickOutsideHint: "Otherwise it closes with its ✕ button or Escape.",
+		showTips: "Show the tips",
+		showTipsHint: "Short good-practice notes where they apply, each with Hide this tip.",
+		showHiddenTips: "Show the hidden tips again",
+		hiddenTipsShown: "Every tip you hid is shown again.",
+	},
+	/** The good-practice tips (spec §9). */
+	tips: {
+		hide: "Hide this tip",
+		hideLabel: (title: string) => `Hide the tip: ${title}`,
+		items: {
+			"triage-first": {
+				title: "Triage first",
+				text: "Move each new report to Confirmed, Won't fix or Duplicate, so nothing waits unseen.",
+			},
+			"one-owner": {
+				title: "One owner",
+				text: "Assign one person, so everyone knows who is on it.",
+			},
+			"priority-impact": {
+				title: "Priority is impact",
+				text: "Set the priority by the harm to users, not by how loud the request is.",
+			},
+			"duplicate-note": {
+				title: "Point to the original",
+				text: "Mention the original report in a note, so its history stays in one place.",
+			},
+			"notes-findings": {
+				title: "Write what you tried",
+				text: "Note what you found and tried: the next person starts from there.",
+			},
+			"allowed-addresses": {
+				title: "The key is public",
+				text: "The project's key is in your site's pages: the allowed addresses are what protects it.",
+			},
+			"few-statuses": {
+				title: "Keep the list short",
+				text: "Rename statuses and priorities freely, but keep few: a short list is one people use.",
+			},
+			"chat-webhook": {
+				title: "Tell the team chat",
+				text: "Send new reports to your team's chat, so they are triaged the same day.",
+			},
+			retention: {
+				title: "Keep only what you need",
+				text: "Screenshots can show personal data: keep them only as long as you need them.",
+			},
+			"api-keys-read-only": {
+				title: "Read-only for reading",
+				text: "Use a read-only key for exports and dashboards: a leaked one then changes nothing.",
+			},
+		},
 	},
 	/** A project's Statuses and priorities topic (admin). */
 	tracker: {
@@ -1179,7 +1479,7 @@ const en = {
 		noAuthor: "—",
 		expires: "Link",
 		expired: "Expired",
-		expiresIn: (days: number) => `Expires in ${days} ${days === 1 ? "day" : "days"}`,
+		expiresIn: (days: number) => `Expires in ${days} ${plural("en", days, { one: "day", other: "days" })}`,
 		resend: "Resend",
 		resendLabel: (email: string) => `Resend the invitation to ${email}`,
 		resending: "Resending…",
@@ -1227,6 +1527,15 @@ const en = {
 		removeSubmit: "Delete the account",
 		removing: "Deleting…",
 		removedDone: (name: string) => `The account of ${name} was deleted.`,
+		twoFactorTag: "Two-factor",
+		twoFactorTitle: "Two-factor",
+		twoFactorOn: (name: string) => `${name} uses two-factor.`,
+		turnOffTwoFactor: "Turn off two-factor",
+		turnOffTwoFactorTitle: (name: string) => `Turn off the two-factor of ${name}?`,
+		turnOffTwoFactorBody: (name: string) =>
+			`Only for someone who lost both their phone and their recovery codes. ${name} is signed out everywhere and told by e-mail, and can turn it on again from their profile.`,
+		turningOffTwoFactor: "Turning off…",
+		twoFactorTurnedOff: (name: string) => `The two-factor of ${name} is off.`,
 	},
 	invitation: {
 		title: "Join the team",
@@ -1247,8 +1556,11 @@ const en = {
 
 export type Messages = typeof en;
 
-/** The messages of the dashboard's language. */
-export const messages: Messages = en;
+/**
+ * The messages of the dashboard's language: the hub writes it in `<html lang>` when it serves the page, and this
+ * module is the first one `main.tsx` loads, so every other module (and `Intl` in `format.ts`) reads the right one.
+ */
+export const messages: Messages = globalThis.document?.documentElement.lang === "fr" ? fr : en;
 
 /** The dashboard's text for a failed request: by its `hub_*` code, never the server's own wording. */
 export function errorMessage(error: unknown): string {

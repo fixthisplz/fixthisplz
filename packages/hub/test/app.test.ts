@@ -25,12 +25,24 @@ describe("createApp", () => {
 			"/api/v1/sign-in/link": ["post"],
 			"/api/v1/password/reset": ["post"],
 			"/api/v1/sign-in/link/verify": ["post"],
+			"/api/v1/sign-in/two-factor": ["post"],
 			"/api/v1/me": ["get", "patch"],
 			"/api/v1/me/preferences": ["get", "patch"],
+			"/api/v1/me/tips": ["delete", "get"],
+			"/api/v1/me/tips/{id}/dismiss": ["post"],
+			"/api/v1/me/two-factor": ["get"],
+			"/api/v1/me/two-factor/setup": ["post"],
+			"/api/v1/me/two-factor/confirm": ["post"],
+			"/api/v1/me/two-factor/disable": ["post"],
+			"/api/v1/me/two-factor/recovery-codes": ["post"],
 			"/api/v1/me/notifications": ["get", "put"],
 			"/api/v1/me/password": ["post"],
 			"/api/v1/me/sessions": ["get"],
 			"/api/v1/me/sessions/{id}": ["delete"],
+			"/api/v1/me/keys": ["get", "post"],
+			"/api/v1/me/keys/{id}": ["delete"],
+			"/api/v1/api-keys": ["get"],
+			"/api/v1/api-keys/{id}": ["delete"],
 			"/api/v1/notifications": ["get"],
 			"/api/v1/notifications/unread": ["get"],
 			"/api/v1/notifications/{id}/read": ["post"],
@@ -75,10 +87,12 @@ describe("createApp", () => {
 			"/api/v1/invitations/accept/{token}": ["get", "post"],
 			"/api/v1/users": ["get"],
 			"/api/v1/users/{id}": ["delete", "get", "patch"],
+			"/api/v1/users/{id}/two-factor": ["delete"],
 			"/api/v1/settings/general": ["get", "patch"],
 			"/api/v1/settings/delivery": ["get", "patch"],
 			"/api/v1/settings/privacy": ["get", "patch"],
 			"/api/v1/settings/passwords": ["get", "patch"],
+			"/api/v1/settings/security": ["get", "patch"],
 			"/api/v1/settings/backups": ["get", "patch"],
 			"/api/v1/settings/email": ["delete", "get", "put"],
 			"/api/v1/settings/email/test": ["post"],
@@ -95,6 +109,18 @@ describe("createApp", () => {
 			"/api/v1/privacy/reporter/export": ["post"],
 			"/api/v1/privacy/reporter/erase": ["post"],
 		});
+	});
+});
+
+describe("the caller", () => {
+	it("is nobody without a session and the signed-in person with one", async () => {
+		const { app } = testApp();
+		const session = await signedIn(app);
+
+		expect((await call(app, "GET", "/api/v1/me")).status).toBe(401);
+		const me = await call(app, "GET", "/api/v1/me", { session });
+		expect(me.status).toBe(200);
+		expect(await me.json()).toMatchObject({ user: { email: ADMIN.email, role: "admin" } });
 	});
 });
 

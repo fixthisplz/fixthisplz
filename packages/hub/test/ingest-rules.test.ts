@@ -174,6 +174,25 @@ describe("WindowLimit", () => {
 		expect(limit.take("a")).toBe(true);
 	});
 
+	it("reads its max and window on every take when given as functions, so a changed setting applies at once", () => {
+		let now = 0;
+		let max = 1;
+		let windowMs = 1000;
+		const limit = new WindowLimit(
+			() => max,
+			() => windowMs,
+			() => now,
+		);
+		limit.take("a");
+
+		expect(limit.take("a")).toBe(false);
+		max = 2;
+		expect(limit.take("a")).toBe(true);
+		now = 1500;
+		windowMs = 2000;
+		expect(limit.isFull("a")).toBe(true);
+	});
+
 	it("does not count a refused take", () => {
 		let now = 0;
 		const limit = new WindowLimit(1, 1000, () => now);

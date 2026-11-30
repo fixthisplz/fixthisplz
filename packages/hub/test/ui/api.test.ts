@@ -49,6 +49,18 @@ describe("createApiClient", () => {
 		await expect(api.postForBlob("/x", {})).rejects.toEqual(new ApiError(409, "hub_privacy_changed", "m"));
 	});
 
+	it("reads the seconds of a refusal's Retry-After, null without one", async () => {
+		const locked = createApiClient(
+			vi.fn(async () =>
+				json({ code: "hub_sign_in_locked", message: "m" }, { status: 429, headers: { "Retry-After": "3600" } }),
+			),
+		);
+		const refused = createApiClient(vi.fn(async () => json({ code: "hub_forbidden", message: "m" }, { status: 403 })));
+
+		await expect(locked.post("/sign-in/two-factor", {})).rejects.toMatchObject({ retryAfterSeconds: 3600 });
+		await expect(refused.get("/x")).rejects.toMatchObject({ retryAfterSeconds: null });
+	});
+
 	it("sends a JSON body on writes", async () => {
 		const fetchMock = vi.fn(async () => json({ ok: true }));
 		const api = createApiClient(fetchMock);

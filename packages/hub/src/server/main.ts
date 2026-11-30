@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { startSetup } from "./auth/setup.js";
+import { applyTwoFactorReset } from "./auth/two-factor.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
 import { packageFolders } from "./folders.js";
@@ -26,6 +27,7 @@ try {
 	applyErasureLedger({ db, dataDir: config.dataDir, log: logToStdout });
 	const setupCode = startSetup(db, logToStdout);
 	const mailers = createMailers({ db, config, log: logToStdout });
+	applyTwoFactorReset({ db, config, log: logToStdout }, mailers.current() !== undefined);
 	if (config.allowLocalWebhooks) logToStdout({ level: "warn", message: "local webhooks allowed" });
 	const handlers = jobHandlers({ db, config, mailers, resolve: systemResolve, log: logToStdout });
 	const worker = createWorker({

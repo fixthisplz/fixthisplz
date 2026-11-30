@@ -5,6 +5,7 @@ import { FormAlert } from "../../FormAlert.js";
 import { errorMessage, messages } from "../../messages.js";
 import { useOrigins } from "../../project-queries.js";
 import { queryKeys } from "../../query-client.js";
+import { Tip } from "../../Tip.js";
 
 const text = messages.projects;
 
@@ -38,6 +39,7 @@ export function AddressesTopic({ projectId, canEdit }: { projectId: number; canE
 	return (
 		<>
 			<p className="pane-intro">{text.originsIntro}</p>
+			<Tip id="allowed-addresses" />
 			{origins.isPending ? <p className="muted">{messages.loading}</p> : null}
 			{origins.isError ? <p className="alert">{errorMessage(origins.error)}</p> : null}
 			{origins.data?.length === 0 ? <p className="warning">{text.originsEmpty}</p> : null}

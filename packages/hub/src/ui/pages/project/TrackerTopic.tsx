@@ -16,6 +16,7 @@ import { queryKeys } from "../../query-client.js";
 import { usePriorities, useReportsChanged, useStatuses } from "../../report-queries.js";
 import { Section } from "../../Section.js";
 import { Select } from "../../Select.js";
+import { Tip } from "../../Tip.js";
 import { movedKeys } from "../../tracker.js";
 import { valuesOf } from "../../tracker-values.js";
 
@@ -68,6 +69,7 @@ export function TrackerTopic({ project }: { project: Project }) {
 	return (
 		<>
 			<p className="pane-intro">{text.intro}</p>
+			<Tip id="few-statuses" />
 			{[
 				{ kind: statusKind, query: statuses },
 				{ kind: priorityKind, query: priorities },

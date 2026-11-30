@@ -17,9 +17,11 @@ vi.mock("../../src/ui/api.js", async (original) => ({
 
 const text = messages.bell;
 const ME: Me = {
-	user: { id: "u-me", name: "Rob", email: "rob@example.com", role: "member" },
+	user: { id: "u-me", name: "Rob", email: "rob@example.com", role: "member", language: "en", languageChoice: null },
 	csrfToken: "t",
 	hub: { name: "Acme bugs", notificationRefreshSeconds: 30 },
+	twoFactor: { enabled: false, required: false },
+	tips: { enabled: false },
 };
 const item = (id: number, change: Partial<HubNotification> = {}): HubNotification => ({
 	id,

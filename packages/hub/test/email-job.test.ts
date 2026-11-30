@@ -117,6 +117,45 @@ describe("invitation e-mails", () => {
 	});
 });
 
+describe("the language of the e-mails", () => {
+	it("writes an invitation in the hub's default language, with the date in it, in UTC", async () => {
+		const hub = await hubWith({ email: true });
+		changeGeneralSettings(hub.db, { defaultLanguage: "fr" });
+		await call(hub.app, "PATCH", "/api/v1/me", { session: hub.session, body: { language: "en" } });
+
+		await invite(hub);
+		await runJobs(hub);
+
+		const [email] = hub.mailer.sent;
+		expect(email?.subject).toBe(`[FixThisPlz] ${ADMIN.name} vous invite à rejoindre l’équipe`);
+		expect(email?.text).toMatch(/Le lien fonctionne jusqu’au \d{1,2} \p{L}+ \d{4} à \d{2}:\d{2} UTC/u);
+	});
+
+	// Three hubs, each signing in and changing a password (scrypt): longer than the default timeout on a loaded machine.
+	it("writes a person's e-mail in their language, else in the hub's default", { timeout: 60_000 }, async () => {
+		for (const [choice, hubDefault, subject] of [
+			["fr", "en", "[FixThisPlz] Votre mot de passe a été modifié"],
+			[null, "fr", "[FixThisPlz] Votre mot de passe a été modifié"],
+			[null, "en", "[FixThisPlz] Your password was changed"],
+		] as const) {
+			const hub = await hubWith({ email: true });
+			changeGeneralSettings(hub.db, { defaultLanguage: hubDefault });
+			await call(hub.app, "PATCH", "/api/v1/me", { session: hub.session, body: { language: choice } });
+			// The browser's language never decides an e-mail.
+			const response = await call(hub.app, "POST", "/api/v1/me/password", {
+				session: hub.session,
+				headers: { "accept-language": "en" },
+				body: { currentPassword: ADMIN.password, newPassword: "a brand new password" },
+			});
+			expect(response.status).toBe(200);
+
+			await runJobs(hub);
+
+			expect(hub.mailer.sent.map((email) => email.subject)).toEqual([subject]);
+		}
+	});
+});
+
 describe("password changed e-mails", () => {
 	it("tells the account's owner after a change, and nothing without SMTP", async () => {
 		for (const email of [true, false]) {
