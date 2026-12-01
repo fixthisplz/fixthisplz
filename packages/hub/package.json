@@ -1,6 +1,6 @@
 {
 	"name": "@fixthisplz/hub",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"private": true,
 	"description": "FixThisPlz hub: the self-hosted server that receives reports and the dashboard to triage and fix them.",
 	"license": "MIT",

@@ -1,6 +1,6 @@
 {
 	"name": "@fixthisplz/widget",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "FixThisPlz reporting widget: element picker, report form, screenshot, annotation and automatic context.",
 	"keywords": [
 		"fixthisplz",
