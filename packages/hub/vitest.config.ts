@@ -7,6 +7,13 @@ export default defineProject({
 			{ find: /^@fixthisplz\/schema$/, replacement: new URL("../schema/src/index.ts", import.meta.url).pathname },
 		],
 	},
-	// e2e/ holds the Playwright tests (playwright.config.ts).
-	test: { name: "hub", environment: "node", exclude: [...configDefaults.exclude, "e2e/**"] },
+	test: {
+		name: "hub",
+		environment: "node",
+		// e2e/ holds the Playwright tests (playwright.config.ts).
+		exclude: [...configDefaults.exclude, "e2e/**"],
+		// Each account costs Better Auth's fixed scrypt (hash, then verify at sign-in): a test with several accounts
+		// takes ~2.5 s alone and up to ~10 s when the whole suite loads every core, past Vitest's default 5 s.
+		testTimeout: 30_000,
+	},
 });
