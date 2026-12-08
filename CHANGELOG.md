@@ -4,7 +4,9 @@ The product changelog of FixThisPlz, one entry per release of the whole project.
 
 ## [Unreleased]
 
-To be released as **0.1.0, "V1 hub"**, the first release: `@fixthisplz/schema` 0.1.0 and `@fixthisplz/widget` 0.1.0 on npm, and the hub 0.1.0 as the Docker image `ghcr.io/fixthisplz/hub:0.1.0` (roadmap stage V1). When it is published, this heading becomes `## [0.1.0] - <date>`.
+## [0.1.0] - 2026-12-01
+
+First release, **"V1 hub"**: `@fixthisplz/schema` 0.1.0 and `@fixthisplz/widget` 0.1.0 on npm, and the hub 0.1.0 as the Docker image `ghcr.io/fixthisplz/hub:0.1.0` (roadmap stage V1).
 
 ### Added
 
@@ -30,4 +32,5 @@ To be released as **0.1.0, "V1 hub"**, the first release: `@fixthisplz/schema` 0
 - A strict Content-Security-Policy, CSRF and `Origin` checks on the dashboard, sign-in lockouts, and hashed API keys with their own rate limits.
 - npm packages published with provenance, and the hub's image with a build provenance attestation.
 
-[Unreleased]: https://github.com/fixthisplz/fixthisplz/commits/main
+[Unreleased]: https://github.com/fixthisplz/fixthisplz/compare/%40fixthisplz%2Fhub%400.1.0...HEAD
+[0.1.0]: https://github.com/fixthisplz/fixthisplz/releases/tag/%40fixthisplz%2Fhub%400.1.0

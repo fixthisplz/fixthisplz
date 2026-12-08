@@ -3,7 +3,7 @@
 **Let your users tell you what's broken.**
 An open-source, self-hosted tool for human bug reporting: a drop-in widget for any website or app, an annotated screenshot, the technical context attached automatically, and a **lightweight built-in tracker** to triage and fix, with optional sync to the tools your team already uses.
 
-> **Status: V1 is built, not released yet.** The widget, the shared schema and the self-hosted hub with its tracker work and are tested end to end; the first release (`0.1.0` on npm, the hub's image on `ghcr.io`) is being prepared. Closing the loop with the reporter (V2) and syncing with other trackers (V3) come next: see the [roadmap](#roadmap).
+> **Status: V1 is released, as 0.1.0.** The widget and the shared schema are on npm, and the self-hosted hub with its tracker is on `ghcr.io` as a Docker image. Closing the loop with the reporter (V2) and syncing with other trackers (V3) come next: see the [roadmap](#roadmap).
 > Feedback is very welcome: open an issue or start a discussion.
 
 ---
@@ -69,22 +69,20 @@ And because many freelancers and small agencies have **no tracker at all** (bugs
 
 ## Quick start
 
-You need a server (or your machine) with Docker, or Node 24 and pnpm. The hub's image is not on `ghcr.io` yet: until the first release, build it from this repository.
+You need a server (or your machine) with Docker, or Node 24 and pnpm.
 
 **1. Run the hub**
 
 With Docker:
 
 ```bash
-git clone https://github.com/fixthisplz/fixthisplz.git && cd fixthisplz
-docker build -f packages/hub/Dockerfile -t fixthisplz-hub .
 docker run -d --name fixthisplz --stop-timeout 30 -p 3000:3000 -v fixthisplz:/data \
   -e FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" -e FIXTHISPLZ_URL=http://localhost:3000 \
-  fixthisplz-hub
+  ghcr.io/fixthisplz/hub:0.1.0
 docker logs fixthisplz     # prints the setup code
 ```
 
-Keep the secret somewhere safe: the hub seals data with it and refuses to start with another one. On a server with a domain, [`packages/hub/compose.yaml`](packages/hub/compose.yaml) runs the hub behind [Caddy](https://caddyserver.com), which gets the HTTPS certificate: see [Compose and Caddy](packages/hub/README.md#compose-and-caddy).
+Keep the secret somewhere safe: the hub seals data with it and refuses to start with another one. On a server with a domain, [`packages/hub/compose.yaml`](packages/hub/compose.yaml) runs the hub behind [Caddy](https://caddyserver.com), which gets the HTTPS certificate: see [Compose and Caddy](packages/hub/README.md#compose-and-caddy). You can also [build the image from source](packages/hub/README.md#run-it-with-docker).
 
 Or from source, with Node 24 and pnpm (`corepack enable`):
 
@@ -110,7 +108,7 @@ FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" FIXTHISPLZ_URL=http://localhost:3
 </script>
 ```
 
-With a bundler, `npm install @fixthisplz/widget` and the same `FixThisPlz.init()` (once the package is published).
+With a bundler, `npm install @fixthisplz/widget` and the same `FixThisPlz.init()`.
 
 **4. That's it.** Reports land in the hub's inbox, ready to triage. Optionally, add an e-mail server in *Settings → E-mail*, or a webhook to Slack, Discord, Teams or your own endpoint in the project's *Notifications* topic.
 
@@ -230,7 +228,7 @@ Saying no keeps the project small and maintainable. FixThisPlz will **not**:
 | Stage | Scope | State |
 |---|---|---|
 | **V0, extract** | Standalone `widget` package extracted from the WordPress plugin; the plugin (with its tracker) is the first backend | Done |
-| **V1, hub** | Self-hosted hub with the built-in tracker ported from the plugin: inbox, list, board, statuses, priorities, assignees, notes, history; in-hub, e-mail and webhook notifications (signed JSON, Slack, Discord, Teams); API keys and the API reference; two-factor; English and French; in-app good-practice tips | Built, release in preparation |
+| **V1, hub** | Self-hosted hub with the built-in tracker ported from the plugin: inbox, list, board, statuses, priorities, assignees, notes, history; in-hub, e-mail and webhook notifications (signed JSON, Slack, Discord, Teams); API keys and the API reference; two-factor; English and French; in-app good-practice tips | Released (0.1.0) |
 | **V2, close the loop** | Reporter status page, *needs info* questions, resolution notes sent to the reporter | Next |
 | **V3, integrations** | Slack, Discord and Teams apps, sync (GitHub, GitLab, Linear, Jira); the integration contract is documented; React / Vue adapters | Planned |
 | **Later** | Mobile (React Native "shake to report"), browser extension for testers | Ideas |
@@ -250,7 +248,7 @@ Saying no keeps the project small and maintainable. FixThisPlz will **not**:
 
 ## Contributing
 
-FixThisPlz is young: V1 is built, and V2 and V3 are still open to shape.
+FixThisPlz is young: V1 is released, and V2 and V3 are still open to shape.
 
 - 💬 **Discuss the vision**: open an issue or a discussion; disagreement is welcome
 - 🧩 **Build an integration or adapter**: look for the `good first issue` and `integration` labels

@@ -2,20 +2,25 @@
 
 The [FixThisPlz](https://github.com/fixthisplz/fixthisplz) hub: the self-hosted server that receives the widget's reports, and the dashboard to triage and fix them. One Node process serves the HTTP API and the dashboard, with its data in one SQLite file.
 
-> **V1, version 0.1.0, not released yet.** The hub runs from source or as a Docker image built from this repository; once released, the image is `ghcr.io/fixthisplz/hub`. It is not published to npm: its native SQLite module and Node 24 make the image and the source the supported installs. The design is in [`docs/specs/2026-11-24-v1-hub-design.md`](../../docs/specs/2026-11-24-v1-hub-design.md).
+> **V1, version 0.1.0, released.** The hub runs as the Docker image `ghcr.io/fixthisplz/hub` or from source. It is not published to npm: its native SQLite module and Node 24 make the image and the source the supported installs. The design is in [`docs/specs/2026-11-24-v1-hub-design.md`](../../docs/specs/2026-11-24-v1-hub-design.md).
 
 What it holds: the first-run setup; signing in with a password, an e-mailed link and [two-factor](#two-factor); the profile (name, language, password, two-factor, sessions, [API keys](#api-keys), notifications); projects with their allowed addresses, public keys, per-project rights and widget settings; the team (invitations, roles and access); the public endpoint the widget sends reports to; the tracker (inbox, reports list, board, report page with status, priority, assignee, notes with mentions and history, bulk actions, search, CSV export, each project's statuses and priorities, [good-practice tips](#tips)); the notifications (a job queue, the bell, e-mails, per-project webhooks with their delivery log); the settings (Team, General, E-mail, Webhooks, Jobs, Privacy, Security, Audit and Backups for admins, Preferences for everyone); the audit of sensitive actions, encryption at rest, retention, reporter export and erasure, backups, the health checks and `/status`; the widget served from the hub; the [management API](#the-management-api) with its reference page `/api/docs`; the dashboard and e-mails in [English and French](#languages).
 
 ## Run it with Docker
 
-The image is built from the repository root (the workspace is its context) and is not published yet:
+```sh
+docker run -d --name fixthisplz --stop-timeout 30 -p 3000:3000 -v fixthisplz:/data \
+  -e FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" -e FIXTHISPLZ_URL=http://localhost:3000 \
+  ghcr.io/fixthisplz/hub:0.1.0
+docker logs fixthisplz     # the setup code (see First run)
+```
+
+The image is built for `linux/amd64` and `linux/arm64`; check its provenance with `gh attestation verify oci://ghcr.io/fixthisplz/hub:0.1.0 --repo fixthisplz/fixthisplz`.
+
+To run unreleased changes, or as a contributor, build the image from the repository root (the workspace is its context), then run `fixthisplz-hub` instead of `ghcr.io/fixthisplz/hub:0.1.0`:
 
 ```sh
 docker build -f packages/hub/Dockerfile -t fixthisplz-hub .
-docker run -d --name fixthisplz --stop-timeout 30 -p 3000:3000 -v fixthisplz:/data \
-  -e FIXTHISPLZ_SECRET="$(openssl rand -base64 32)" -e FIXTHISPLZ_URL=http://localhost:3000 \
-  fixthisplz-hub
-docker logs fixthisplz     # the setup code (see First run)
 ```
 
 Keep the secret: the hub refuses to start with another one (see [Encryption at rest](#encryption-at-rest)); with Docker or Compose secrets, give `FIXTHISPLZ_SECRET_FILE` instead. The image holds the hub's production files only (`pnpm deploy`, then `scripts/prune-deploy.mjs` drops the optional peers pnpm links from the workspace) and runs Node 24 on Alpine as the unprivileged `node` user under `dumb-init`, keeps everything it writes in the `/data` volume (so it also runs with `--read-only`), listens on 3000 and checks itself with `HEALTHCHECK` on `/health/ready`. `docker stop` sends `SIGTERM`: the hub stops taking requests, lets the jobs in flight finish (up to 10 seconds), then closes the database; `--stop-timeout 30` leaves it the time to do so. The CI builds the image and runs [`scripts/docker-smoke.sh`](../../scripts/docker-smoke.sh) on it: ready on an empty read-only volume, setup code logged, widget served, not root, a clean stop within the grace, and the size under its budget.

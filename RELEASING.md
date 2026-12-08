@@ -6,13 +6,14 @@
 
 ## One-time setup
 
-Needs an npm account with two-factor authentication, owner of the `fixthisplz` npm organization, and npm 11.15.0 or later on your machine (for `npm stage` and `npm trust`).
+Needs an npm account with two-factor authentication, owner of the `fixthisplz` npm organization, and npm 11 on your machine (11.15.0 or later, for `npm stage`). npm 12 requires Node 24.15 or later: on an older Node 24, run `npm install -g npm@11`, then `hash -r`.
 
 ### GitHub (`fixthisplz/fixthisplz`)
 
-1. **Settings → Actions → General**: allow GitHub Actions to create and approve pull requests (the workflow opens the version pull request).
-2. **Settings → Environments → New environment** `npm`: add yourself as a required reviewer, and limit deployment branches to `main`.
+1. **Settings → Actions → General**: allow GitHub Actions to create and approve pull requests (the workflow opens the version pull request). The option is greyed out until the organization allows it first, in [its own Actions settings](https://github.com/organizations/fixthisplz/settings/actions). The workflow permissions can stay read-only: `release.yml` grants its permissions per job.
+2. **Settings → Environments → New environment** `npm`: add yourself as a required reviewer (leave "Prevent self-review" unchecked), and limit deployment branches to `main`. Without a required reviewer, GitHub does not pause: the job runs at once.
 3. **Settings → Environments → New environment** `ghcr`: the same, a required reviewer and `main` only. See [The hub's image](#the-hubs-image).
+4. On the organization, **Settings → Packages → Package creation** ([link](https://github.com/organizations/fixthisplz/settings/packages)): allow public packages. Until then, the hub package's "Public" visibility is greyed out ("disabled by organization administrators").
 
 ### npm: create the packages
 
@@ -28,7 +29,9 @@ for name in schema widget; do
 done
 ```
 
-npm creates each package with a `0.0.0-stage` placeholder and queues the staged `0.0.0`. Reject the staged `0.0.0` (npmjs.com → the package → **Staged Packages** → Reject): the first real version is `0.1.0`, published by the workflow.
+npm creates each package with a `0.0.0-stage` placeholder and queues the staged `0.0.0`, which shows the status `validating` for a while and cannot be rejected until then.
+
+**Keep the staged `0.0.0` until the first real publish (`0.1.0`, by the workflow) has succeeded.** Rejecting it earlier deletes the whole package: trusted publishing then fails with 404, and the bootstrap must be staged again. Once `0.1.0` is out, reject it on npmjs.com → the package → **Staged Packages** → Reject (`npm stage reject <id>` returns 404). The `0.0.0-stage` placeholder stays in the version list afterwards; that is harmless, since `latest` is `0.1.0`.
 
 If staging is not available on your account, publish `0.1.0` by hand instead: merge the version pull request, reject the publish job's deployment, then on the merged `main` run `pnpm install --frozen-lockfile && pnpm build && pnpm changeset publish` (it asks for your 2FA code) and `git push --follow-tags`, and create the two GitHub releases by hand. `0.1.0` then has no provenance; the following versions do.
 
@@ -36,7 +39,7 @@ If staging is not available on your account, publish `0.1.0` by hand instead: me
 
 Do this **less than 48 hours before merging the version pull request**: a trusted publisher that has not published within 48 hours expires.
 
-For each package, on npmjs.com → the package → **Settings → Trusted publishing → GitHub Actions**:
+For each package, on npmjs.com → the package → **Settings → Trusted Publisher → GitHub Actions** (not from the command line: `npm trust github` returns 404):
 
 | Field | Value |
 |---|---|
@@ -44,16 +47,9 @@ For each package, on npmjs.com → the package → **Settings → Trusted publis
 | Repository | `fixthisplz` |
 | Workflow filename | `release.yml` |
 | Environment | `npm` |
-| Allowed actions | **publish** (direct publishing is opt-in; Changesets does not support staged publishing) |
+| Allowed actions | **Allow npm publish** checked (direct publishing is opt-in; Changesets does not support staged publishing) |
 
-Or from the command line:
-
-```sh
-npm trust github @fixthisplz/schema --file release.yml --repo fixthisplz/fixthisplz --env npm --allow-publish
-npm trust github @fixthisplz/widget --file release.yml --repo fixthisplz/fixthisplz --env npm --allow-publish
-```
-
-Then, for each package, **Settings → Publishing access → Require two-factor authentication and disallow tokens**. Trusted publishing keeps working.
+Then, for each package, **Settings → Publishing access → Require two-factor authentication and disallow bypass 2fa tokens (recommended)**. Trusted publishing keeps working.
 
 ## Release flow
 
@@ -77,7 +73,7 @@ The `image-go`, `image-build` and `image` jobs of the release workflow run after
 
 The jobs use the workflow's `GITHUB_TOKEN` (`packages: write`), no personal token. Every third-party action is pinned by commit SHA.
 
-**The first push** creates the package `fixthisplz/hub` on GitHub, **private**. Then, once, on github.com → the organization → **Packages → hub → Package settings**: check that it is linked to `fixthisplz/fixthisplz` (the source annotation does it; else **Connect repository**), give the repository's Actions write access if it asks, and **Change visibility → Public**. Until then `docker pull` needs a sign-in.
+**The first push** creates the package `fixthisplz/hub` on GitHub, **private**. Then, once, on github.com → the organization → **Packages → hub → Package settings**: check that it is linked to `fixthisplz/fixthisplz` (the source annotation does it; else **Connect repository**), give the repository's Actions write access if it asks, and **Change visibility → Public** (greyed out until the organization allows public packages, see [One-time setup](#github-fixthisplzfixthisplz)). Until then `docker pull` needs a sign-in.
 
 **Check** on a machine without the repository:
 
@@ -94,16 +90,18 @@ gh attestation verify oci://ghcr.io/fixthisplz/hub:0.1.0 --repo fixthisplz/fixth
 
 ## Publishing V1, step by step
 
+V1, version 0.1.0, was published on 2026-12-01 following this procedure. It stays the reference for a first release.
+
 Each **STOP** is the maintainer's go; nothing goes further without it.
 
 1. Every step of V1 is committed on its feature branch and CI is green on the private `origin`. Check V1 in a browser at 390, 768 and 1280 px, in English and French. **STOP.**
 2. Fast-forward `main` to the feature branch and push it to `origin` (private). **STOP.**
-3. The npm one-time setup above: create the packages with staged publishing, two-factor publishing only; the trusted publishers less than 48 hours before step 5. The `npm` and `ghcr` environments. **STOP: the maintainer does it.**
+3. The one-time setup above: create the packages with staged publishing and keep their staged `0.0.0`, two-factor publishing only; the trusted publishers less than 48 hours before step 5. The organization settings for pull requests and public packages, the `npm` and `ghcr` environments. **STOP: the maintainer does it.**
 4. `git push public main`: this brings the release workflow and the pending changesets to the public repository, and the workflow opens **`chore: version packages`** (schema, widget and hub to 0.1.0). **STOP.**
-5. Review and merge the version pull request. **STOP.**
+5. Before merging, check that the `npm` and `ghcr` environments both have a required reviewer and deployment branches limited to `main`: without a reviewer, GitHub does not pause, and 0.1.0 was published straight away, without the approval gate. Then review and merge the version pull request. **STOP.**
 6. The workflow runs the checks, packs, and waits on `npm`; approving it publishes the schema and the widget with provenance, pushes the three tags and creates the three GitHub releases. **STOP: approve the environment.**
 7. The image jobs wait on `ghcr`; approving them builds, checks and pushes `ghcr.io/fixthisplz/hub:0.1.0`, `:0.1` and `:latest`. Then make the package public and check its repository link (above). **STOP: approve the environment, set the visibility.**
-8. Check: `npm view @fixthisplz/widget` and `npm view @fixthisplz/schema`, `npm audit signatures` in a project that installs them, the image as above, and the jsDelivr snippet of the widget's README.
+8. Check: `npm view @fixthisplz/widget` and `npm view @fixthisplz/schema`, `npm audit signatures` in a project that installs them, the image as above, and the jsDelivr snippet of the widget's README. Then reject the staged `0.0.0` of each package (see [npm: create the packages](#npm-create-the-packages)).
 9. In [`packages/hub/compose.yaml`](packages/hub/compose.yaml), replace the `build:` lines with `image: ghcr.io/fixthisplz/hub:0.1.0`, and in the READMEs the "build it from this repository" steps with the published image; date the `0.1.0` entry of [`CHANGELOG.md`](CHANGELOG.md). Fetch the merged public `main` back into `origin`.
 
 ## Check the provenance

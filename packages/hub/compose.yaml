@@ -5,11 +5,7 @@
 #      `docker compose logs hub`.
 services:
   hub:
-    # Built from this repository until the image is published. Once it is, replace the three build lines with:
-    # image: ghcr.io/fixthisplz/hub:0.1.0
-    build:
-      context: ../..
-      dockerfile: packages/hub/Dockerfile
+    image: ghcr.io/fixthisplz/hub:0.1.0
     env_file: .env
     environment:
       # Caddy is the only client the hub sees: the visitor's address comes from X-Forwarded-For.
