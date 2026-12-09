@@ -1,6 +1,6 @@
 {
 	"name": "@fixthisplz/schema",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "FixThisPlz report schema and submission protocol: JSON Schema, TypeScript types, limits and error codes.",
 	"keywords": [
 		"fixthisplz",
