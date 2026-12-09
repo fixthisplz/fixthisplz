@@ -33,6 +33,7 @@ const PROJECT: Project = {
 	rights: { reports: "read", settings: "none", notifications: "none" },
 	key: null,
 	masking: null,
+	widgetDisplay: null,
 };
 const ME: Me = {
 	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "member", language: "en", languageChoice: null },

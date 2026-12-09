@@ -1,5 +1,7 @@
 export type {
+	AppearanceSettings,
 	ConsoleEntry,
+	DisplaySettings,
 	ElementRect,
 	MaskingSettings,
 	NetworkEntry,
@@ -18,6 +20,7 @@ export const SCHEMA_VERSION = 1;
 
 export { limits } from "./limits.js";
 export * from "./masking.js";
+export * from "./widget-settings.js";
 
 /** Error codes of the submission protocol v1, with the HTTP status that carries each. */
 export const errorCodes = {

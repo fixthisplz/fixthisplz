@@ -862,6 +862,7 @@ const en = {
 			"project.origin_added": "Allowed an address",
 			"project.origin_removed": "Removed an allowed address",
 			"project.masking_changed": "Changed the masking",
+			"project.widget_display_changed": "Changed the widget's appearance or display",
 			"webhook.created": "Added a webhook",
 			"webhook.changed": "Changed a webhook",
 			"webhook.deleted": "Deleted a webhook",

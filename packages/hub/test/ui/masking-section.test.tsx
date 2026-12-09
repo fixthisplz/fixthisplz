@@ -32,6 +32,7 @@ const PROJECT: Project = {
 		previousKeyExpiresAt: null,
 	},
 	masking: { enabled: true, keys: ["token", "ticket"] },
+	widgetDisplay: null,
 };
 
 beforeEach(() => {

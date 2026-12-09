@@ -37,6 +37,7 @@ export const auditActionGroups = {
 		"project.origin_added",
 		"project.origin_removed",
 		"project.masking_changed",
+		"project.widget_display_changed",
 	],
 	webhooks: [
 		"webhook.created",

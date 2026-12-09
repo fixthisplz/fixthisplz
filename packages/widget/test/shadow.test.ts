@@ -6,10 +6,12 @@ import { afterEach, test, vi } from "vitest";
 import { type CallbackOptions, FixThisPlz } from "../src/index.js";
 import { buildDialog } from "../src/lib/dialog-view.js";
 import { translator } from "../src/lib/i18n.js";
-import { inspect } from "../src/lib/inspector.js";
+import { cancelInspect, inspect } from "../src/lib/inspector.js";
 import { catalogs } from "../src/lib/messages.js";
+import { adoptStyles } from "../src/lib/styles.js";
 import { resolveOptions } from "../src/options.js";
 import hostCss from "../src/styles/host.css";
+import reporterCss from "../src/styles/reporter.css";
 
 const onSubmit = async () => ({ number: "#1" });
 const quiet = { collect: { console: false, network: false } };
@@ -130,6 +132,22 @@ function picker() {
 	const buttons = Array.from(ui.querySelectorAll("button"));
 	return { page, link, ui, result, buttons };
 }
+
+test("theme on the host forces the dialog's palette; without it the palette follows prefers-color-scheme", () => {
+	const { ui } = picker();
+	adoptStyles(ui, reporterCss);
+	const host = ui.host as HTMLElement;
+	const bar = ui.querySelector(".fixthisplz-inspect-bar") as HTMLElement;
+	const background = () => getComputedStyle(bar).backgroundColor;
+	assert.equal(background(), "#fff", "the system is light here");
+	host.setAttribute("data-theme", "dark");
+	assert.equal(background(), "#1b1530");
+	host.setAttribute("data-theme", "light");
+	assert.equal(background(), "#fff");
+	host.style.setProperty("--ftp-bg", "#eee");
+	assert.equal(background(), "#eee", "a property the page sets still wins");
+	cancelInspect();
+});
 
 test("the picker lives in the shadow root and recognises its own events by their composed path", async () => {
 	const { page, ui, result, buttons } = picker();

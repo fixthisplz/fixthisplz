@@ -34,6 +34,7 @@ function project(id: number, rights: Rights = READ, withKey = false): Project {
 				}
 			: null,
 		masking: withKey ? { enabled: true, keys: ["token"] } : null,
+		widgetDisplay: null,
 	};
 }
 

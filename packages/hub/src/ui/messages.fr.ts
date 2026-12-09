@@ -895,6 +895,7 @@ export const fr: Messages = {
 			"project.origin_added": "A autorisé une adresse",
 			"project.origin_removed": "A retiré une adresse autorisée",
 			"project.masking_changed": "A changé le masquage",
+			"project.widget_display_changed": "A changé l’apparence ou l’affichage du widget",
 			"webhook.created": "A ajouté un webhook",
 			"webhook.changed": "A modifié un webhook",
 			"webhook.deleted": "A supprimé un webhook",

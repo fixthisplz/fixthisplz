@@ -20,8 +20,25 @@
 	color: var(--fixthisplz-fg);
 	text-align: start;
 }
+.fixthisplz-ui,
+.fixthisplz-ui *,
+.fixthisplz-ui *::before,
+.fixthisplz-ui *::after {
+	box-sizing: border-box;
+}
+/* The dark palette: forced by theme: "dark" (data-theme on the host), followed from the system unless theme: "light".
+ * The same declarations twice: a selector list cannot hold a media query. */
+:host([data-theme="dark"]) .fixthisplz-ui {
+	--fixthisplz-bg: var(--ftp-bg, #1b1530);
+	--fixthisplz-fg: var(--ftp-fg, #f2eeff);
+	--fixthisplz-muted: var(--ftp-muted, #c4bcd9);
+	--fixthisplz-accent: var(--ftp-accent, #b696ff);
+	--fixthisplz-accent-fg: var(--ftp-accent-fg, #1b1530);
+	--fixthisplz-danger: var(--ftp-danger, #ff6565);
+	--fixthisplz-surface: var(--ftp-surface, #2a2245);
+}
 @media (prefers-color-scheme: dark) {
-	.fixthisplz-ui {
+	:host(:not([data-theme="light"])) .fixthisplz-ui {
 		--fixthisplz-bg: var(--ftp-bg, #1b1530);
 		--fixthisplz-fg: var(--ftp-fg, #f2eeff);
 		--fixthisplz-muted: var(--ftp-muted, #c4bcd9);
@@ -30,12 +47,6 @@
 		--fixthisplz-danger: var(--ftp-danger, #ff6565);
 		--fixthisplz-surface: var(--ftp-surface, #2a2245);
 	}
-}
-.fixthisplz-ui,
-.fixthisplz-ui *,
-.fixthisplz-ui *::before,
-.fixthisplz-ui *::after {
-	box-sizing: border-box;
 }
 /* Browser defaults only (the page's styles never get here). */
 p,

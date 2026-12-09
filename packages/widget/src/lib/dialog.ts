@@ -1,7 +1,6 @@
 /* Report dialog (spec 5, steps 3-5): accessible modal, exact technical context, optional screenshot,
  * anti-bot widget, guarded submit, confirmation and downloads. Every label comes from t(). */
 
-import type { MaskingSettings } from "@fixthisplz/schema";
 import type { Diagnostics } from "../loader.js";
 import type { ExportFormat, Submission, WidgetConfig } from "../options.js";
 import { type Captcha, CaptchaUnavailableError, mountCaptcha } from "./captcha.js";
@@ -48,8 +47,6 @@ export interface OpenDialogOptions {
 	/** The widget's shadow root, where the dialog goes. */
 	ui: ShadowRoot;
 	diagnostics: Diagnostics;
-	/** The site's masking setting, read when the flow started: the preview, the request and the downloads use it. */
-	masking: MaskingSettings;
 	element: Element | null;
 	onRetakeElement?: () => Promise<InspectResult>;
 	/** Text a previous dialog was closed with, put back in the fields. */
@@ -71,7 +68,6 @@ export function openDialog({
 	t,
 	ui,
 	diagnostics: liveDiagnostics,
-	masking,
 	element,
 	onRetakeElement,
 	unsent = null,
@@ -134,7 +130,7 @@ export function openDialog({
 			metadata: config.metadata,
 			screenshot: Boolean(shots.blob),
 			capture: shots.info,
-			masking,
+			masking: config.masking,
 		});
 	}
 

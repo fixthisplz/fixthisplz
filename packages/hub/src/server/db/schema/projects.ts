@@ -2,12 +2,15 @@ import { DEFAULT_MASKED_PARAMS } from "@fixthisplz/schema";
 import { sql } from "drizzle-orm";
 import { check, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { projectColors } from "../../../shared/project-colors.js";
+import type { StoredWidgetDisplay } from "../../../shared/widget-display.js";
 
 /**
  * One site or app (spec §8). The previous public key keeps working until its expiry after a replacement; both are
  * set or both are empty. Ids are never reused (AUTOINCREMENT), so an id kept elsewhere never points at a newer project.
  * The masking setting (on by default, with the suggested words) is what the widget applies before sending and the hub
  * again on reception; no CHECK on it (SQLite cannot add one without rebuilding the table): `maskingSchema` validates.
+ * `widgetDisplay` holds only the display and appearance values the admin set, NULL for all defaults
+ * (`widgetDisplayPatchSchema` validates).
  */
 export const projects = sqliteTable(
 	"projects",
@@ -27,6 +30,7 @@ export const projects = sqliteTable(
 			.$type<string[]>()
 			.default([...DEFAULT_MASKED_PARAMS])
 			.notNull(),
+		widgetDisplay: text("widget_display", { mode: "json" }).$type<StoredWidgetDisplay>(),
 	},
 	(table) => [
 		check(

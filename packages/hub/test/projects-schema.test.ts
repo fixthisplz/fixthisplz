@@ -36,6 +36,7 @@ describe("projects", () => {
 			archivedAt: null,
 			maskingEnabled: true,
 			maskedParams: [...DEFAULT_MASKED_PARAMS],
+			widgetDisplay: null,
 		});
 	});
 

@@ -2,7 +2,10 @@
  * TypeError naming the option: a wrong option is a bug in the host page, better seen at once than at submit time. */
 
 import {
+	type BUTTON_ICONS,
+	BUTTON_POSITIONS,
 	DEFAULT_MASKED_PARAMS,
+	DIALOG_THEMES,
 	limits,
 	type MaskingSettings,
 	normalizeMaskedParam,
@@ -10,20 +13,16 @@ import {
 } from "@fixthisplz/schema";
 import type { Messages } from "./lib/i18n.js";
 
-export const BUTTON_POSITIONS = [
-	"bottom-right",
-	"bottom-left",
-	"top-right",
-	"top-left",
-	"middle-right",
-	"middle-left",
-] as const;
 export const CAPTCHA_PROVIDERS = ["turnstile", "hcaptcha", "recaptcha_v2", "recaptcha_v3"] as const;
 const EXPORT_FORMATS = ["md", "json", "txt"] as const;
 const CREDENTIALS = ["omit", "same-origin", "include"] as const;
 
 /** Where the floating button sits. */
 export type ButtonPosition = (typeof BUTTON_POSITIONS)[number];
+/** A built-in icon of the button. */
+export type ButtonIcon = (typeof BUTTON_ICONS)[number];
+/** The dialog's palette: `auto` follows the visitor's system. */
+export type DialogTheme = (typeof DIALOG_THEMES)[number];
 /** A supported captcha provider. */
 export type CaptchaProvider = (typeof CAPTCHA_PROVIDERS)[number];
 /** A download format offered in the dialog. */
@@ -35,8 +34,9 @@ export interface ButtonOptions {
 	position?: ButtonPosition;
 	/** Accessible name and tooltip. Default: the translated "Report a bug". */
 	label?: string;
-	/** SVG markup (inserted as is: pass trusted markup only) or an image URL. Default: the FixThisPlz icon. */
-	icon?: string;
+	/** A built-in icon's name, SVG markup (inserted as is: pass trusted markup only) or an image URL. Default: the
+	 * FixThisPlz icon (`fixthisplz`). */
+	icon?: ButtonIcon | (string & {});
 }
 
 /** The report dialog. */
@@ -103,6 +103,8 @@ interface CommonOptions {
 	messages?: Messages;
 	/** `false`: no button; call `FixThisPlz.open()` from your own. */
 	button?: ButtonOptions | false;
+	/** The dialog's palette. Default `auto`: it follows `prefers-color-scheme`. */
+	theme?: DialogTheme;
 	dialog?: DialogOptions;
 	collect?: CollectOptions;
 	/** CSS selectors masked and never described, in addition to fields and `[data-ftp-mask]`. */
@@ -113,8 +115,8 @@ interface CommonOptions {
 	/** The masking rule; `false`: nothing is masked. Default: enabled with the suggested words. A hub's setting, read
 	 * from `settingsUrl`, wins over it. */
 	masking?: false | MaskingOptions;
-	/** A hub's widget settings URL (its snippet gives it): the masking setting is read from there before each report,
-	 * and `masking` applies when it cannot be read. */
+	/** A hub's widget settings URL (its snippet gives it), read once at page load: the hub's masking setting wins over
+	 * `masking`; its appearance and display fill in what these options leave unset (README "Hub settings"). */
 	settingsUrl?: string;
 }
 
@@ -150,13 +152,15 @@ export interface WidgetConfig {
 	locale: string | undefined;
 	messages: Messages;
 	button: ButtonOptions | false;
+	/** Undefined when the page left it unset: the hub may fill it in, else `auto`. */
+	theme: DialogTheme | undefined;
 	dialog: Required<Pick<DialogOptions, "askEmail" | "screenshot" | "captureMethod" | "maskCapture" | "exportFormats">> &
 		Pick<DialogOptions, "title" | "instructions" | "privacyText" | "privacyUrl">;
 	collect: Required<CollectOptions>;
 	sensitiveSelectors: string[];
 	captcha: CaptchaOptions | undefined;
 	metadata: Record<string, string> | undefined;
-	/** The local rule, used when no hub setting is read. */
+	/** The masking rule: the hub's setting once read from `settingsUrl` (it wins), else the `masking` option. */
 	masking: MaskingSettings;
 	/** Absolute. */
 	settingsUrl: string | undefined;
@@ -322,6 +326,7 @@ export function resolveOptions(input: unknown, baseUrl: string): WidgetConfig {
 		"locale",
 		"messages",
 		"button",
+		"theme",
 		"dialog",
 		"collect",
 		"sensitiveSelectors",
@@ -336,6 +341,7 @@ export function resolveOptions(input: unknown, baseUrl: string): WidgetConfig {
 		locale: string(options.locale, "locale"),
 		messages: { ...stringMap(options.messages, "messages") },
 		button: buttonOf(options.button),
+		theme: oneOf(options.theme, "theme", DIALOG_THEMES),
 		dialog: dialogOf(options.dialog),
 		collect: {
 			console: boolean(collect.console, "collect.console") ?? true,

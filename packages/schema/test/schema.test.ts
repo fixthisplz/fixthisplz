@@ -3,12 +3,21 @@ import addFormats from "ajv-formats";
 import { describe, expect, test } from "vitest";
 import schema from "../report.schema.json" with { type: "json" };
 import {
+	BUTTON_ICONS,
+	BUTTON_POSITIONS,
 	type ConsoleEntry,
+	DEFAULT_APPEARANCE,
+	DEFAULT_DISPLAY,
 	DEFAULT_MASKING,
+	DIALOG_THEMES,
+	DISPLAY_MODES,
+	HEX_COLOR_PATTERN,
+	LINK_NAME_PATTERN,
 	limits,
 	type NetworkEntry,
 	type ReportContext,
 	SCHEMA_VERSION,
+	widgetLimits,
 } from "../src/index.js";
 
 const ajv = new Ajv2020({ strict: true, allErrors: true });
@@ -303,7 +312,56 @@ describe("widget settings", () => {
 		["a key over its limit", { masking: { enabled: true, keys: [longString(limits.maskedParamLength + 1)] } }],
 		["too many keys", { masking: { enabled: true, keys: entries(limits.maskedParams + 1, () => "k") } }],
 		["an unknown masking key", { masking: { enabled: true, keys: [], extra: 1 } }],
+		["an unknown display mode", { masking: DEFAULT_MASKING, display: { mode: "sometimes" } }],
+		["0 reveal days", { masking: DEFAULT_MASKING, display: { revealDays: 0 } }],
+		["a fractional reveal duration", { masking: DEFAULT_MASKING, display: { revealDays: 1.5 } }],
+		["an uppercase link name", { masking: DEFAULT_MASKING, display: { linkName: "Review" } }],
+		["an unknown display key", { masking: DEFAULT_MASKING, display: { extra: 1 } }],
+		["an unknown position", { masking: DEFAULT_MASKING, appearance: { position: "bottom-center" } }],
+		["a label over its limit", { masking: DEFAULT_MASKING, appearance: { label: longString(61) } }],
+		["an icon that is markup", { masking: DEFAULT_MASKING, appearance: { icon: "<svg></svg>" } }],
+		["a button too small", { masking: DEFAULT_MASKING, appearance: { buttonSize: 39 } }],
+		["a short colour", { masking: DEFAULT_MASKING, appearance: { buttonColor: "#fff" } }],
+		["a colour with CSS after it", { masking: DEFAULT_MASKING, appearance: { accentColor: "#6825D5;}" } }],
+		["an unknown theme", { masking: DEFAULT_MASKING, appearance: { theme: "system" } }],
+		["a radius over its limit", { masking: DEFAULT_MASKING, appearance: { radius: 25 } }],
+		["an unknown appearance key", { masking: DEFAULT_MASKING, appearance: { extra: 1 } }],
 	])("refuse %s", (_name, body) => {
 		expect(validate(body)).toBe(false);
+	});
+
+	test("accept the display and appearance defaults, partial and empty parts, and unknown top-level keys", () => {
+		const body = { masking: DEFAULT_MASKING, display: DEFAULT_DISPLAY, appearance: DEFAULT_APPEARANCE };
+		expect(validate(body), errorsOf(validate)).toBe(true);
+		expect(validate({ masking: DEFAULT_MASKING, display: { mode: "reveal" }, appearance: {} })).toBe(true);
+		expect(validate({ masking: DEFAULT_MASKING, later: 1 })).toBe(true);
+	});
+});
+
+describe("widget settings constants agree with the schema", () => {
+	const display = schema.$defs.DisplaySettings.properties;
+	const appearance = schema.$defs.AppearanceSettings.properties;
+
+	test("value lists", () => {
+		expect(display.mode.enum).toEqual(DISPLAY_MODES);
+		expect(appearance.position.enum).toEqual(BUTTON_POSITIONS);
+		expect(appearance.icon.enum).toEqual(BUTTON_ICONS);
+		expect(appearance.theme.enum).toEqual(DIALOG_THEMES);
+	});
+
+	test("bounds", () => {
+		expect(widgetLimits).toEqual({
+			revealDays: { min: display.revealDays.minimum, max: display.revealDays.maximum },
+			linkNameLength: Number(/\{1,(\d+)\}/.exec(display.linkName.pattern)?.[1]),
+			labelLength: appearance.label.maxLength,
+			buttonSize: { min: appearance.buttonSize.minimum, max: appearance.buttonSize.maximum },
+			radius: { min: appearance.radius.minimum, max: appearance.radius.maximum },
+		});
+	});
+
+	test("patterns", () => {
+		expect(LINK_NAME_PATTERN.source).toBe(display.linkName.pattern);
+		expect(HEX_COLOR_PATTERN.source).toBe(appearance.buttonColor.pattern);
+		expect(HEX_COLOR_PATTERN.source).toBe(appearance.accentColor.pattern);
 	});
 });

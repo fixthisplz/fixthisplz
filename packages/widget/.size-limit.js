@@ -2,7 +2,8 @@
 // content hash, so each budget is computed from the chunk graph: a loading layer (spec 6.3) costs its chunk plus the
 // shared chunks it imports statically that the previous layers have not loaded yet. The entry is what every page
 // pays: 10 kB at most (spec). The other layers: the size measured when the budgets were set (step 6), plus 10%; the
-// element marker (and the editor, which now shares its drawing code) were measured when the marker was added.
+// element marker (and the editor, which now shares its drawing code) were measured when the marker was added. The hub
+// settings layer has the 2 kB of its spec (2026-12-09 §7); the built-in icons, their size when they were added, plus 10%.
 
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -35,6 +36,10 @@ function budgets(build, dir, layers) {
 export default [
 	...budgets("npm", "dist", [
 		["index", "entry (page load)", "10 kB"],
+		// Page load too, when settingsUrl is set.
+		["hub-settings", "hub settings", "2 kB"],
+		// When button.icon names a built-in icon other than the default.
+		["icons", "built-in icons", "0.75 kB"],
 		["reporter", "reporter (first open)", "27.7 kB"],
 		// modern-screenshot is a dependency here, resolved and counted by the user's bundler.
 		["capture", "page reconstruction", "6.1 kB"],
@@ -44,6 +49,8 @@ export default [
 	]),
 	...budgets("cdn", "dist/cdn", [
 		["index", "entry (page load)", "10 kB"],
+		["hub-settings", "hub settings", "2 kB"],
+		["icons", "built-in icons", "0.65 kB"],
 		["reporter", "reporter (first open)", "21.4 kB"],
 		["capture", "page reconstruction", "4.4 kB"],
 		// modern-screenshot, bundled: its own chunk, imported by the capture chunk on first use.

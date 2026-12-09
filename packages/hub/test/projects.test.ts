@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { DEFAULT_MASKING, limits } from "@fixthisplz/schema";
+import { DEFAULT_APPEARANCE, DEFAULT_DISPLAY, DEFAULT_MASKING, limits } from "@fixthisplz/schema";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { memberAccess, projectOrigins, projects, reports } from "../src/server/db/schema/index.js";
@@ -24,6 +24,7 @@ type ProjectBody = {
 		previousKeyExpiresAt: string | null;
 	} | null;
 	masking: { enabled: boolean; keys: string[] } | null;
+	widgetDisplay: { display: Record<string, unknown>; appearance: Record<string, unknown> } | null;
 };
 
 const NONE: Rights = { reports: "none", settings: "none", notifications: "none" };
@@ -75,6 +76,7 @@ describe("POST /api/v1/projects", () => {
 				previousKeyExpiresAt: null,
 			},
 			masking: DEFAULT_MASKING,
+			widgetDisplay: { display: DEFAULT_DISPLAY, appearance: DEFAULT_APPEARANCE },
 		});
 	});
 
@@ -221,16 +223,22 @@ describe("GET /api/v1/projects/{id}", () => {
 
 		expect(await json(response)).toMatchObject({
 			status: 200,
-			body: { id: a.id, rights: only("notifications", "read"), key: null, masking: null },
+			body: { id: a.id, rights: only("notifications", "read"), key: null, masking: null, widgetDisplay: null },
 		});
 	});
 
-	it("answers the masking setting with settings:read", async () => {
+	it("answers the masking setting and the effective widget display with settings:read", async () => {
 		const { hub, member, a } = await hubWith(only("settings", "read"));
 
 		const response = await call(hub.app, "GET", `/api/v1/projects/${a.id}`, { session: member });
 
 		expect((await json(response)).body.masking).toEqual(DEFAULT_MASKING);
+		expect(
+			(await json(await call(hub.app, "GET", `/api/v1/projects/${a.id}`, { session: member }))).body.widgetDisplay,
+		).toEqual({
+			display: DEFAULT_DISPLAY,
+			appearance: DEFAULT_APPEARANCE,
+		});
 	});
 
 	it("answers 404 for a project the member cannot see, as for one that does not exist", async () => {
@@ -353,6 +361,63 @@ describe("PATCH /api/v1/projects/{id}", () => {
 		const response = await call(hub.app, "PATCH", `/api/v1/projects/${a.id}`, { session: admin, body: {} });
 
 		expect(await json(response)).toMatchObject({ status: 400, body: { code: "hub_invalid_request" } });
+	});
+
+	it("lets settings:write change the widget's display and appearance, merging and answering every effective value", async () => {
+		const { hub, member, a } = await hubWith(only("settings", "write"));
+		const patch = (widgetDisplay: unknown) =>
+			call(hub.app, "PATCH", `/api/v1/projects/${a.id}`, { session: member, body: { widgetDisplay } });
+		const stored = () => hub.db.select().from(projects).where(eq(projects.id, a.id)).get()?.widgetDisplay;
+
+		await patch({ display: { mode: "hidden" }, appearance: { radius: 0, accentColor: "#0a0a0a" } });
+		const response = await patch({ display: { linkName: "review" }, appearance: { radius: null } });
+
+		expect(await json(response)).toMatchObject({
+			status: 200,
+			body: {
+				widgetDisplay: {
+					display: { ...DEFAULT_DISPLAY, mode: "hidden", linkName: "review" },
+					appearance: { ...DEFAULT_APPEARANCE, accentColor: "#0A0A0A" },
+				},
+			},
+		});
+		expect(stored()).toEqual({
+			display: { mode: "hidden", linkName: "review" },
+			appearance: { accentColor: "#0A0A0A" },
+		});
+
+		await patch({ display: { mode: null, linkName: null }, appearance: { accentColor: null } });
+		expect(stored()).toBeNull();
+	});
+
+	it("refuses a widget setting out of bounds, naming the field and changing nothing", async () => {
+		const { hub, admin, a } = await hubWith(ALL);
+
+		const response = await call(hub.app, "PATCH", `/api/v1/projects/${a.id}`, {
+			session: admin,
+			body: { name: "Renamed", widgetDisplay: { appearance: { buttonColor: "purple" } } },
+		});
+
+		expect(await json(response)).toMatchObject({
+			status: 400,
+			body: { code: "hub_invalid_request", message: expect.stringContaining("widgetDisplay.appearance.buttonColor") },
+		});
+		expect(hub.db.select().from(projects).where(eq(projects.id, a.id)).get()).toMatchObject({
+			name: "A",
+			widgetDisplay: null,
+		});
+	});
+
+	it("answers 403 to settings:read changing the widget's display", async () => {
+		const { hub, member, a } = await hubWith(only("settings", "read"));
+
+		const response = await call(hub.app, "PATCH", `/api/v1/projects/${a.id}`, {
+			session: member,
+			body: { widgetDisplay: { display: { mode: "hidden" } } },
+		});
+
+		expect(await json(response)).toMatchObject({ status: 403, body: { code: "hub_forbidden" } });
+		expect(hub.db.select().from(projects).where(eq(projects.id, a.id)).get()?.widgetDisplay).toBeNull();
 	});
 });
 

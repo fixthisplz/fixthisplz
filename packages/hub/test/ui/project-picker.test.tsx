@@ -16,6 +16,7 @@ const project = (id: number, name: string): Project => ({
 	rights: { reports: "write", settings: "read", notifications: "none" },
 	key: null,
 	masking: null,
+	widgetDisplay: null,
 });
 const PROJECTS = [project(1, "Boulangerie Martin"), project(2, "Café Léon"), project(3, "Atelier Nord")];
 

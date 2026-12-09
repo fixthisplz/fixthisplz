@@ -10,7 +10,6 @@ import {
 	maskText,
 	maskUrl,
 	normalizeMaskedParam,
-	parseWidgetSettings,
 	type ReportContext,
 } from "../src/index.js";
 
@@ -273,27 +272,5 @@ describe("setting values", () => {
 	test("the defaults are the suggested list, enabled", () => {
 		assert.deepEqual(DEFAULT_MASKED_PARAMS, ["token", "key", "secret", "password", "session", "auth", "code", "email"]);
 		assert.deepEqual(DEFAULT_MASKING, { enabled: true, keys: DEFAULT_MASKED_PARAMS });
-	});
-
-	test("parseWidgetSettings accepts a valid answer and refuses bad shapes", () => {
-		const masking = { enabled: true, keys: ["token", "order"] };
-		assert.deepEqual(parseWidgetSettings({ masking }), { masking });
-		assert.deepEqual(parseWidgetSettings({ masking: { enabled: false, keys: [] } }), {
-			masking: { enabled: false, keys: [] },
-		});
-		for (const bad of [
-			null,
-			"x",
-			{},
-			{ masking: null },
-			{ masking: { enabled: "yes", keys: [] } },
-			{ masking: { enabled: true } },
-			{ masking: { enabled: true, keys: "token" } },
-			{ masking: { enabled: true, keys: [1] } },
-			{ masking: { enabled: true, keys: ["a b"] } },
-			{ masking: { enabled: true, keys: Array.from({ length: limits.maskedParams + 1 }, (_, i) => `k${i}`) } },
-		]) {
-			assert.equal(parseWidgetSettings(bad), null, JSON.stringify(bad));
-		}
 	});
 });

@@ -33,6 +33,7 @@ function project(rights: Rights, withKey = true): Project {
 				}
 			: null,
 		masking: withKey ? { enabled: true, keys: ["token"] } : null,
+		widgetDisplay: null,
 	};
 }
 

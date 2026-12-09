@@ -52,7 +52,7 @@ export interface DraftInput {
 	metadata?: Readonly<Record<string, string>>;
 	screenshot?: unknown;
 	capture?: unknown;
-	/** The site's masking setting (lib/settings.ts readMasking()). */
+	/** The site's masking rule (`config.masking`: the hub's setting, else the `masking` option). */
 	masking: MaskingSettings;
 }
 

@@ -5,7 +5,6 @@ import { openDialog, type ReportDialog, type UnsentText } from "./lib/dialog.js"
 import { translator } from "./lib/i18n.js";
 import { cancelInspect, focusInspect, inspect } from "./lib/inspector.js";
 import { catalogs } from "./lib/messages.js";
-import { readMasking } from "./lib/settings.js";
 import { adoptStyles } from "./lib/styles.js";
 import type { Diagnostics } from "./loader.js";
 import type { WidgetConfig } from "./options.js";
@@ -34,12 +33,9 @@ function end(ui: ShadowRoot): void {
 async function run({ config, language, diagnostics, ui }: ReporterInput): Promise<void> {
 	const t = translator(catalogs, language, config.messages);
 	const options = { t, ui, sensitiveSelectors: config.sensitiveSelectors };
-	// Read while the visitor picks an element: usually settled by then, at most SETTINGS_TIMEOUT_MS later.
-	const reading = readMasking(config);
 	try {
 		const target = await inspect(options);
-		const masking = target === null ? null : await reading;
-		if (masking === null || !session) {
+		if (target === null || !session) {
 			end(ui);
 			return;
 		}
@@ -48,7 +44,6 @@ async function run({ config, language, diagnostics, ui }: ReporterInput): Promis
 			t,
 			ui,
 			diagnostics,
-			masking,
 			element: target === "page" ? null : target,
 			onRetakeElement: () => inspect(options),
 			unsent,

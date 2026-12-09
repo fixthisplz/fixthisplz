@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { contrast } from "../../src/shared/contrast.js";
 
 // Spec §9: WCAG 2.2 AA contrast in both themes, checked here on the dashboard's stylesheet itself.
 const css = readFileSync(new URL("../../src/ui/styles.css", import.meta.url), "utf8");
@@ -24,20 +25,6 @@ const themes = { light: declarations(":root"), dark: declarations(':root[data-th
 function resolve(value: string, tokens: Map<string, string>): string {
 	const token = /^var\((--[a-z-]+)\)$/.exec(value)?.[1];
 	return token ? resolve(tokens.get(token) ?? "", tokens) : value;
-}
-
-/** The relative luminance of a `#rrggbb` colour (WCAG 2.2). */
-function luminance(hex: string): number {
-	const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => {
-		const channel = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
-		return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-	});
-	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(first: string, second: string): number {
-	const [darker, lighter] = [luminance(first), luminance(second)].sort((a, b) => a - b);
-	return ((lighter ?? 0) + 0.05) / ((darker ?? 0) + 0.05);
 }
 
 describe("the unread counts", () => {

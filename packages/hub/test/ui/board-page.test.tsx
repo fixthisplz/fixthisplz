@@ -32,6 +32,7 @@ const project = (id: number, reports: "read" | "write"): Project => ({
 	rights: { reports, settings: "none", notifications: "none" },
 	key: null,
 	masking: null,
+	widgetDisplay: null,
 });
 const status = (projectId: number, key: string, position: number, fields: Partial<Status> = {}): Status => ({
 	projectId,

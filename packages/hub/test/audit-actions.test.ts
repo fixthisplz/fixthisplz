@@ -75,6 +75,15 @@ describe("the audit of every sensitive action", () => {
 			as(admin).send("PATCH", projectPath, { masking: { enabled: false, keys: ["token"] } }),
 		);
 		expect(masking.data.enabled).toEqual({ from: true, to: false });
+		const display = await expectOne("project.widget_display_changed", ADMIN.name, () =>
+			as(admin).send("PATCH", projectPath, {
+				widgetDisplay: { display: { mode: "hidden" }, appearance: { accentColor: "#0a0a0a", radius: null } },
+			}),
+		);
+		expect(display.data).toEqual({ fields: ["mode", "accentColor"] });
+		const displayed = all().length;
+		await as(admin).send("PATCH", projectPath, { widgetDisplay: { display: { mode: "hidden" } } });
+		expect(all()).toHaveLength(displayed);
 		const count = all().length;
 		await as(admin).send("PATCH", projectPath, { name: "Shop again" });
 		expect(all()).toHaveLength(count);

@@ -4,6 +4,7 @@
 export { FixThisPlz } from "./fixthisplz.js";
 export type { MessageKey, Messages } from "./lib/i18n.js";
 export type {
+	ButtonIcon,
 	ButtonOptions,
 	ButtonPosition,
 	CallbackOptions,
@@ -11,6 +12,7 @@ export type {
 	CaptchaProvider,
 	CollectOptions,
 	DialogOptions,
+	DialogTheme,
 	EndpointOptions,
 	ExportFormat,
 	FixThisPlzOptions,

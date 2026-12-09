@@ -2,6 +2,7 @@ import { limits, normalizeMaskedParam } from "@fixthisplz/schema";
 import { z } from "zod";
 import { rightsSchema } from "./access.js";
 import { projectColors } from "./project-colors.js";
+import { widgetDisplaySchema } from "./widget-display.js";
 
 /** A word of a masking setting, as `normalizeMaskedParam()` keeps it (trimmed, lowercased). */
 const maskedParamSchema = z
@@ -57,6 +58,8 @@ export const projectSchema = z.object({
 		.nullable(),
 	/** What the widget and the hub mask in the project's reports; null unless the caller can read its settings. */
 	masking: z.object({ enabled: z.boolean(), keys: z.array(z.string()) }).nullable(),
+	/** The widget's display and appearance as they apply, defaults included; null unless the caller can read its settings. */
+	widgetDisplay: widgetDisplaySchema.nullable(),
 });
 
 export type Project = z.infer<typeof projectSchema>;

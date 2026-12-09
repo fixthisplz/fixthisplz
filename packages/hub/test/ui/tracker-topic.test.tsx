@@ -54,6 +54,7 @@ const PROJECT: Project = {
 	rights: { reports: "write", settings: "write", notifications: "write" },
 	key: null,
 	masking: null,
+	widgetDisplay: null,
 };
 const ADMIN: Me = {
 	user: { id: "u1", name: "Ada", email: "ada@example.com", role: "admin", language: "en", languageChoice: null },

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { DEFAULT_MASKED_PARAMS, limits } from "@fixthisplz/schema";
+import { BUTTON_POSITIONS, DEFAULT_MASKED_PARAMS, DIALOG_THEMES, limits } from "@fixthisplz/schema";
 import { test } from "vitest";
 import { resolveOptions } from "../src/options.js";
 
@@ -111,6 +111,15 @@ test("defaults mirror the plugin's", () => {
 	assert.equal(config.metadata, undefined);
 	assert.deepEqual(config.masking, { enabled: true, keys: DEFAULT_MASKED_PARAMS });
 	assert.equal(config.settingsUrl, undefined);
+	assert.equal(config.theme, undefined, "unset: the hub may fill it in; the widget then follows the system");
+});
+
+test("theme is 'auto', 'light' or 'dark'; button positions come from the schema's list", () => {
+	for (const theme of DIALOG_THEMES) assert.equal(resolve({ onSubmit, theme }).theme, theme);
+	rejects({ onSubmit, theme: "sepia" }, /`theme` must be one of 'auto', 'light', 'dark'/);
+	for (const position of BUTTON_POSITIONS) {
+		assert.equal((resolve({ onSubmit, button: { position } }).button || null)?.position, position);
+	}
 });
 
 test("masking is false or an object of parameter names, normalized and checked", () => {

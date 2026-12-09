@@ -67,6 +67,7 @@ function project(notifications: AccessLevel): Project {
 		rights: { reports: "write", settings: "none", notifications },
 		key: null,
 		masking: null,
+		widgetDisplay: null,
 	};
 }
 const MEMBER: Me = {

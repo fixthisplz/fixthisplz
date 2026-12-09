@@ -4,6 +4,7 @@ import { and, asc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { MemberAccess } from "../shared/access.js";
 import type { ProjectColor } from "../shared/project-colors.js";
 import type { Project } from "../shared/projects.js";
+import { effectiveWidgetDisplay, mergeWidgetDisplay, type WidgetDisplayPatch } from "../shared/widget-display.js";
 import { type Actor, can, effectiveRights, visibleProjects } from "./access.js";
 import { recordAudit } from "./audit.js";
 import type { HubDatabase } from "./db/database.js";
@@ -69,13 +70,22 @@ export function listVisibleProjects(db: HubDatabase, actor: Actor): ProjectRow[]
 		.all();
 }
 
-/** Changes the fields given; archiving keeps the first archive date. The project must exist. */
+/**
+ * Changes the fields given; archiving keeps the first archive date; `widgetDisplay` is merged into the stored values
+ * (`mergeWidgetDisplay()`). The project must exist.
+ */
 export function updateProject(
 	db: HubDatabase,
 	id: number,
-	changes: { name?: string; color?: ProjectColor; archived?: boolean; masking?: MaskingSettings },
+	changes: {
+		name?: string;
+		color?: ProjectColor;
+		archived?: boolean;
+		masking?: MaskingSettings;
+		widgetDisplay?: WidgetDisplayPatch;
+	},
 ): ProjectRow {
-	const { archived, masking, ...fields } = changes;
+	const { archived, masking, widgetDisplay, ...fields } = changes;
 	const current = findProject(db, id);
 	if (!current) throw new Error("No such project");
 	const archivedAt = archived === undefined ? current.archivedAt : archived ? (current.archivedAt ?? new Date()) : null;
@@ -85,6 +95,7 @@ export function updateProject(
 			...fields,
 			archivedAt,
 			...(masking && { maskingEnabled: masking.enabled, maskedParams: masking.keys }),
+			...(widgetDisplay && { widgetDisplay: mergeWidgetDisplay(current.widgetDisplay, widgetDisplay) }),
 		})
 		.where(eq(projects.id, id))
 		.returning()
@@ -188,7 +199,7 @@ export function removeOrigin(db: HubDatabase, projectId: number, origin: string)
 }
 
 /**
- * The API's view of a project for this actor: their rights, and the key and masking setting only with
+ * The API's view of a project for this actor: their rights, and the key, masking setting and widget display only with
  * `settings: read` (spec §6.3).
  */
 export function describeProject(row: ProjectRow, actor: Actor, hubUrl: string): Project {
@@ -211,6 +222,7 @@ export function describeProject(row: ProjectRow, actor: Actor, hubUrl: string): 
 				}
 			: null,
 		masking: readsSettings ? projectMasking(row) : null,
+		widgetDisplay: readsSettings ? effectiveWidgetDisplay(row.widgetDisplay) : null,
 	};
 }
 

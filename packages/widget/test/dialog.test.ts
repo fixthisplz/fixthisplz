@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 // The report dialog (spec 6.7): validation, submit and error mapping, in a real DOM (a shadow root, a form).
 import assert from "node:assert/strict";
-import type { MaskingSettings } from "@fixthisplz/schema";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import type { CaptchaOptions } from "../src/index.js";
 import { openDialog } from "../src/lib/dialog.js";
@@ -28,7 +27,6 @@ function dialog(
 	options: Partial<FixThisPlzOptions> = {},
 	element: Element | null = null,
 	unsent: { description: string; email: string } | null = null,
-	masking?: MaskingSettings,
 ) {
 	const onSubmit = vi.fn(async () => ({ number: "#42" }));
 	const host = document.createElement("fixthisplz-widget");
@@ -42,7 +40,6 @@ function dialog(
 		t,
 		ui,
 		diagnostics,
-		masking: masking ?? config.masking,
 		element,
 		unsent,
 		onClose,
@@ -138,13 +135,13 @@ test("a callback that throws shows the generic error with the downloads, and the
 	assert.equal(onSubmit.mock.calls.length, 2);
 });
 
-test("the preview and the submission use the masking setting the dialog was given", async () => {
+test("the preview and the submission use the config's masking rule (the hub's, once merged)", async () => {
 	setUrl("https://site.test/shop?token=abc&order=42");
 	const masked = dialog();
 	assert.match(masked.ui.querySelector(".fixthisplz-context-json")?.textContent ?? "", /token=…&order=42/);
 	document.body.replaceChildren();
 
-	const { ui, onSubmit, form, send } = dialog({}, null, null, { enabled: false, keys: [] });
+	const { ui, onSubmit, form, send } = dialog({ masking: false });
 	assert.match(ui.querySelector(".fixthisplz-context-json")?.textContent ?? "", /token=abc&order=42/);
 	form.description.value = "Broken";
 	send();

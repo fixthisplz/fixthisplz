@@ -1,8 +1,11 @@
 /* Entry layer (spec 6.3), started by init(): the console and network buffers, the <fixthisplz-widget> host with its
- * shadow root and the button (spec 6.2), and the reporter chunk loaded on the first open. stop() puts back everything
+ * shadow root and the button (spec 6.2), the hub-settings chunk when settingsUrl is set (spec 2026-12-09 §3), and the
+ * reporter chunk loaded on the first open. stop() puts back everything
  * it patched and removes what it added. */
 
+import { BUTTON_ICONS } from "@fixthisplz/schema";
 import defaultIcon from "../../../brand/svg/icons/icon-widget-currentcolor.svg";
+import type { Hub } from "./hub-settings.js";
 import { loaderMessages, resolveLanguage, translator } from "./lib/i18n.js";
 import { adoptStyles } from "./lib/styles.js";
 import type { WidgetConfig } from "./options.js";
@@ -30,7 +33,7 @@ const LIMIT = 20;
 const HOST_TAG = "fixthisplz-widget";
 
 /** Code points a buffered text keeps. The buffers hold raw values: the site's masking rule is only known when a
- * report is built (lib/settings.ts), and is applied then. */
+ * report is built (config.masking, the hub's once read), and is applied then. */
 export const RAW_MAX = 4096;
 const SEPARATOR = /[\s&?/#=]/;
 
@@ -200,11 +203,19 @@ export function collectDiagnostics(config: WidgetConfig): { diagnostics: Diagnos
 	};
 }
 
-/** The icon of the button, in slot (its fallback content): SVG markup inline (it follows the button's color),
- * anything else as an image URL. */
-function addIcon(slot: HTMLSlotElement, icon: string): void {
-	if (icon.trimStart().startsWith("<svg")) {
-		slot.innerHTML = icon;
+/** The icon of the button, in slot (its fallback content): a built-in icon (its chunk is loaded; the button stays
+ * hidden meanwhile), SVG markup inline (it follows the button's color), anything else as an image URL. */
+function addIcon(button: HTMLButtonElement, slot: HTMLSlotElement, icon: string): void {
+	if (icon !== "fixthisplz" && (BUTTON_ICONS as readonly string[]).includes(icon)) {
+		button.hidden = true;
+		import("./icons.js")
+			.then((m) => slot.appendChild(m.builtInIcon(icon as Parameters<typeof m.builtInIcon>[0])))
+			.catch(() => {}) // the button still works without its icon
+			.then(() => {
+				button.hidden = false;
+			});
+	} else if (icon.trimStart().startsWith("<svg") || icon === "fixthisplz") {
+		slot.innerHTML = icon === "fixthisplz" ? defaultIcon : icon;
 		const svg = slot.querySelector("svg");
 		svg?.querySelector("title")?.remove(); // the button has its own name and tooltip
 		svg?.removeAttribute("role");
@@ -219,7 +230,8 @@ function addIcon(slot: HTMLSlotElement, icon: string): void {
 	}
 }
 
-export function startLoader(config: WidgetConfig): Loader {
+export function startLoader(initial: WidgetConfig): Loader {
+	let config = initial;
 	const language = resolveLanguage(config.locale);
 	const t = translator(loaderMessages, language, config.messages);
 	const { diagnostics, restore } = collectDiagnostics(config);
@@ -230,18 +242,26 @@ export function startLoader(config: WidgetConfig): Loader {
 	let ui: ShadowRoot | null = null;
 	let button: HTMLButtonElement | null = null;
 	let warned = false;
-	const options = config.button || null; // null: no button
-	const label = options?.label || t("buttonLabel");
+	// With settingsUrl, the widget waits for the hub's answer (spec §3): no button, and open() is queued until then.
+	let hub: Hub | undefined;
+	let waiting = Boolean(config.settingsUrl);
+	let queued = false;
+	let unwatch: (() => void) | undefined;
+	const label = (): string => (config.button || undefined)?.label || t("buttonLabel");
 
 	function busy(on: boolean): void {
 		if (!button) return;
 		button.disabled = on;
-		button.title = on ? t("loading") : label;
+		button.title = on ? t("loading") : label();
 		if (on) button.setAttribute("aria-busy", "true");
 		else button.removeAttribute("aria-busy");
 	}
 
 	function open(): void {
+		if (waiting) {
+			queued = true;
+			return;
+		}
 		const shadow = mount();
 		if (reporter) {
 			reporter.open({ config, language, diagnostics, ui: shadow });
@@ -268,21 +288,25 @@ export function startLoader(config: WidgetConfig): Loader {
 			});
 	}
 
-	function createButton(icon: string): HTMLButtonElement {
+	/** Adds the button, once; nothing with `button: false`. */
+	function show(): void {
+		const options = config.button;
+		if (button || !options) return;
 		const node = document.createElement("button");
 		node.id = "fixthisplz-button";
 		node.type = "button";
-		node.title = label;
+		node.title = label();
 		node.setAttribute("part", "button");
-		node.setAttribute("aria-label", label);
+		node.setAttribute("aria-label", label());
 		node.setAttribute("data-fixthisplz-ui", "");
-		node.setAttribute("data-position", options?.position || "bottom-right");
+		node.setAttribute("data-position", options.position || "bottom-right");
 		const slot = document.createElement("slot");
 		slot.name = "icon"; // the page's own icon element goes there; the option or default icon is the fallback
-		addIcon(slot, icon);
+		addIcon(node, slot, options.icon || "fixthisplz");
 		node.appendChild(slot);
 		node.addEventListener("click", open);
-		return node;
+		button = node;
+		mount().appendChild(node);
 	}
 
 	/** The host (marked as widget UI: the picker and the screenshot skip it) and its shadow root, made once. */
@@ -290,31 +314,56 @@ export function startLoader(config: WidgetConfig): Loader {
 		if (ui) return ui;
 		host = document.createElement(HOST_TAG); // a valid custom element name: attachShadow() needs no definition
 		host.setAttribute("data-fixthisplz-ui", "");
+		if (config.theme) host.setAttribute("data-theme", config.theme); // read by reporter.css
 		ui = host.attachShadow({ mode: "open" });
 		adoptStyles(ui, css);
-		if (options) {
-			button = createButton(options.icon || defaultIcon);
-			ui.appendChild(button);
-		}
 		document.body.appendChild(host);
 		return ui;
 	}
 
-	/** On DOMContentLoaded. A failure must not leave the page patched. */
-	function mountLater(): void {
+	/** Mounts the widget once the page (and the hub, with settingsUrl) is ready. */
+	function begin(): void {
+		waiting = false;
+		const shadow = mount();
+		if (hub) unwatch = hub.start(shadow, { open, show });
+		else show();
+		if (queued) open();
+	}
+
+	/** On DOMContentLoaded or after the hub's answer. A failure must not leave the page patched. */
+	function beginLater(): void {
 		try {
-			mount();
+			begin();
 		} catch (error) {
 			restore();
 			console.error("[fixthisplz] The widget could not start; console, fetch and XMLHttpRequest are restored.", error);
 		}
 	}
 
-	if (document.readyState === "loading") {
-		document.addEventListener("DOMContentLoaded", mountLater);
+	const whenReady = (): void => {
+		if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", beginLater);
+		else beginLater();
+	};
+
+	if (config.settingsUrl) {
+		const settingsUrl = config.settingsUrl;
+		import("./hub-settings.js")
+			.then((m) => m.readHub(config, settingsUrl))
+			.then(
+				(answer) => {
+					hub = answer;
+					config = answer.config;
+				},
+				() => {}, // the chunk did not load: the init() options alone apply
+			)
+			.then(() => {
+				if (!stopped) whenReady();
+			});
+	} else if (document.readyState === "loading") {
+		document.addEventListener("DOMContentLoaded", beginLater);
 	} else {
 		try {
-			mount();
+			begin();
 		} catch (error) {
 			restore(); // init() rethrows: destroy() will not be there to undo the patches
 			throw error;
@@ -326,7 +375,8 @@ export function startLoader(config: WidgetConfig): Loader {
 		stop() {
 			stopped = true;
 			restore();
-			document.removeEventListener("DOMContentLoaded", mountLater);
+			document.removeEventListener("DOMContentLoaded", beginLater);
+			unwatch?.();
 			host?.remove();
 			reporter?.close();
 		},

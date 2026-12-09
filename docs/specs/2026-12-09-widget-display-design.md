@@ -80,7 +80,7 @@ Every value has a default and bounds, as for every visible value in the hub (V1 
 | Corner radius | 0–24 px | 8 | `--ftp-radius` |
 
 - Colours accept only `#rrggbb`, so nothing but a colour can reach the page's CSS.
-- The hub refuses an accent colour whose best text colour stays below a 4.5:1 contrast, and a button colour whose icon stays below 3:1, with the reason. These checks reuse the contrast functions of `packages/hub/test/ui/contrast.test.ts`, moved to shared code.
+- The text on the accent and the icon on the button are black or white, whichever contrasts more; for any colour this reaches at least 4.58:1, so no colour has to be refused. The contrast functions moved from `packages/hub/test/ui/contrast.test.ts` to shared code. The dashboard preview shows the accent in the light and the dark dialog.
 - The built-in icons are SVG files in the widget's code. The hub only sends a name, and the widget ignores unknown names. No markup ever comes from the hub.
 
 ## 6. Data and API

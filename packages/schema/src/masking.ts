@@ -4,7 +4,7 @@
  * listed in the site's setting. Lengths are counted in code points, like PHP mb_*. Every function fails closed. */
 
 import { limits } from "./limits.js";
-import type { MaskingSettings, ReportContext, WidgetSettings } from "./report.generated.js";
+import type { MaskingSettings, ReportContext } from "./report.generated.js";
 
 /** The suggested words: a query parameter whose name contains one of them is masked. */
 export const DEFAULT_MASKED_PARAMS: readonly string[] = [
@@ -281,30 +281,4 @@ export function maskContext(context: ReportContext, masking: MaskingSettings): R
 			at: text(entry.at, limits.timestampLength),
 		})),
 	};
-}
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * A widget settings answer (`WidgetSettings`) after a shape and bounds check, its words normalized; null when it is
- * not one. Unknown keys are ignored.
- */
-export function parseWidgetSettings(value: unknown): WidgetSettings | null {
-	const masking = isRecord(value) ? value.masking : undefined;
-	if (!isRecord(masking) || typeof masking.enabled !== "boolean" || !Array.isArray(masking.keys)) {
-		return null;
-	}
-	if (masking.keys.length > limits.maskedParams) {
-		return null;
-	}
-	const keys: string[] = [];
-	for (const key of masking.keys) {
-		const normalized = typeof key === "string" ? normalizeMaskedParam(key) : null;
-		if (normalized === null) {
-			return null;
-		}
-		keys.push(normalized);
-	}
-	return { masking: { enabled: masking.enabled, keys } };
 }

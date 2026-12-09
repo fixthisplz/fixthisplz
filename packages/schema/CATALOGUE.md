@@ -9,6 +9,10 @@ See the [root catalogue](../../CATALOGUE.md) for the format and the rules.
 | `SCHEMA_VERSION` | `src/index.ts` | Version of the report context format, `1` | Set `context.schema_version`; branch on it when reading stored contexts |
 | `limits` | `src/limits.ts`, exported from `src/index.ts` | Every size limit of a report (lengths, entry counts, bytes, pixels) | Bound input in the widget and check it on servers; never hard-code a limit. Tests keep it equal to the schema |
 | `DEFAULT_MASKED_PARAMS`, `DEFAULT_MASKING` | `src/masking.ts` | The suggested words (`token`, `key`, `secret`, `password`, `session`, `auth`, `code`, `email`); masking enabled with them | The default of the widget's `masking` option, of the hub's new projects, and the widget's fallback when the hub cannot be read |
+| `DISPLAY_MODES`, `BUTTON_POSITIONS`, `BUTTON_ICONS`, `DIALOG_THEMES` | `src/widget-settings.ts` | The value lists of the display and appearance settings (`always`/`hidden`/`reveal`; the 6 button positions; the 6 built-in icon names; `auto`/`light`/`dark`) | Hub validation (Zod enums) and form choices, widget checks; tests keep them equal to the schema |
+| `widgetLimits` | `src/widget-settings.ts` | Bounds of the display and appearance settings: `revealDays` 1–365, `linkNameLength` 32, `labelLength` 60, `buttonSize` 40–64, `radius` 0–24 | Hub validation and form bounds; never hard-code them. Tests keep it equal to the schema |
+| `LINK_NAME_PATTERN`, `HEX_COLOR_PATTERN` | `src/widget-settings.ts` | `^[a-z0-9-]{1,32}$` for a review link name; `^#[0-9a-fA-F]{6}$` for a colour | Validate a link name or a colour (hub API and form); tests keep them equal to the schema |
+| `DEFAULT_DISPLAY`, `DEFAULT_APPEARANCE` | `src/widget-settings.ts` | Every display setting (`always`, 30 days, `fixthisplz`) and appearance setting (`bottom-right`, empty label, `fixthisplz` icon, 52 px, `#6825D5` twice, `auto`, 8 px) at its default | What applies to a setting the hub does not send; the hub's defaults and its "send only what differs" check |
 | `errorCodes` | `src/index.ts` | Protocol v1 error codes, each with its HTTP status | Build or map error responses; clients branch on the status first |
 
 ## Types
@@ -28,7 +32,9 @@ Generated from `report.schema.json` into `src/report.generated.ts` by `pnpm gene
 | `SubmissionSuccess` | `report.schema.json#/$defs/SubmissionSuccess` | Body of the `201` answer | Read or send a success |
 | `SubmissionError` | `report.schema.json#/$defs/SubmissionError` | Body of a refused submission | Read or send an error |
 | `MaskingSettings` | `report.schema.json#/$defs/MaskingSettings` | `{ enabled, keys }`: a site's masking setting | The widget's resolved rule, a hub project's setting |
-| `WidgetSettings` | `report.schema.json#/$defs/WidgetSettings` | `{ masking }`: body of the optional widget settings answer | Send or read the settings answer |
+| `WidgetSettings` | `report.schema.json#/$defs/WidgetSettings` | `{ masking, display?, appearance? }`: body of the optional widget settings answer; open to new keys | Send or read the settings answer |
+| `DisplaySettings` | `report.schema.json#/$defs/DisplaySettings` | `{ mode?, revealDays?, linkName? }`: when the button shows and the review link's name | Part of `WidgetSettings`; a missing field takes `DEFAULT_DISPLAY`'s |
+| `AppearanceSettings` | `report.schema.json#/$defs/AppearanceSettings` | `{ position?, label?, icon?, buttonSize?, buttonColor?, accentColor?, theme?, radius? }`: how the button and dialog look | Part of `WidgetSettings`; a missing field takes `DEFAULT_APPEARANCE`'s |
 | `ErrorCode` | `src/index.ts` | Union of the `errorCodes` code strings | Type a known code; a backend may send others |
 
 ## Masking rules
@@ -42,8 +48,13 @@ One place for both sides: the widget masks with them before sending, a server ma
 | `maskContext(context, masking)` | `src/masking.ts` | A `ReportContext` with `maskText`/`maskUrl` applied again to every field the widget masks, bounded by `limits`; metadata and capture untouched; idempotent | A server, on reception, with the project's setting |
 | `isMaskedParam(name, keys)` | `src/masking.ts` | Whether a query parameter is sensitive: its name, decoded as it is written out (control characters and spaces dropped), lowercased, contains one of the words | Inside the rules; a UI that previews the rule |
 | `normalizeMaskedParam(name)` | `src/masking.ts` | A word as a setting stores it (trimmed, lowercased), or null when it is empty, too long or holds whitespace or `& = # ?` | Validate every word of a setting (widget option, hub form and API) |
-| `parseWidgetSettings(value)` | `src/masking.ts` | A `WidgetSettings` answer after a shape and bounds check, its words normalized; null when invalid | The widget, on the hub's answer |
 | `truncate(s, max)` | `src/masking.ts` | First `max` code points, never splitting a surrogate pair | Every bound on a text |
+
+## Widget settings
+
+| Name | Location | What it does | When to use (or not) |
+|---|---|---|---|
+| `parseWidgetSettings(value)` | `src/widget-settings.ts` | A `Partial<WidgetSettings>` after a shape and bounds check, each part on its own so a bad part never costs the others: `masking` (words normalized) kept whole or dropped, `display` and `appearance` keep their valid fields; unknown keys ignored; `{}` for a non-object | The widget, on the hub's answer |
 
 ## Files
 

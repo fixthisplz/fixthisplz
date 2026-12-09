@@ -79,3 +79,24 @@ test("destroy() restores console and fetch patched by init()", () => {
 test("open() before init() throws", () => {
 	assert.throws(() => FixThisPlz.open(), /call FixThisPlz.init\(\) first/);
 });
+
+test("button.icon takes a built-in name: its SVG is built by the widget, the button waits for it", async () => {
+	FixThisPlz.init({ onSubmit, ...quiet, button: { icon: "megaphone" } });
+	const button = buttonOf(hosts()[0]);
+	assert.equal(button?.hidden, true, "no empty button while the icon loads");
+	await vi.waitFor(() => assert.equal(button?.hidden, false));
+	const svg = button?.querySelector("slot svg");
+	assert.equal(svg?.getAttribute("viewBox"), "0 0 24 24");
+	assert.equal(svg?.getAttribute("stroke"), "currentColor", "it follows --ftp-button-fg");
+	FixThisPlz.destroy();
+	FixThisPlz.init({ onSubmit, ...quiet, button: { icon: "fixthisplz" } });
+	assert.match(buttonOf(hosts()[0])?.querySelector("slot")?.innerHTML ?? "", /fill="currentColor"/, "the default one");
+});
+
+test("theme: 'light' or 'dark' is set on the host, where the dialog's CSS reads it; unset or 'auto' follows the system", () => {
+	FixThisPlz.init({ onSubmit, ...quiet, theme: "dark" });
+	assert.equal(hosts()[0]?.getAttribute("data-theme"), "dark");
+	FixThisPlz.destroy();
+	FixThisPlz.init({ onSubmit, ...quiet });
+	assert.equal(hosts()[0]?.hasAttribute("data-theme"), false);
+});

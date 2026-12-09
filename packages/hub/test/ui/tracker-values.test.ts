@@ -21,6 +21,7 @@ const project = (id: number, name: string): Project => ({
 	rights: { reports: "write", settings: "none", notifications: "none" },
 	key: null,
 	masking: null,
+	widgetDisplay: null,
 });
 const PROJECTS = new Map([
 	[1, project(1, "Shop")],

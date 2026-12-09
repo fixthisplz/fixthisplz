@@ -40,6 +40,7 @@ const PROJECT: Project = {
 	rights: { reports: "write", settings: "read", notifications: "none" },
 	key: null,
 	masking: null,
+	widgetDisplay: null,
 };
 const STATUSES: Status[] = [
 	{

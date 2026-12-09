@@ -1,4 +1,4 @@
-import { DEFAULT_MASKING } from "@fixthisplz/schema";
+import { DEFAULT_MASKING, parseWidgetSettings } from "@fixthisplz/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addOrigin, createProject, replacePublicKey, updateProject } from "../src/server/projects.js";
 import { signedIn, testApp } from "./helpers.js";
@@ -55,6 +55,42 @@ describe("GET /api/v1/projects/{publicKey}/widget-settings", () => {
 		updateProject(hub.db, project.id, { masking: { enabled: false, keys: ["ticket"] } });
 
 		expect((await json(await read(hub, key))).body).toEqual({ masking: { enabled: false, keys: ["ticket"] } });
+	});
+
+	it("adds the display and appearance values that differ from the defaults, each part only when it has one", async () => {
+		const { hub, project, key } = hubWithProject();
+		updateProject(hub.db, project.id, {
+			widgetDisplay: { display: { mode: "reveal", revealDays: 7 }, appearance: { theme: "auto" } },
+		});
+
+		expect((await json(await read(hub, key))).body).toEqual({
+			masking: DEFAULT_MASKING,
+			display: { mode: "reveal", revealDays: 7 },
+		});
+	});
+
+	it("answers what the schema package's parser keeps whole", async () => {
+		const { hub, project, key } = hubWithProject();
+		updateProject(hub.db, project.id, {
+			masking: { enabled: true, keys: ["ticket"] },
+			widgetDisplay: {
+				display: { mode: "hidden", linkName: "review" },
+				appearance: {
+					position: "middle-left",
+					label: "Signaler",
+					icon: "megaphone",
+					buttonSize: 40,
+					buttonColor: "#FFE066",
+					accentColor: "#0A0A0A",
+					theme: "dark",
+					radius: 0,
+				},
+			},
+		});
+
+		const { body } = await json(await read(hub, key));
+
+		expect(parseWidgetSettings(body)).toEqual(body);
 	});
 
 	it.each([

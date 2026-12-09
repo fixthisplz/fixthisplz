@@ -91,7 +91,7 @@ FixThisPlz.destroy(); // removes the widget and any open dialog, restores consol
 
 | Method | What it does |
 |---|---|
-| `FixThisPlz.init(options)` | Validates the options (a wrong one throws a `TypeError` naming it), records console errors and failed requests from now on, and adds the button. Throws an `Error` in a browser without Shadow DOM or constructable stylesheets |
+| `FixThisPlz.init(options)` | Validates the options (a wrong one throws a `TypeError` naming it), records console errors and failed requests from now on, and adds the button (with `settingsUrl`, once the hub's settings are read). Throws an `Error` in a browser without Shadow DOM or constructable stylesheets |
 | `FixThisPlz.open()` | Starts a report, as a click on the button does. Throws before `init()` |
 | `FixThisPlz.destroy()` | Undoes `init()` |
 
@@ -109,7 +109,8 @@ Exactly one of `endpoint` or `onSubmit` is required.
 | `credentials` | `'omit' \| 'same-origin' \| 'include'` | `'same-origin'` | `fetch` credentials (endpoint only) |
 | `locale` | `string` | `<html lang>`, then `navigator.language` | Language of the UI. English and French ship; any other language gets English |
 | `messages` | `{ [key]: string }` | | Overrides any label, in every language. Keys are typed (`MessageKey`); a label missing in a language falls back to English |
-| `button` | `{ position?, label?, icon? } \| false` | | `false`: no button (the `<fixthisplz-widget>` element is still added: the picker and the dialog open in it). `position`: `bottom-right` (default), `bottom-left`, `top-right`, `top-left`, `middle-right`, `middle-left`. `label`: accessible name and tooltip (default "Report a bug", translated). `icon`: SVG markup, inserted as is (pass trusted markup only), or an image URL (default: the FixThisPlz icon); see [Icon](#icon) for an element of your own |
+| `button` | `{ position?, label?, icon? } \| false` | | `false`: no button (the `<fixthisplz-widget>` element is still added: the picker and the dialog open in it). `position`: `bottom-right` (default), `bottom-left`, `top-right`, `top-left`, `middle-right`, `middle-left`. `label`: accessible name and tooltip (default "Report a bug", translated). `icon`: a [built-in icon](#icon)'s name, SVG markup, inserted as is (pass trusted markup only), or an image URL (default: `fixthisplz`, the FixThisPlz icon); see [Icon](#icon) for an element of your own |
+| `theme` | `'auto' \| 'light' \| 'dark'` | `'auto'` | Palette of the picker, the dialog and the editor. `auto` follows the visitor's `prefers-color-scheme`; `light` and `dark` force one |
 | `dialog.title` | `string` | "Bug report", translated | Dialog title |
 | `dialog.instructions` | `string` | | Text above the form |
 | `dialog.privacyText`, `dialog.privacyUrl` | `string` | | Privacy notice and link |
@@ -124,7 +125,7 @@ Exactly one of `endpoint` or `onSubmit` is required.
 | `captcha` | `{ provider, siteKey, scriptUrl? }` | | `turnstile`, `hcaptcha`, `recaptcha_v2` or `recaptcha_v3`; the provider's script loads when the dialog opens |
 | `metadata` | `Record<string, string>` | | Host strings sent as `context.metadata`: at most 20 keys of 1 to 64 characters; values longer than 500 characters are cut |
 | `masking` | `false \| { keys?: string[] }` | enabled, with the suggested words | How collected texts and URLs are masked (see [Masking](#masking)). `false`: nothing is masked. `keys`: the words matched against URL query parameter names (at most 50, each 1 to 64 characters without spaces or `& = # ?`; trimmed and lowercased). Used when no hub setting is read |
-| `settingsUrl` | `string` | | A hub's widget settings URL, given by its snippet (`<hub>/api/v1/projects/<key>/widget-settings`). The masking setting is read from it when a report starts; a relative URL is resolved once against `document.baseURI` |
+| `settingsUrl` | `string` | | A hub's widget settings URL, given by its snippet (`<hub>/api/v1/projects/<key>/widget-settings`), read once at page load: see [Hub settings](#hub-settings). A relative URL is resolved once against `document.baseURI` |
 
 The context is the [report context v1](../schema/README.md#report-context-v1) of `@fixthisplz/schema`.
 
@@ -136,11 +137,33 @@ FixThisPlz is a debugging tool: reports go to the site's own developers. What th
 - The suggested words are `token`, `key`, `secret`, `password`, `session`, `auth`, `code`, `email`. Matching by "contains" errs on the safe side: `author`, `keyword` or `zipcode` are masked too; remove `auth`, `key` or `code` from the list to keep them readable.
 - **Disabled** (`masking: false`, or unchecked in the hub): nothing is masked, by the widget or the hub.
 
-With `settingsUrl`, the widget reads the project's setting from the hub when a report starts (while the visitor picks an element), so a change in the hub applies to the site without redeploying it (within about a minute: the hub's answer is cached for 60 seconds). The hub's setting wins; when it cannot be read (no answer within 3 seconds, an error, an invalid body), the `masking` option applies. The hub masks again on reception with the project's setting.
+With `settingsUrl`, the widget reads the project's setting from the hub at page load ([Hub settings](#hub-settings)), so a change in the hub applies to the site without redeploying it (within about a minute: the hub's answer is cached for 60 seconds). The hub's setting wins over the `masking` option; when it cannot be read (no answer within 3 seconds, an error, an invalid body), the `masking` option applies. The hub masks again on reception with the project's setting.
 
 The buffers keep console messages and request URLs as they were (at most 4,096 characters, cut before the piece they would split), so the rule applies when the report is built. Fields typed by the visitor are never read, and screenshots are masked separately (`dialog.maskCapture`).
 
 The WordPress plugin (1.2.0) keeps its own copy of the earlier rule, which masks every query value, in the browser and on the server, until its next version.
+
+## Hub settings
+
+With `settingsUrl` (the hub's snippet sets it), the widget reads the project's settings **once per page**, at load, in a small chunk of its own: the masking rule, when the button shows, and how it looks, all chosen in the hub under Projects → project → Widget. The button appears once the answer arrives, or after 3 seconds without one, or when the request fails; the page itself never waits. The report reuses that answer: there is no second request. Without `settingsUrl` nothing of this runs and no request is made.
+
+**Precedence.** An option the page passes to `init()` wins over the hub's value; the hub fills in only what the page left unset (`button.position`, `button.label`, `button.icon`, `theme`). `button: false` stays without a button. Masking is the exception: the hub's setting wins over the `masking` option, which applies when the hub sends none. The hub's colours, size and radius become custom properties that the page's own CSS on `fixthisplz-widget` overrides (see [Custom properties](#custom-properties)).
+
+When the hub cannot be read, the `init()` options alone apply, as without `settingsUrl`.
+
+### Display modes
+
+| Mode | Button | Review link |
+|---|---|---|
+| `always` (default) | shown | opens a report |
+| `hidden` | never shown | opens a report |
+| `reveal` | hidden until the review link is opened in this browser, then shown for the project's number of days (30 by default) | opens a report and shows the button |
+
+`FixThisPlz.open()` works in every mode. `reveal` remembers the link in `localStorage` (`fixthisplz:reveal:<publicKey>` = the expiry time, nothing personal). Without storage (blocked, private mode) the link still opens a report; only the memory is lost.
+
+### Review link
+
+With `settingsUrl`, an address with the query parameter `?fixthisplz` or the fragment `#fixthisplz` opens a report on that page, even when the button is hidden: `https://site.example/page?fixthisplz`. The name is a project setting (`fixthisplz` by default). The widget checks the address when it starts and on `hashchange`, so a link works inside a single-page app too. It never reads the parameter's value, and it removes the parameter or the fragment with `history.replaceState` before the report starts: a reload does not reopen it, and the address sent with the report does not contain it.
 
 ## Theming
 
@@ -148,7 +171,7 @@ The WordPress plugin (1.2.0) keeps its own copy of the earlier rule, which masks
 
 ### Custom properties
 
-Set them on `fixthisplz-widget` (or on any ancestor, such as `:root`): custom properties cross the shadow boundary.
+Set them on `fixthisplz-widget` (or on any ancestor, such as `:root`): custom properties cross the shadow boundary. The hub's appearance settings (with `settingsUrl`) set `--ftp-button-size`, `--ftp-button-bg`, `--ftp-button-fg`, `--ftp-accent`, `--ftp-accent-fg` and `--ftp-radius` inside the widget, on its host: **a value you set on `fixthisplz-widget` itself wins over the hub's**, while a value set only on an ancestor, such as `:root`, loses against it. The hub's text colours on the button and on the accent are black or white, whichever contrasts more; if you override a hub colour, set its `-fg` property too.
 
 ```css
 fixthisplz-widget {
@@ -174,7 +197,7 @@ fixthisplz-widget {
 | `--ftp-radius` | `8px` | Corner radius of the dialog and the picker bar |
 | `--ftp-font` | `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif` | Font of the whole UI |
 
-The defaults come from the FixThisPlz brand kit and meet WCAG AA: text on its background is at least 4.5:1 (button icon 7.5:1, dialog text 16.9:1, muted text 6.4:1, links 6.6:1, errors 4.9:1; in dark mode 15.4:1, 8.2:1, 6.2:1 and 5.2:1), borders 3.6:1. The dialog follows `prefers-color-scheme`; a property you set applies to both schemes, so set the background and text colours together, or inside your own `@media (prefers-color-scheme: dark)` rule.
+The defaults come from the FixThisPlz brand kit and meet WCAG AA: text on its background is at least 4.5:1 (button icon 7.5:1, dialog text 16.9:1, muted text 6.4:1, links 6.6:1, errors 4.9:1; in dark mode 15.4:1, 8.2:1, 6.2:1 and 5.2:1), borders 3.6:1. The dialog follows `prefers-color-scheme` unless the `theme` option (or the hub's dialog theme) forces `light` or `dark`; the widget then carries `data-theme="light"` or `data-theme="dark"`. A property you set applies to both schemes, so set the background and text colours together, or inside your own `@media (prefers-color-scheme: dark)` rule.
 
 ### Parts
 
@@ -202,7 +225,7 @@ fixthisplz-widget::part(button):hover {
 
 ### Icon
 
-`button.icon` takes SVG markup (inlined, so it follows `--ftp-button-fg`) or an image URL. The default is the FixThisPlz icon. To use any other element, an icon font for example, put it in the button's **`icon` slot** after `init()`: it keeps the page's styles, so the icon font's stylesheet does not have to reach the shadow root.
+`button.icon` takes the name of a built-in icon, SVG markup (inlined, so it follows `--ftp-button-fg`) or an image URL. The built-in icons are `fixthisplz` (the default), `bug`, `chat`, `flag`, `question` and `megaphone`; they follow `--ftp-button-fg` too, and all but the default load in a small chunk of their own the first time one is used (the button shows once its icon is there). The hub only ever sends one of these names; the widget ignores any other. To use any other element, an icon font for example, put it in the button's **`icon` slot** after `init()`: it keeps the page's styles, so the icon font's stylesheet does not have to reach the shadow root.
 
 ```js
 FixThisPlz.init({ onSubmit });
@@ -220,7 +243,7 @@ The styles are constructed stylesheets, which a `style-src` without `'unsafe-inl
 
 ## What is inside
 
-- **`dist/`: ESM, not minified**, for bundlers. It is split into chunks loaded on demand: the entry (`init()`, the buffers, the host and the button), the reporter (picker and dialog), the annotation editor, and the page reconstruction (which imports [`modern-screenshot`](https://github.com/qq15725/modern-screenshot)). Each chunk carries its own CSS. `modern-screenshot` and `@fixthisplz/schema` are dependencies, resolved by your bundler.
+- **`dist/`: ESM, not minified**, for bundlers. It is split into chunks loaded on demand: the entry (`init()`, the buffers, the host and the button), the hub settings, the built-in icons, the reporter (picker and dialog), the annotation editor, and the page reconstruction (which imports [`modern-screenshot`](https://github.com/qq15725/modern-screenshot)). Each chunk carries its own CSS. `modern-screenshot` and `@fixthisplz/schema` are dependencies, resolved by your bundler.
 - **`dist/cdn/`: the same chunks, minified**, with `modern-screenshot` and `@fixthisplz/schema` bundled in (see [From a CDN](#from-a-cdn-without-a-bundler)).
 
 ### Size
@@ -229,8 +252,10 @@ What a page pays up front is the entry, **under 10 kB gzipped**; the rest loads 
 
 | Layer | Loaded | npm build | CDN build |
 |---|---|---|---|
-| Entry | On page load | 9.2 kB | 9.4 kB |
-| Reporter (picker, dialog, context, captcha) | First open | 25.0 kB | 19.4 kB |
+| Entry | On page load | 8.8 kB | 9.7 kB |
+| Hub settings | On page load, with `settingsUrl` | 1.9 kB | 1.3 kB |
+| Built-in icons | When `button.icon` names one other than `fixthisplz` | 0.7 kB | 0.6 kB |
+| Reporter (picker, dialog, context, captcha) | First open | 24.9 kB | 19.4 kB |
 | Annotation editor | First click on Annotate | 9.8 kB | 7.0 kB |
 | Page reconstruction | First screenshot without the real tab capture | 5.5 kB | 4.0 kB, plus 10.2 kB of `modern-screenshot` |
 

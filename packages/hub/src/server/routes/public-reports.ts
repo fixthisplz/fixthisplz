@@ -2,6 +2,7 @@ import { errorCodes, limits } from "@fixthisplz/schema";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context, TypedResponse } from "hono";
+import { publicAppearanceSchema, publicDisplaySchema, publicWidgetDisplay } from "../../shared/widget-display.js";
 import type { RouteDeps } from "../app.js";
 import { clientAddress } from "../http/client-address.js";
 import type { HubEnv } from "../http/env.js";
@@ -123,16 +124,20 @@ const settingsRoute = createRoute({
 	...PUBLIC,
 	path: "/api/v1/projects/{publicKey}/widget-settings",
 	tags,
-	summary: "Read the project's widget settings (the masking setting)",
+	summary: "Read the project's widget settings (masking, display and appearance)",
 	description:
-		"What the widget's `settingsUrl` option points at; it reads it when a report starts and falls back to its own `masking` option when it cannot. A simple `GET` from one of the project's allowed origins (CORS without credentials, no cookie read, no preflight; a same-origin page, which sends no `Origin`, counts as the hub's own origin by `Sec-Fetch-Site: same-origin`), cached a minute (`Cache-Control: public, max-age=60`); refusals are `no-store`. 60 requests a minute per client address.",
+		"What the widget's `settingsUrl` option points at; it falls back to its own options when it cannot read it. `display` and `appearance` hold only the values that differ from the defaults, and are left out when none does. A simple `GET` from one of the project's allowed origins (CORS without credentials, no cookie read, no preflight; a same-origin page, which sends no `Origin`, counts as the hub's own origin by `Sec-Fetch-Site: same-origin`), cached a minute (`Cache-Control: public, max-age=60`); refusals are `no-store`. 60 requests a minute per client address.",
 	request: { params },
 	responses: {
 		200: {
-			description: "The project's masking setting (`WidgetSettings` of report.schema.json)",
+			description: "The project's widget settings (`WidgetSettings` of report.schema.json)",
 			content: {
 				"application/json": {
-					schema: z.object({ masking: z.object({ enabled: z.boolean(), keys: z.array(z.string()) }) }),
+					schema: z.object({
+						masking: z.object({ enabled: z.boolean(), keys: z.array(z.string()) }),
+						display: publicDisplaySchema.optional(),
+						appearance: publicAppearanceSchema.optional(),
+					}),
 				},
 			},
 		},
@@ -210,7 +215,8 @@ export function publicReportRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): v
 		if (!deps.reportLimits.settingsPerAddress.take(addressBucket(addressOf(c))))
 			return refuse(c, { error: errorCodes.rateLimited, message: "rateLimited" });
 		c.header("cache-control", SETTINGS_CACHE);
-		return c.json({ masking: projectMasking(allowed.project) }, 200);
+		const { project } = allowed;
+		return c.json({ masking: projectMasking(project), ...publicWidgetDisplay(project.widgetDisplay) }, 200);
 	});
 
 	app.openapi(preflightRoute, (c) => {

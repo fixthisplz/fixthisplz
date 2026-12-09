@@ -204,10 +204,66 @@
 		},
 		"WidgetSettings": {
 			"title": "WidgetSettings",
-			"description": "Body of the optional widget settings answer (`GET <settingsUrl>`): what the site's server tells the widget before a report.",
+			"description": "Body of the optional widget settings answer (`GET <settingsUrl>`): what the site's server tells the widget: its masking setting and, optionally, how its button looks and when it shows.",
 			"type": "object",
-			"properties": { "masking": { "$ref": "#/$defs/MaskingSettings" } },
+			"properties": {
+				"masking": { "$ref": "#/$defs/MaskingSettings" },
+				"display": { "$ref": "#/$defs/DisplaySettings" },
+				"appearance": { "$ref": "#/$defs/AppearanceSettings" }
+			},
 			"required": ["masking"]
+		},
+		"DisplaySettings": {
+			"title": "DisplaySettings",
+			"description": "When the widget's button shows and how the review link opens a report. Every field is optional: a missing one takes its default (the hub sends only what differs).",
+			"type": "object",
+			"properties": {
+				"mode": {
+					"description": "`always`: the button shows; `hidden`: never; `reveal`: once the review link has been opened in this browser, for `revealDays` days. The review link opens a report in every mode.",
+					"enum": ["always", "hidden", "reveal"]
+				},
+				"revealDays": {
+					"description": "How long the button stays shown after the review link, in `reveal` mode.",
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 365
+				},
+				"linkName": {
+					"description": "The review link's name: the page address with the query parameter `?<linkName>` or the fragment `#<linkName>` opens a report.",
+					"type": "string",
+					"pattern": "^[a-z0-9-]{1,32}$"
+				}
+			},
+			"additionalProperties": false
+		},
+		"AppearanceSettings": {
+			"title": "AppearanceSettings",
+			"description": "How the widget's button and dialog look. Every field is optional: a missing one takes its default (the hub sends only what differs). Colours are only `#rrggbb`, so nothing but a colour reaches the page's CSS.",
+			"type": "object",
+			"properties": {
+				"position": {
+					"description": "Where the floating button sits.",
+					"enum": ["bottom-right", "bottom-left", "top-right", "top-left", "middle-right", "middle-left"]
+				},
+				"label": {
+					"description": "Accessible name and tooltip of the button; empty: the translated default.",
+					"type": "string",
+					"maxLength": 60
+				},
+				"icon": {
+					"description": "Name of a built-in icon; never markup or a URL.",
+					"enum": ["fixthisplz", "bug", "chat", "flag", "question", "megaphone"]
+				},
+				"buttonSize": { "description": "Button size in CSS pixels.", "type": "integer", "minimum": 40, "maximum": 64 },
+				"buttonColor": { "description": "Button background.", "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+				"accentColor": { "description": "Accent of the dialog.", "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+				"theme": {
+					"description": "Dialog palette: `auto` follows the visitor's system.",
+					"enum": ["auto", "light", "dark"]
+				},
+				"radius": { "description": "Corner radius in CSS pixels.", "type": "integer", "minimum": 0, "maximum": 24 }
+			},
+			"additionalProperties": false
 		},
 		"SubmissionFields": {
 			"title": "SubmissionFields",

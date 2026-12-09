@@ -6,6 +6,7 @@ import { DEFAULT_PROJECT_COLOR, projectColors } from "../../shared/project-color
 import { maskingSchema, projectSchema } from "../../shared/projects.js";
 import { assigneeSchema } from "../../shared/reports.js";
 import { projectMemberSchema } from "../../shared/team.js";
+import { changedWidgetDisplayFields, widgetDisplayPatchSchema } from "../../shared/widget-display.js";
 import { type Actor, can, isAdmin } from "../access.js";
 import type { RouteDeps } from "../app.js";
 import { recordAudit } from "../audit.js";
@@ -105,9 +106,10 @@ const patchProjectRoute = createRoute({
 	method: "patch",
 	path: "/api/v1/projects/{id}",
 	tags,
-	summary: "Rename, recolour, archive or unarchive a project, or change its masking setting (settings: write)",
+	summary:
+		"Rename, recolour, archive or unarchive a project, or change its masking setting or its widget's display and appearance (settings: write)",
 	description:
-		"An archived project receives no report and stays readable (spec §8). `masking` replaces the whole setting: on or off, and the words whose query parameters are masked (a parameter is masked when its name contains one); the widget reads it within a minute, the hub applies it to every report it receives.",
+		"An archived project receives no report and stays readable (spec §8). `masking` replaces the whole setting: on or off, and the words whose query parameters are masked (a parameter is masked when its name contains one); the widget reads it within a minute, the hub applies it to every report it receives. `widgetDisplay` changes only the fields it gives, and a field sent as `null` returns to its default; the widget reads them within a minute, and the options the site's page passes to `init()` win over them.",
 	middleware: [requireSignedIn] as const,
 	request: {
 		params,
@@ -120,6 +122,7 @@ const patchProjectRoute = createRoute({
 							color: colorSchema.optional(),
 							archived: z.boolean().optional(),
 							masking: maskingSchema.optional(),
+							widgetDisplay: widgetDisplayPatchSchema.optional(),
 						})
 						.refine((changes) => Object.keys(changes).length > 0, { message: "Change at least one field" }),
 				},
@@ -324,6 +327,10 @@ export function projectRoutes(app: OpenAPIHono<HubEnv>, deps: RouteDeps): void {
 					params: { from: before.maskedParams.length, to: after.maskedParams.length },
 				};
 				recordAudit(db, { actor, action: "project.masking_changed", projectId: id, data });
+			}
+			const fields = changedWidgetDisplayFields(before.widgetDisplay, after.widgetDisplay);
+			if (fields.length > 0) {
+				recordAudit(db, { actor, action: "project.widget_display_changed", projectId: id, data: { fields } });
 			}
 			return after;
 		});
