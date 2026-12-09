@@ -876,6 +876,227 @@ td.end {
 	margin: 0;
 }
 
+/* The Widget topic's appearance and display: two groups of setting rows, the review links and the preview. */
+.widget-display {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	max-width: 880px;
+}
+
+.widget-display > p,
+.widget-display .field-error:empty {
+	margin: 0;
+}
+
+.widget-display h4 {
+	margin: 10px 0 0;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.review-links {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.review-links h4 {
+	margin: 0;
+}
+
+.review-links ul {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.review-links p {
+	margin: 0;
+}
+
+/* Built-in widget icons: radio buttons in a wrapping grid, each icon beside its name. */
+.icon-choices {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+}
+
+.icon-choices > label {
+	align-items: center;
+}
+
+.widget-icon {
+	flex: none;
+	width: 20px;
+	height: 20px;
+}
+
+/* A free colour: the native picker beside its #rrggbb code. */
+.hex-color {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+}
+
+.hex-color input[type="color"] {
+	width: 44px;
+	height: 36px;
+	padding: 2px;
+	border: 1px solid var(--muted);
+	border-radius: var(--r-s);
+	background: var(--surface);
+	cursor: pointer;
+}
+
+.hex-color input[type="text"] {
+	width: 9ch;
+	box-sizing: content-box;
+}
+
+/* The preview: a small page with the button at its place, then the dialog in both palettes. Its colours, sizes and
+   radius are the settings', set on each element. */
+.widget-preview {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 4px 0 0;
+	padding-top: 14px;
+	border-top: 1px solid var(--line);
+}
+
+.widget-preview figcaption {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.preview-stage {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+}
+
+.preview-page {
+	position: relative;
+	flex: 1 1 260px;
+	max-width: 420px;
+	min-height: 200px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 20px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-m);
+	background: var(--surface);
+	overflow: hidden;
+}
+
+.preview-line {
+	height: 10px;
+	width: 80%;
+	border-radius: 5px;
+	background: var(--line);
+}
+
+.preview-line.short {
+	width: 50%;
+}
+
+.preview-button {
+	position: absolute;
+	right: 14px;
+	bottom: 14px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 50%;
+	box-shadow: 0 4px 12px rgba(33, 21, 62, 0.3);
+}
+
+.preview-button[data-position$="-left"] {
+	right: auto;
+	left: 14px;
+}
+
+.preview-button[data-position^="top-"] {
+	top: 14px;
+	bottom: auto;
+}
+
+.preview-button[data-position^="middle-"] {
+	top: 50%;
+	bottom: auto;
+	transform: translateY(-50%);
+}
+
+.preview-button .widget-icon {
+	width: 46%;
+	height: 46%;
+}
+
+.preview-dialogs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+	flex: 2 1 420px;
+}
+
+.preview-dialog-box {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	flex: 1 1 200px;
+	min-width: 0;
+}
+
+.preview-dialog {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px;
+	border: 1px solid;
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+	font:
+		400 14px / 1.4 system-ui,
+		sans-serif;
+}
+
+.preview-dialog-box[data-unused] .preview-dialog {
+	opacity: 0.45;
+}
+
+.preview-field {
+	min-height: 48px;
+	padding: 6px 8px;
+	border: 1px solid;
+	border-radius: 4px;
+	font-size: 13px;
+}
+
+.preview-link {
+	font-size: 13px;
+	text-decoration: underline;
+}
+
+.preview-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.preview-btn {
+	padding: 6px 12px;
+	border: 1px solid;
+	border-radius: 6px;
+	font-weight: 600;
+	font-size: 13px;
+}
+
 .field-error {
 	flex: 1 1 100%;
 }

@@ -53,6 +53,8 @@ The words the hub's French dashboard and e-mails use, so every screen says the s
 | Public key | Clé publique | | The project's `pk_` key |
 | Allowed sites (origins) | Sites autorisés | | |
 | Masking | Masquage | | |
+| Review link | Lien de test | | The link that opens a report even when the button is hidden |
+| Report dialog | Fenêtre de signalement | | The widget's dialog |
 | Retention | Conservation | Plugin | |
 | Erase, anonymise | Effacer, anonymiser | | Privacy actions |
 | Export | Exporter | Plugin | « Exporter en CSV » |

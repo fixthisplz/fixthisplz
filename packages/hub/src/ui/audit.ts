@@ -68,6 +68,14 @@ function retentionCounts(data: Record<string, unknown>): string {
 	return parts.length === 0 ? text.nothingRemoved : parts.join(", ");
 }
 
+// The names of the widget settings a change touched, in the dashboard's words.
+function widgetFieldsOf(fields: unknown): string | null {
+	const names = messages.projects.widgetFields;
+	return Array.isArray(fields) && fields.length > 0
+		? fields.map((field: keyof typeof names) => names[field]).join(", ")
+		: null;
+}
+
 // The details of an entry, from the values it keeps, then the API key it was made with; null when its words say it all.
 function detailOf(entry: AuditEntry): string | null {
 	const { via } = entry.data;
@@ -101,6 +109,8 @@ function actionDetail({ action, data }: AuditEntry): string | null {
 			const params = isRecord(data.params) ? Number(data.params.to) : 0;
 			return text.masking(enabled, params);
 		}
+		case "project.widget_display_changed":
+			return widgetFieldsOf(data.fields);
 		case "webhook.created":
 		case "webhook.changed":
 		case "webhook.deleted":

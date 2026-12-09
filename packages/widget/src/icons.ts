@@ -5,8 +5,8 @@ import type { ButtonIcon } from "./options.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-/** Path data of each icon. */
-const PATHS: Record<Exclude<ButtonIcon, "fixthisplz">, string[]> = {
+/** Path data of each icon, 24×24 strokes; the hub draws its preview from them too. */
+export const ICON_PATHS: Record<Exclude<ButtonIcon, "fixthisplz">, string[]> = {
 	bug: [
 		"M12 20c-2.2 0-4-1.8-4-4v-4a4 4 0 0 1 8 0v4c0 2.2-1.8 4-4 4z",
 		"M12 12v8M9 4l1.5 2.5M15 4l-1.5 2.5",
@@ -33,7 +33,7 @@ export function builtInIcon(name: Exclude<ButtonIcon, "fixthisplz">): SVGSVGElem
 	})) {
 		svg.setAttribute(attribute, value);
 	}
-	for (const d of PATHS[name]) {
+	for (const d of ICON_PATHS[name]) {
 		const path = document.createElementNS(SVG_NS, "path");
 		path.setAttribute("d", d);
 		svg.appendChild(path);

@@ -43,6 +43,9 @@ describe("the French dashboard", () => {
 			".audit.retention.closedInvitations",
 			".audit.sealed.webhooks",
 			".webhooks.editTitle",
+			// The CSS unit, and the widget's "bug" icon, a word French uses.
+			".projects.pixels",
+			".projects.icons.bug",
 		]);
 	});
 

@@ -47,6 +47,13 @@ describe("auditEntryText", () => {
 		expect(detail("retention.ran", { doneReports: 0 })).toBe("nothing removed");
 	});
 
+	it("names the widget settings a change touched", () => {
+		const detail = (data: Record<string, unknown>) =>
+			auditEntryText(entry("project.widget_display_changed", data)).detail;
+		expect(detail({ fields: ["mode", "accentColor"] })).toBe("Button display, Accent colour");
+		expect(detail({ fields: [] })).toBeNull();
+	});
+
 	it("names the API key, read-only or not and by whom it was revoked, and the key a change was made with", () => {
 		const detail = (action: AuditAction, data: Record<string, unknown>) => auditEntryText(entry(action, data)).detail;
 		expect(detail("api_key.created", { name: "CI", readOnly: true, expiresAt: null })).toBe("CI, read-only");

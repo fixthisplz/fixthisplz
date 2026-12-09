@@ -13,12 +13,13 @@ import { useProjectSaved } from "../../project-queries.js";
 import { widgetSnippets } from "../../projects.js";
 import { Section } from "../../Section.js";
 import { MaskingSection } from "./MaskingSection.js";
+import { WidgetDisplaySection } from "./WidgetDisplaySection.js";
 
 const text = messages.projects;
 
 type ProjectKey = NonNullable<Project["key"]>;
 
-/** A project's public key, its replacement, its masking setting, and the snippets that add the widget to the site. */
+/** A project's public key, its replacement, its masking setting, the widget's appearance and display, and the snippets that add the widget to the site. */
 export function WidgetTopic({
 	project,
 	projectKey,
@@ -67,6 +68,9 @@ export function WidgetTopic({
 				) : null}
 			</Section>
 			{project.masking ? <MaskingSection projectId={project.id} masking={project.masking} canEdit={canEdit} /> : null}
+			{project.widgetDisplay ? (
+				<WidgetDisplaySection projectId={project.id} widgetDisplay={project.widgetDisplay} canEdit={canEdit} />
+			) : null}
 			<Section title={text.widgetHeading}>
 				<Snippet title={text.npmHeading} code={snippets.npm} copyLabel={text.copyNpm} />
 				<Snippet title={text.scriptHeading} code={snippets.script} copyLabel={text.copyScript} />

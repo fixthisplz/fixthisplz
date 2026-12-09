@@ -1,4 +1,4 @@
-import { limits } from "@fixthisplz/schema";
+import { limits, widgetLimits } from "@fixthisplz/schema";
 import { MAX_BULK_REPORTS, MAX_NOTE_LENGTH, MAX_PRIORITIES, MAX_STATUSES } from "../shared/limits.js";
 import { plural } from "../shared/plural.js";
 import type { Messages } from "./messages.js";
@@ -1271,6 +1271,10 @@ export const fr: Messages = {
 		copied: "Copié.",
 		failed: "La copie a échoué : sélectionnez le texte et copiez-le vous-même.",
 	},
+	hexColor: {
+		pick: (field) => `${field}, sélecteur de couleur`,
+		invalid: "Indiquez une couleur avec # et 6 chiffres hexadécimaux, comme #6825D5.",
+	},
 	dialog: { cancel: "Annuler" },
 	access: {
 		areas: { reports: "Signalements", settings: "Réglages", notifications: "Notifications" },
@@ -1358,6 +1362,83 @@ export const fr: Messages = {
 		maskedParamInvalid: `Indiquez un nom de 1 à ${limits.maskedParamLength} caractères, sans espace ni & = # ?.`,
 		maskedParamExists: "Ce nom est déjà dans la liste.",
 		maskedParamsFull: `La liste contient au plus ${limits.maskedParams} noms.`,
+		displayHeading: "Apparence et affichage",
+		displayIntro:
+			"Ces réglages atteignent en une minute environ les sites dont l’extrait définit settingsUrl, comme les extraits ci-dessous. Le code du site peut toujours remplacer chacun d’eux.",
+		displayGroup: "Quand le bouton s’affiche",
+		appearanceGroup: "Son apparence",
+		widgetFields: {
+			mode: "Affichage du bouton",
+			revealDays: "Durée d’affichage",
+			linkName: "Nom du lien de test",
+			position: "Position du bouton",
+			label: "Libellé du bouton",
+			icon: "Icône du bouton",
+			buttonSize: "Taille du bouton",
+			buttonColor: "Couleur du bouton",
+			accentColor: "Couleur d’accent",
+			theme: "Thème de la fenêtre",
+			radius: "Arrondi des coins",
+		},
+		modeHelp: "Quand les visiteurs voient le bouton qui ouvre un signalement.",
+		modes: {
+			always: { label: "Toujours affiché", hint: "Le bouton s’affiche sur toutes les pages." },
+			hidden: { label: "Masqué", hint: "Aucun bouton : les signalements s’ouvrent seulement depuis le lien de test." },
+			reveal: {
+				label: "Affiché après le lien de test",
+				hint: "Aucun bouton tant que personne n’a ouvert le lien de test ; le bouton s’affiche ensuite pour cette personne seulement, pendant les jours indiqués plus bas.",
+			},
+		},
+		revealDaysHelp: "Combien de temps le bouton reste dans le navigateur de la personne qui a ouvert le lien de test.",
+		days: "jours",
+		pixels: "px",
+		linkNameHelp: "Le mot ajouté à l’adresse d’une page pour y ouvrir un signalement, même quand le bouton est masqué.",
+		linkNameBounds: `1-${widgetLimits.linkNameLength} caractères : a-z, 0-9 et -`,
+		linkNameInvalid: `Utilisez 1 à ${widgetLimits.linkNameLength} caractères parmi a à z, 0 à 9 et -.`,
+		reviewLinks: "Liens de test",
+		reviewLinksHint: "Envoyez ce lien aux personnes qui testent le site.",
+		reviewLinksEmpty: "Ajoutez l’adresse du site dans Adresses autorisées pour obtenir son lien de test.",
+		copyReviewLink: (origin) => `Copier le lien de test de ${origin}`,
+		positionHelp: "Où le bouton se place sur la page.",
+		positions: {
+			"bottom-right": "En bas à droite",
+			"bottom-left": "En bas à gauche",
+			"top-right": "En haut à droite",
+			"top-left": "En haut à gauche",
+			"middle-right": "Au milieu à droite",
+			"middle-left": "Au milieu à gauche",
+		},
+		labelHelp: "Le nom du bouton pour les lecteurs d’écran, et son infobulle.",
+		labelBounds: (fallback) =>
+			`0-${widgetLimits.labelLength} caractères · vide : « ${fallback} » dans la langue de chaque visiteur`,
+		iconHelp: "Dessinée en noir ou en blanc, selon ce qui se lit le mieux sur la couleur du bouton.",
+		icons: {
+			fixthisplz: "FixThisPlz",
+			bug: "Bug",
+			chat: "Bulle",
+			flag: "Drapeau",
+			question: "Point d’interrogation",
+			megaphone: "Mégaphone",
+		},
+		buttonSizeHelp: "La largeur et la hauteur du bouton rond.",
+		buttonColorHelp: "Le fond du bouton.",
+		accentColorHelp:
+			"Le bouton principal et les liens de la fenêtre de signalement ; leur texte passe en noir ou en blanc pour le contraste.",
+		colorBounds: (fallback) => `#rrggbb · par défaut ${fallback}`,
+		themeHelp: "Les couleurs de la fenêtre de signalement.",
+		themes: { auto: "Suivre le système du visiteur", light: "Clair", dark: "Sombre" },
+		radiusHelp: "L’arrondi des coins de la fenêtre et de ses champs.",
+		choiceBounds: (fallback) => `par défaut ${fallback}`,
+		outOfBounds: (field, min, max) => `${field} : indiquez un nombre entier de ${min} à ${max}.`,
+		preview: "Aperçu",
+		previewHint: "Le bouton sur une page du site, et la fenêtre de signalement dans ses couleurs claires et sombres.",
+		previewLight: "Fenêtre claire",
+		previewDark: "Fenêtre sombre",
+		previewUnused: "non utilisée avec ce thème",
+		previewDescription: "Qu’est-ce qui ne va pas sur cette page ?",
+		previewAnnotate: "Annoter la capture d’écran",
+		previewSend: "Envoyer",
+		previewCancel: "Annuler",
 		originsIntro:
 			"L’adresse de chaque site, telle que le navigateur la montre : https, l’hôte, et le port s’il y en a un.",
 		originsEmpty:

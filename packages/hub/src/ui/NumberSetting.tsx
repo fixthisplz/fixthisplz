@@ -47,7 +47,8 @@ const FOREVER: Record<ForeverKind, { label: string; name: (field: string) => str
  * One adjustable number of Settings (spec §9) as a `SettingRow`: the field within its bounds and its unit, the bounds
  * and default shown compactly, "Keep forever" (`forever`: "Keep them all", "As long as the report") where the bounds
  * allow `null`, and Restore the default while it differs. `value` is the text typed, `null` to keep forever;
- * `defaultValue` may be `null` too, and unchecking "Keep forever" then starts from the lowest bound.
+ * `defaultValue` may be `null` too, and unchecking "Keep forever" then starts from the lowest bound. `onRestore` replaces
+ * Restore's `onChange` with the default (a value saved at once); `disabled` shows the value read-only, without actions.
  */
 export function NumberSetting({
 	label,
@@ -58,6 +59,8 @@ export function NumberSetting({
 	forever = "forever",
 	value,
 	onChange,
+	onRestore,
+	disabled = false,
 }: {
 	label: string;
 	help: string;
@@ -68,6 +71,8 @@ export function NumberSetting({
 	forever?: ForeverKind;
 	value: string | null;
 	onChange: (value: string | null) => void;
+	onRestore?: () => void;
+	disabled?: boolean;
 }) {
 	const id = useId();
 	const input = useRef<HTMLInputElement>(null);
@@ -93,13 +98,14 @@ export function NumberSetting({
 							label={keep.label}
 							name={keep.name(label)}
 							checked={value === null}
+							disabled={disabled}
 							onChange={(kept) => onChange(kept ? null : String(defaultValue ?? bounds.min))}
 						/>
 					) : null}
-					{value === restored ? null : (
+					{value === restored || disabled ? null : (
 						<RestoreButton
 							label={label}
-							onClick={() => onChange(restored)}
+							onClick={onRestore ?? (() => onChange(restored))}
 							focusTarget={() => (restored === null ? checkbox.current : input.current)}
 						/>
 					)}
@@ -117,7 +123,7 @@ export function NumberSetting({
 					max={bounds.max}
 					step={1}
 					value={value ?? ""}
-					disabled={value === null}
+					disabled={disabled || value === null}
 					aria-describedby={settingDescription(id)}
 					onChange={(event) => onChange(event.target.value)}
 				/>
