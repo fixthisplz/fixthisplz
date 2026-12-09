@@ -256,7 +256,8 @@ What a page pays up front is the entry, **under 10 kB gzipped**; the rest loads 
 | Hub settings | On page load, with `settingsUrl` | 1.9 kB | 1.3 kB |
 | Built-in icons | When `button.icon` names one other than `fixthisplz` | 0.7 kB | 0.6 kB |
 | Reporter (picker, dialog, context, captcha) | First open | 24.9 kB | 19.4 kB |
-| Annotation editor | First click on Annotate | 9.8 kB | 7.0 kB |
+| Element marker (the frame around the picked element) | After a screenshot | 4.9 kB | 3.1 kB |
+| Annotation editor | First click on Annotate | 6.0 kB | 4.6 kB |
 | Page reconstruction | First screenshot without the real tab capture | 5.5 kB | 4.0 kB, plus 10.2 kB of `modern-screenshot` |
 
 See [`CATALOGUE.md`](CATALOGUE.md) for the modules.

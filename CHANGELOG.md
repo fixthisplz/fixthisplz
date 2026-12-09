@@ -4,6 +4,22 @@ The product changelog of FixThisPlz, one entry per release of the whole project.
 
 ## [Unreleased]
 
+### Added
+
+- **Hub**: an *Appearance and display* section in each project's Widget topic, with a preview.
+  - When the button shows: always, hidden, or only after the review link, for a number of days in the browser that opened it.
+  - Review links ready to copy, one per allowed address (`https://www.example.com/?fixthisplz`); the name is a project setting.
+  - The button's position, label, built-in icon, size and colour, the accent colour, the dialog theme and the corner radius, each with its default and bounds.
+  - Sites whose snippet sets `settingsUrl` follow a change within about a minute. The management API takes it as `widgetDisplay` in `PATCH /api/v1/projects/{id}`, and the audit records it.
+- **Widget**: with `settingsUrl`, the display mode and the appearance chosen in the hub. Options set in `init()` and the page's own CSS win over the hub.
+  - The review link: `?fixthisplz` or `#fixthisplz` in a page's address opens a report there, even with the button hidden, and is removed from the address.
+  - A `theme` option (`auto`, `light` or `dark`) and built-in button icons (`bug`, `chat`, `flag`, `question`, `megaphone`) for `button.icon`.
+- **Schema**: `display` and `appearance` in `WidgetSettings`, with their defaults and bounds. An invalid part is dropped without losing the others. `SCHEMA_VERSION` stays 1.
+
+### Changed
+
+- **Widget**: with `settingsUrl`, the hub's settings are read once when the page loads, instead of when a report starts, and the report reuses that answer. The button shows once the answer arrives, or after 3 seconds without one. Without `settingsUrl`, nothing changes and no request is made.
+
 ## [0.1.0] - 2026-12-01
 
 First release, **"V1 hub"**: `@fixthisplz/schema` 0.1.0 and `@fixthisplz/widget` 0.1.0 on npm, and the hub 0.1.0 as the Docker image `ghcr.io/fixthisplz/hub:0.1.0` (roadmap stage V1).

@@ -124,6 +124,7 @@ Items marked *(V2)* or *(V3)* are planned, not built yet.
 - Automatic context: URL, viewport, device, browser, OS, locale, recent console errors, failed requests
 - Optional reporter e-mail and custom metadata (`plan`, `tenant`, app version…)
 - Accessible (keyboard, screen readers), themeable, in English and French, every label overridable
+- **Hidden or revealed** button, chosen in the hub with its look: a **review link** (`?fixthisplz` on any page) opens a report, and can show the button to the testers who opened it
 
 ### Built-in tracker
 - **Inbox** of new reports with an unread badge; a report is marked *seen* once opened
@@ -229,6 +230,7 @@ Saying no keeps the project small and maintainable. FixThisPlz will **not**:
 |---|---|---|
 | **V0, extract** | Standalone `widget` package extracted from the WordPress plugin; the plugin (with its tracker) is the first backend | Done |
 | **V1, hub** | Self-hosted hub with the built-in tracker ported from the plugin: inbox, list, board, statuses, priorities, assignees, notes, history; in-hub, e-mail and webhook notifications (signed JSON, Slack, Discord, Teams); API keys and the API reference; two-factor; English and French; in-app good-practice tips | Released (0.1.0) |
+| **V1.x, widget display** | Button always shown, hidden, or revealed by a review link; appearance set from the hub (position, icon, colours, theme) | In progress (0.2.0) |
 | **V2, close the loop** | Reporter status page, *needs info* questions, resolution notes sent to the reporter | Next |
 | **V3, integrations** | Slack, Discord and Teams apps, sync (GitHub, GitLab, Linear, Jira); the integration contract is documented; React / Vue adapters | Planned |
 | **Later** | Mobile (React Native "shake to report"), browser extension for testers | Ideas |
