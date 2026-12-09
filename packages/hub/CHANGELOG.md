@@ -1,5 +1,16 @@
 # @fixthisplz/hub
 
+## 0.2.0
+
+### Minor Changes
+
+- [`75c2bcc`](https://github.com/fixthisplz/fixthisplz/commit/75c2bcc6bda7a4763c3580afa63901efc75e302f) - New *Appearance and display* section in each project's Widget topic, with a preview. Admins choose when the button shows (always, hidden, or only after the review link) and how it looks (position, label, built-in icon, size, colours, dialog theme, corner radius), and copy a review link for each allowed address. Sites whose snippet sets `settingsUrl` follow a change within about a minute. The management API takes it as `widgetDisplay` in `PATCH /api/v1/projects/{id}`, the audit records it, and `GET …/widget-settings` sends the values that differ from the defaults.
+
+### Patch Changes
+
+- Updated dependencies [[`75c2bcc`](https://github.com/fixthisplz/fixthisplz/commit/75c2bcc6bda7a4763c3580afa63901efc75e302f)]:
+  - @fixthisplz/schema@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes
